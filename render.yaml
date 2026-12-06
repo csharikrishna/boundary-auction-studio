@@ -9,7 +9,7 @@ services:
     name: boundary-auction-api
     runtime: node
     plan: starter
-    buildCommand: npm ci && npm run build --workspace @boundary/server
+    buildCommand: npm ci --include=dev && npm run build --workspace @boundary/server
     startCommand: npm run start --workspace @boundary/server
     healthCheckPath: /health
     envVars:

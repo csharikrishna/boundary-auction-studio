@@ -36,8 +36,10 @@ const engine = new AuctionEngine(snapshot, resolvePrimary);
 
 // Persist live room snapshots into Redis (hot cache) + Supabase (durable storage) without blocking WebSocket ticks
 const persistTimers = new Map<string, NodeJS.Timeout>();
+const lastSnapshots = new Map<string, PersistedRoomSnapshot>();
 engine.on("persist", (roomId: string, roomSnapshot: PersistedRoomSnapshot | null) => {
   if (!roomSnapshot) return;
+  lastSnapshots.set(roomId, roomSnapshot);
   void cache.setJson(`boundary:room:${roomId}`, roomSnapshot, 6 * 3600);
   if (supabase.enabled) {
     const existing = persistTimers.get(roomId);
@@ -54,7 +56,19 @@ engine.on("persist", (roomId: string, roomSnapshot: PersistedRoomSnapshot | null
 });
 
 engine.on("purchase", (roomId: string, purchase: Purchase) => {
-  if (supabase.enabled) void supabase.recordPurchase(roomId, purchase);
+  if (!supabase.enabled) return;
+  void (async () => {
+    const latest = lastSnapshots.get(roomId);
+    if (latest) {
+      const pending = persistTimers.get(roomId);
+      if (pending) {
+        clearTimeout(pending);
+        persistTimers.delete(roomId);
+      }
+      await supabase.saveRoomSnapshot(roomId, latest, latest.state.status);
+    }
+    await supabase.recordPurchase(roomId, purchase);
+  })();
 });
 
 async function restoreRoom(roomId: string): Promise<void> {

@@ -29,7 +29,7 @@ export function resolveSocketUrl(): string {
   if (typeof window !== "undefined") {
     const isLocalDefault = !ENV_SOCKET_URL || ENV_SOCKET_URL.includes("localhost") || ENV_SOCKET_URL.includes("127.0.0.1");
     if (!isLocalDefault) return ENV_SOCKET_URL;
-    return `${window.location.protocol}//${window.location.hostname}:4000`;
+    return resolveApiUrl();
   }
   return ENV_SOCKET_URL || resolveApiUrl();
 }

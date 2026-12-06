@@ -64,6 +64,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
   let ready = false;
   const client = new Redis(redisUrl, {
     lazyConnect: true,
+    connectTimeout: 4000,
     maxRetriesPerRequest: 1,
     enableReadyCheck: true,
     retryStrategy: (times: number) => Math.min(times * 400, 5000),
