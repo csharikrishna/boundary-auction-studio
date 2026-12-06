@@ -106,7 +106,6 @@ See [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) for source/rights rules and
 │   └── server/              # Express 5 API, Socket.IO 4.8.4, AuctionEngine, Redis & Supabase stores
 ├── data/                    # Canonical 466-player snapshot, image manifest & purchase seeds
 ├── docs/                    # Architecture, API/WS contracts, Cloud Deployment, UI System & Player Images
-├── prisma/                  # PostgreSQL schema reference
 ├── scripts/                 # Dataset verification, WebP optimizer, scraper & Cloudflare CDN worker
 ├── supabase/migrations/     # Durable SQL schema (auction_rooms, auction_purchases, image overrides)
 ├── render.yaml              # Render API + managed Key-Value (Redis) blueprint

@@ -9,7 +9,7 @@
 | Realtime server | Socket.IO 4.8.4 | Authoritative room state broadcasts |
 | Workbook parser | ExcelJS 4.4 | Reads `.xlsx` sheets for import preview and reconciliation |
 | Validation | Zod 4 | Request validation |
-| Target persistence | PostgreSQL + Prisma | Schema included; adapter not wired in the current starter |
-| Target presence/fanout | Redis 7 + Socket.IO Redis adapter | Infrastructure optional; not used by the in-memory demo |
+| Persistence | Supabase (PostgreSQL) | `supabase/migrations/001_auction_studio.sql` + PostgREST sync |
+| Hot cache | Redis (`ioredis`) | Room snapshot & manifest TTL cache with in-memory fallback |
 
 Version check date: 5 December 2026. Confirm package release notes before production upgrades.

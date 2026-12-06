@@ -71,7 +71,7 @@ Acceptance criteria: two separate browsers can create/join the same room, choose
 
 ### Milestone B — Durable auction engine
 
-- Integrate Prisma Client and PostgreSQL.
+- Persist via Supabase (`supabase/migrations/001_auction_studio.sql`) and Redis (`REDIS_URL`).
 - Persist rooms, queue order, bids, purchases and events.
 - Move timer expiry to a durable worker or recoverable scheduler.
 - Add reconnect snapshot and host migration.
