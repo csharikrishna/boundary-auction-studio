@@ -1,0 +1,33 @@
+{
+  "name": "boundary-auction-studio",
+  "version": "0.2.1",
+  "private": true,
+  "description": "Real-time multiplayer cricket auction game starter monorepo",
+  "workspaces": [
+    "apps/web",
+    "apps/server"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n API,WEB -c green,cyan \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm run dev --workspace @boundary/server",
+    "dev:web": "npm run dev --workspace @boundary/web",
+    "build": "npm run build --workspace @boundary/server && npm run build --workspace @boundary/web",
+    "typecheck": "npm run typecheck --workspace @boundary/server && npm run typecheck --workspace @boundary/web",
+    "start": "concurrently -k -n API,WEB -c green,cyan \"npm:start:server\" \"npm:start:web\"",
+    "start:server": "npm run start --workspace @boundary/server",
+    "start:web": "npm run start --workspace @boundary/web",
+    "verify:data": "node scripts/verify-seed.mjs",
+    "images:scrape": "node scripts/scrape-player-images.mjs",
+    "images:optimize": "node scripts/optimize-player-images.mjs",
+    "test:images": "node --test scripts/tests/*.test.mjs",
+    "test": "npm run test --workspace @boundary/server && npm run test:images && npm run verify:images",
+    "verify:images": "node scripts/verify-player-images.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}

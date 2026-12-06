@@ -1,0 +1,438 @@
+/* =========================================================
+   360° ELLIPTICAL ORBITAL TABLE & ANIMATIONS (>= 1024px)
+   Mathematical Superellipse Perimeter Pods + Spotlight Stage
+========================================================= */
+
+@keyframes lotEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bidPop {
+  0% {
+    transform: scale(0.98);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  50% {
+    transform: scale(1.015);
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes leaderPulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--accent) 48%, transparent),
+      0 10px 22px color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  50% {
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--accent) 32%, transparent),
+      0 14px 28px color-mix(in srgb, var(--accent) 38%, transparent);
+  }
+}
+
+.orbital-arena-card {
+  position: relative;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  min-height: 495px;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+}
+[data-theme="dark"] .orbital-arena-card {
+  background: radial-gradient(ellipse 68% 60% at 50% 50%, rgba(245, 196, 81, 0.13), rgba(29, 61, 141, 0.22) 48%, #091020 82%);
+}
+[data-theme="light"] .orbital-arena-card {
+  background: radial-gradient(ellipse 66% 58% at 50% 50%, rgba(245, 158, 11, 0.11), rgba(29, 61, 141, 0.06) 52%, #e8effa 88%);
+}
+
+.orbital-ring-halo {
+  position: absolute;
+  width: 84%;
+  height: 82%;
+  border-radius: 44% / 44%;
+  border: 1.5px solid color-mix(in srgb, #e5a93c 36%, transparent);
+  box-shadow:
+    inset 0 0 54px color-mix(in srgb, #e5a93c 10%, transparent),
+    0 0 42px color-mix(in srgb, #e5a93c 8%, transparent);
+  pointer-events: none;
+}
+[data-theme="light"] .orbital-ring-halo {
+  border-color: color-mix(in srgb, #1d3d8d 34%, #f59e0b 46%);
+  box-shadow:
+    inset 0 0 54px rgba(29, 61, 141, 0.07),
+    0 0 38px rgba(29, 61, 141, 0.09);
+}
+
+.orbital-ring-inner {
+  position: absolute;
+  width: 60%;
+  height: 58%;
+  border-radius: 46% / 46%;
+  border: 1px dashed color-mix(in srgb, var(--forest) 18%, transparent);
+  pointer-events: none;
+}
+
+/* Franchise Auction Desks positioned strictly on non-overlapping superellipse */
+.orbital-pod {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 114px;
+  padding: 5px 8px 6px;
+  border-radius: 9px 9px 11px 11px;
+  border: 1.5px solid color-mix(in srgb, var(--pod-color, var(--border-strong)) 60%, var(--border));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 97%, var(--pod-color, #10b981) 3%) 0%,
+    color-mix(in srgb, var(--surface) 88%, var(--pod-color, #10b981) 12%) 100%
+  );
+  box-shadow:
+    0 9px 18px rgba(11, 23, 54, 0.16),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -3px 0 color-mix(in srgb, var(--pod-color, #10b981) 82%, #091326);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, border-color 180ms ease;
+  z-index: 4;
+}
+[data-theme="dark"] .orbital-pod {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-2) 92%, var(--pod-color, #10b981) 8%) 0%,
+    color-mix(in srgb, var(--surface) 82%, var(--pod-color, #10b981) 18%) 100%
+  );
+  box-shadow:
+    0 10px 20px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -3px 0 color-mix(in srgb, var(--pod-color, #10b981) 85%, #000000);
+}
+.orbital-pod.density-compact { width: 98px; padding: 3.5px 6px 4.5px; line-height: 1.08; }
+.orbital-pod.density-dense { width: 90px; padding: 3px 5px 4px; line-height: 1.05; }
+.orbital-pod.density-dense .orbital-pod-top strong { font-size: 10px; line-height: 1.05; }
+.orbital-pod.density-dense .orbital-pod-purse { line-height: 1.08; margin-top: 0; }
+.orbital-pod.density-dense .orbital-pod-count { font-size: 8px; line-height: 1.05; }
+
+/* Twin owner seats tucked behind the franchise table */
+.orbital-desk-chairs {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+.orbital-desk-chairs i {
+  display: block;
+  width: 22px;
+  height: 6px;
+  border-radius: 5px 5px 1px 1px;
+  border: 1px solid color-mix(in srgb, var(--pod-color, #64748b) 55%, rgba(15, 23, 42, 0.25));
+  border-bottom: 0;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--pod-color, #64748b) 35%, #f1f5f9),
+    color-mix(in srgb, var(--pod-color, #64748b) 62%, #cbd5e1)
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+[data-theme="dark"] .orbital-desk-chairs i {
+  border-color: color-mix(in srgb, var(--pod-color, #64748b) 65%, rgba(255, 255, 255, 0.24));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--pod-color, #64748b) 42%, #334155),
+    color-mix(in srgb, var(--pod-color, #64748b) 70%, #0f172a)
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.orbital-pod.density-compact .orbital-desk-chairs,
+.orbital-pod.density-dense .orbital-desk-chairs {
+  top: -6px;
+  gap: 5px;
+}
+.orbital-pod.density-compact .orbital-desk-chairs i,
+.orbital-pod.density-dense .orbital-desk-chairs i {
+  width: 17px;
+  height: 5px;
+}
+
+/* 3D Tapered illuminated desk pedestal skirt along front edge */
+.orbital-pod::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: -5px;
+  height: 5px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--pod-color, #1d3d8d) 70%, #0b1736) 0%,
+    var(--pod-color, #1d3d8d) 50%,
+    color-mix(in srgb, var(--pod-color, #1d3d8d) 70%, #0b1736) 100%
+  );
+  clip-path: polygon(0 0, 100% 0, 93% 100%, 7% 100%);
+  border-radius: 0 0 4px 4px;
+  opacity: 0.94;
+  pointer-events: none;
+}
+
+.orbital-pod.leading .orbital-desk-chairs i {
+  transform: translateY(-1px);
+}
+.orbital-pod:hover {
+  transform: translate(-50%, -53%) scale(1.05);
+  z-index: 9;
+}
+.orbital-pod:active { transform: translate(-50%, -50%) scale(0.98); }
+
+.orbital-pod.leading {
+  border-color: var(--accent);
+  animation: leaderPulse 1.8s ease-in-out infinite;
+  z-index: 8;
+}
+.orbital-pod.inspected {
+  border-color: #38bdf8;
+  box-shadow:
+    0 0 0 2px rgba(56, 189, 248, 0.36),
+    0 10px 22px rgba(11, 23, 54, 0.2),
+    inset 0 -3px 0 color-mix(in srgb, var(--pod-color, #38bdf8) 82%, #091326);
+  z-index: 8;
+}
+.orbital-pod.mine {
+  border-color: #eab308;
+  width: 122px;
+  box-shadow:
+    0 0 0 2px rgba(234, 179, 8, 0.42),
+    0 12px 24px rgba(234, 179, 8, 0.2),
+    inset 0 1px 0 rgba(254, 243, 199, 0.5),
+    inset 0 -3px 0 color-mix(in srgb, var(--pod-color, #eab308) 80%, #92400e);
+  z-index: 9;
+}
+
+.orbital-pod-row { display: flex; align-items: center; gap: 5px; }
+.orbital-pod-meta { min-width: 0; flex: 1 1 auto; }
+.orbital-pod-top { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
+.orbital-pod-top strong { font: 800 11px 'Manrope', sans-serif; letter-spacing: 0.01em; }
+.orbital-pod-badge {
+  font: 800 7.5px 'DM Mono', monospace;
+  padding: 1.5px 4px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  background: #eab308;
+  color: #141108;
+}
+.orbital-pod-badge.paddle { background: #10b981; color: #032217; }
+[data-theme="light"] .orbital-pod-badge.paddle { background: #1d3d8d; color: #ffffff; }
+.orbital-pod-purse { display: block; font: 800 10px 'DM Mono', monospace; color: var(--accent-2); margin-top: 1px; white-space: nowrap; }
+.orbital-pod.density-compact .orbital-pod-purse,
+.orbital-pod.density-dense .orbital-pod-purse { font-size: 9.5px; letter-spacing: -0.02em; }
+.orbital-pod-count { display: block; font: 600 8.5px 'DM Mono', monospace; color: var(--muted); }
+
+/* Compact Zero-Overlap Center Spotlight Stage (<= 352px x 224px) */
+.orbital-center-disc {
+  position: relative;
+  z-index: 6;
+  width: min(352px, 50%);
+  border-radius: 20px;
+  border: 1.5px solid color-mix(in srgb, #e5a93c 44%, var(--border-strong));
+  background: color-mix(in srgb, var(--surface) 97%, transparent);
+  backdrop-filter: blur(10px);
+  padding: 11px 13px;
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.22),
+    0 0 0 1px color-mix(in srgb, #e5a93c 14%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+[data-theme="light"] .orbital-center-disc {
+  border-color: rgba(29, 61, 141, 0.28);
+  box-shadow:
+    0 18px 42px rgba(29, 61, 141, 0.14),
+    0 0 0 1px rgba(245, 158, 11, 0.22);
+}
+
+.orbital-center-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: lotEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.orbital-portrait-wrap { flex-shrink: 0; }
+.orbital-portrait-wrap .arena-portrait-frame { width: 76px; height: 84px; border-radius: 12px; }
+.orbital-portrait-wrap .arena-portrait-credit { display: none; }
+
+.orbital-player-info { min-width: 0; flex: 1 1 auto; }
+.orbital-lot-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 700 9.5px 'DM Mono', monospace;
+  color: var(--muted);
+  text-transform: uppercase;
+  min-width: 0;
+}
+.orbital-set-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orbital-lot-pill { padding: 2px 6px; border-radius: 5px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); flex-shrink: 0; }
+
+.orbital-player-name { margin: 2px 0 3px; }
+.orbital-player-name-btn {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: 800 17.5px/1.1 'Manrope', sans-serif;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.orbital-player-name-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.orbital-pills-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 4px; }
+.orbital-pills-row .role-pill,
+.orbital-pills-row .os-pill,
+.orbital-pills-row .country-pill { font-size: 9px; padding: 2px 6px; }
+.orbital-spec-line { font: 600 10.5px 'DM Sans', sans-serif; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orbital-price-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font: 600 10px 'DM Mono', monospace;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.orbital-bid-banner {
+  border-radius: 13px;
+  padding: 8px 11px;
+  background: var(--forest);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  animation: bidPop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.orbital-bid-left small { display: block; font: 600 9.5px 'DM Sans', sans-serif; color: rgba(255, 255, 255, 0.72); }
+.orbital-bid-value {
+  display: block;
+  font: 800 22px/1.05 'Manrope', sans-serif;
+  letter-spacing: -0.03em;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+.orbital-bid-banner .stage-timer-circle { width: 46px; height: 46px; flex: 0 0 46px; }
+.orbital-bid-banner .timer-ring-label strong { font-size: 13px; }
+
+.orbital-leader-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+  font: 700 10.5px 'DM Sans', sans-serif;
+  white-space: nowrap;
+}
+.orbital-leader-chip.none { color: rgba(255, 255, 255, 0.72); }
+
+.orbital-cta-row { display: flex; align-items: center; gap: 6px; }
+.orbital-paddle-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #f3c85c, #d4a135);
+  color: #161105;
+  font: 800 12.5px 'Manrope', sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(212, 161, 53, 0.28);
+  transition: transform 130ms ease, filter 130ms ease;
+}
+.orbital-paddle-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
+.orbital-paddle-btn:active:not(:disabled) { transform: scale(0.98); }
+.orbital-paddle-btn:disabled { opacity: 0.56; cursor: not-allowed; box-shadow: none; }
+.orbital-paddle-btn.leading {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
+  color: var(--accent-2);
+  border: 1px solid var(--accent);
+  opacity: 0.95;
+}
+
+.orbital-menu-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 140ms ease, transform 110ms ease;
+}
+.orbital-menu-btn:hover { border-color: var(--accent); }
+.orbital-menu-btn:active { transform: scale(0.95); }
+
+.orbital-center-disc .stage-result-banner {
+  padding: 10px 8px;
+  gap: 6px;
+}
+.orbital-center-disc .stage-result-banner h2 {
+  font-size: 24px;
+}
+.orbital-center-disc .result-next-player-box {
+  padding: 6px 10px;
+  margin: 2px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orbital-center-top,
+  .orbital-bid-banner,
+  .orbital-pod.leading {
+    animation: none !important;
+  }
+  .orbital-pod,
+  .orbital-paddle-btn,
+  .desk-meter-fill {
+    transition: none !important;
+  }
+}

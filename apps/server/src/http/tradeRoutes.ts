@@ -1,0 +1,130 @@
+import type { Express } from "express";
+import { z } from "zod";
+import type { AuctionEngine } from "../auction/engine.js";
+import { asyncRoute, getErrorMessage } from "./utils.js";
+
+const listSchema = z.object({
+  sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
+  playerId: z.string().min(1).max(120),
+  askingPriceLakh: z.number().int().min(20).max(50000),
+  allowNegotiation: z.boolean().optional(),
+  note: z.string().max(100).optional(),
+  participantId: z.string().max(80).optional(),
+});
+
+const updatePriceSchema = z.object({
+  sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
+  askingPriceLakh: z.number().int().min(20).max(50000),
+  allowNegotiation: z.boolean().optional(),
+  note: z.string().max(100).optional(),
+  participantId: z.string().max(80).optional(),
+});
+
+const cancelSchema = z.object({
+  sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
+  participantId: z.string().max(80).optional(),
+});
+
+const buySchema = z.object({
+  buyerTeamCode: z.string().min(2).max(5).toUpperCase(),
+  participantId: z.string().max(80).optional(),
+});
+
+const offerSchema = z.object({
+  buyerTeamCode: z.string().min(2).max(5).toUpperCase(),
+  offerPriceLakh: z.number().int().min(20).max(50000),
+  note: z.string().max(100).optional(),
+  participantId: z.string().max(80).optional(),
+});
+
+const respondSchema = z.object({
+  actorTeamCode: z.string().min(2).max(5).toUpperCase(),
+  action: z.enum(["accept", "counter", "reject", "withdraw", "accept_counter"]),
+  counterPriceLakh: z.number().int().min(20).max(50000).optional(),
+  participantId: z.string().max(80).optional(),
+});
+
+export function registerTradeRoutes(
+  app: Express,
+  deps: {
+    engine: AuctionEngine;
+    restoreRoom: (roomId: string) => Promise<void>;
+  },
+): void {
+  const { engine, restoreRoom } = deps;
+
+  const ensureRoom = async (rawRoomId: string | string[] | undefined) => {
+    const roomId = String(rawRoomId || "");
+    if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+    return roomId;
+  };
+
+  app.post("/api/rooms/:roomId/transfers", asyncRoute(async (req, res) => {
+    const parsed = listSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide valid sellerTeamCode, playerId, and askingPriceLakh." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try { res.status(201).json(engine.listPlayerForTrade(roomId, parsed.data)); }
+    catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
+  }));
+
+  app.patch("/api/rooms/:roomId/transfers/:listingId", asyncRoute(async (req, res) => {
+    const parsed = updatePriceSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide valid sellerTeamCode and askingPriceLakh." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try {
+      res.json(engine.updateTradeListingPrice(roomId, { ...parsed.data, listingId: String(req.params.listingId || "") }));
+    } catch (error) {
+      res.status(409).json({ error: getErrorMessage(error) });
+    }
+  }));
+
+  app.delete("/api/rooms/:roomId/transfers/:listingId", asyncRoute(async (req, res) => {
+    const parsed = cancelSchema.safeParse(req.body || req.query || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide sellerTeamCode to withdraw listing." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try {
+      res.json(engine.cancelTradeListing(roomId, { ...parsed.data, listingId: String(req.params.listingId || "") }));
+    } catch (error) {
+      res.status(409).json({ error: getErrorMessage(error) });
+    }
+  }));
+
+  app.post("/api/rooms/:roomId/transfers/:listingId/buy", asyncRoute(async (req, res) => {
+    const parsed = buySchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide buyerTeamCode." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try {
+      res.json(engine.buyTradeListingDirect(roomId, { ...parsed.data, listingId: String(req.params.listingId || "") }));
+    } catch (error) {
+      res.status(409).json({ error: getErrorMessage(error) });
+    }
+  }));
+
+  app.post("/api/rooms/:roomId/transfers/:listingId/offer", asyncRoute(async (req, res) => {
+    const parsed = offerSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide buyerTeamCode and offerPriceLakh." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try {
+      res.json(engine.submitTradeOffer(roomId, { ...parsed.data, listingId: String(req.params.listingId || "") }));
+    } catch (error) {
+      res.status(409).json({ error: getErrorMessage(error) });
+    }
+  }));
+
+  app.post("/api/rooms/:roomId/transfers/:listingId/offers/:offerId/respond", asyncRoute(async (req, res) => {
+    const parsed = respondSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide valid actorTeamCode and response action." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try {
+      res.json(
+        engine.respondToTradeOffer(roomId, {
+          ...parsed.data,
+          listingId: String(req.params.listingId || ""),
+          offerId: String(req.params.offerId || ""),
+        }),
+      );
+    } catch (error) {
+      res.status(409).json({ error: getErrorMessage(error) });
+    }
+  }));
+}

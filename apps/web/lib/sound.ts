@@ -1,0 +1,225 @@
+export type AuctionSoundKind = "bid" | "myBid" | "sold" | "unsold" | "tick" | "select";
+
+let audioCtx: AudioContext | null = null;
+let unlocked = false;
+let unlockListenersAttached = false;
+let lastBidSoundMs = 0;
+let lastTickSoundMs = 0;
+
+function getAudioCtor(): (typeof AudioContext) | null {
+  if (typeof window === "undefined") return null;
+  return (
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ||
+    null
+  );
+}
+
+function getCtx(): AudioContext | null {
+  const Ctor = getAudioCtor();
+  if (!Ctor) return null;
+  if (!audioCtx) audioCtx = new Ctor();
+  return audioCtx;
+}
+
+export function unlockAuctionAudio(): void {
+  const ctx = getCtx();
+  if (!ctx) return;
+  if (ctx.state === "suspended") {
+    void ctx
+      .resume()
+      .then(() => {
+        unlocked = true;
+      })
+      .catch(() => {});
+  } else if (ctx.state === "running") {
+    unlocked = true;
+  }
+}
+
+export function attachAudioUnlockListeners(): () => void {
+  if (typeof window === "undefined" || unlockListenersAttached) return () => {};
+  unlockListenersAttached = true;
+
+  const handler = () => {
+    unlockAuctionAudio();
+    if (audioCtx && audioCtx.state === "running") {
+      window.removeEventListener("pointerdown", handler);
+      window.removeEventListener("keydown", handler);
+      unlockListenersAttached = false;
+    }
+  };
+
+  window.addEventListener("pointerdown", handler, { passive: true });
+  window.addEventListener("keydown", handler, { passive: true });
+
+  return () => {
+    window.removeEventListener("pointerdown", handler);
+    window.removeEventListener("keydown", handler);
+    unlockListenersAttached = false;
+  };
+}
+
+function scheduleTone(
+  ctx: AudioContext,
+  opts: {
+    startAt: number;
+    duration: number;
+    freqStart: number;
+    freqEnd?: number;
+    type?: OscillatorType;
+    peakGain: number;
+    filterHz?: number;
+  },
+) {
+  const osc = ctx.createOscillator();
+  const filter = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+
+  osc.type = opts.type || "sine";
+  osc.frequency.setValueAtTime(opts.freqStart, opts.startAt);
+  if (opts.freqEnd && opts.freqEnd !== opts.freqStart) {
+    osc.frequency.exponentialRampToValueAtTime(opts.freqEnd, opts.startAt + opts.duration);
+  }
+
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(opts.filterHz || 2400, opts.startAt);
+
+  // Soft 6ms fade-in prevents click artifacts on start
+  gain.gain.setValueAtTime(0.0001, opts.startAt);
+  gain.gain.linearRampToValueAtTime(opts.peakGain, opts.startAt + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.0001, opts.startAt + opts.duration);
+
+  osc.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+
+  osc.start(opts.startAt);
+  osc.stop(opts.startAt + opts.duration + 0.015);
+}
+
+function scheduleWoodTap(ctx: AudioContext, startAt: number, pitchHz: number, peakGain: number) {
+  // Subtle gavel / paddle wood-knock: fast pitch drop through bandpass-like lowpass
+  scheduleTone(ctx, {
+    startAt,
+    duration: 0.065,
+    freqStart: pitchHz,
+    freqEnd: pitchHz * 0.48,
+    type: "triangle",
+    peakGain,
+    filterHz: 1400,
+  });
+}
+
+function playWithRunningCtx(ctx: AudioContext, kind: AuctionSoundKind) {
+  const now = ctx.currentTime;
+
+  if (kind === "select") {
+    scheduleTone(ctx, {
+      startAt: now,
+      duration: 0.032,
+      freqStart: 540,
+      freqEnd: 680,
+      type: "sine",
+      peakGain: 0.025,
+      filterHz: 1800,
+    });
+    return;
+  }
+
+  if (kind === "tick") {
+    const ms = Date.now();
+    if (ms - lastTickSoundMs < 700) return;
+    lastTickSoundMs = ms;
+    scheduleWoodTap(ctx, now, 880, 0.022);
+    return;
+  }
+
+  if (kind === "bid" || kind === "myBid") {
+    const ms = Date.now();
+    if (kind === "bid" && ms - lastBidSoundMs < 110) return;
+    lastBidSoundMs = ms;
+
+    if (kind === "myBid") {
+      // Crisp paddle raise double-harmonic confirm
+      scheduleWoodTap(ctx, now, 620, 0.05);
+      scheduleTone(ctx, {
+        startAt: now + 0.015,
+        duration: 0.13,
+        freqStart: 784,
+        freqEnd: 987.77,
+        type: "sine",
+        peakGain: 0.055,
+        filterHz: 2600,
+      });
+    } else {
+      // Subtle marimba / wooden paddle tick
+      scheduleWoodTap(ctx, now, 520, 0.038);
+      scheduleTone(ctx, {
+        startAt: now,
+        duration: 0.095,
+        freqStart: 659.25,
+        freqEnd: 740,
+        type: "sine",
+        peakGain: 0.038,
+        filterHz: 2200,
+      });
+    }
+    return;
+  }
+
+  if (kind === "sold") {
+    // Classic Auctioneer double gavel tap + warm celebration triad
+    scheduleWoodTap(ctx, now, 420, 0.075);
+    scheduleWoodTap(ctx, now + 0.11, 460, 0.09);
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      scheduleTone(ctx, {
+        startAt: now + 0.14 + idx * 0.045,
+        duration: 0.34,
+        freqStart: freq,
+        type: "sine",
+        peakGain: 0.05,
+        filterHz: 2400,
+      });
+    });
+    return;
+  }
+
+  // "unsold": muted soft gavel single tap + gentle low settling tone
+  scheduleWoodTap(ctx, now, 280, 0.06);
+  scheduleTone(ctx, {
+    startAt: now + 0.04,
+    duration: 0.24,
+    freqStart: 293.66,
+    freqEnd: 196,
+    type: "sine",
+    peakGain: 0.05,
+    filterHz: 900,
+  });
+}
+
+export function playAuctionSound(kind: AuctionSoundKind, muted: boolean): void {
+  if (muted) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  if (ctx.state === "running") {
+    unlocked = true;
+    playWithRunningCtx(ctx, kind);
+    return;
+  }
+
+  // Only attempt synchronous unlock for user-initiated clicks or already unlocked sessions
+  if (kind === "myBid" || kind === "select" || unlocked) {
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === "running") {
+          unlocked = true;
+          playWithRunningCtx(ctx, kind);
+        }
+      })
+      .catch(() => {});
+  }
+}

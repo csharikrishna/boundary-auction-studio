@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { AuctionEngine } from "../src/auction/engine.js";
+import { buildCorsOriginChecker, type ServerEnv } from "../src/infra/env.js";
+import { createCacheClient } from "../src/infra/redisCache.js";
+import { createSupabaseStore } from "../src/infra/supabaseStore.js";
+import type { AuctionSnapshot } from "../src/types.js";
+
+const snapshot = JSON.parse(
+  await readFile(new URL("../../../data/auction-snapshot.json", import.meta.url), "utf8"),
+) as AuctionSnapshot;
+
+test("in-memory cache fallback stores, retrieves, expires, and invalidates JSON keys cleanly", async () => {
+  const cache = await createCacheClient("");
+  assert.equal(cache.mode, "memory");
+  assert.equal(cache.isConnected(), true);
+  await cache.setJson("boundary:test", { ok: true, count: 3 }, 60);
+  assert.deepEqual(await cache.getJson("boundary:test"), { ok: true, count: 3 });
+  await cache.del("boundary:test");
+  assert.equal(await cache.getJson("boundary:test"), null);
+  await cache.close();
+});
+
+test("CORS origin checker permits configured frontend origins and optional Vercel preview URLs", () => {
+  const env: ServerEnv = {
+    port: 4000,
+    nodeEnv: "production",
+    frontendOrigins: ["https://boundary.example.com"],
+    corsAllowVercelPreviews: true,
+    importAdminKey: "secret",
+    redisUrl: "",
+    supabaseUrl: "",
+    supabaseServiceKey: "",
+    cdnBaseUrl: "",
+  };
+  const checker = buildCorsOriginChecker(env);
+  assert.equal(typeof checker, "function");
+  if (typeof checker !== "function") return;
+
+  let allowed = false;
+  checker("https://boundary.example.com", (_err, ok) => { allowed = Boolean(ok); });
+  assert.equal(allowed, true);
+
+  let previewAllowed = false;
+  checker("https://ipl-auction-preview.vercel.app", (_err, ok) => { previewAllowed = Boolean(ok); });
+  assert.equal(previewAllowed, true);
+
+  let rejectedErr: Error | null = null;
+  checker("https://evil.example.net", (err) => { rejectedErr = err; });
+  assert.ok(rejectedErr instanceof Error);
+});
+
+test("Supabase store disables cleanly when credentials are unset and engine restores room snapshots", async () => {
+  const store = createSupabaseStore("", "");
+  assert.equal(store.enabled, false);
+  assert.equal(await store.loadRoomSnapshot("ROOM1"), null);
+
+  const engineA = new AuctionEngine(snapshot);
+  engineA.createRoom("COLD1", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 25,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: false,
+  });
+  engineA.joinRoom("COLD1", { participantId: "p1", managerName: "Host", teamCode: "CSK" });
+  engineA.start("COLD1");
+  engineA.bid("COLD1", "CSK");
+
+  const exported = engineA.exportRoomSnapshot("COLD1");
+  assert.ok(exported);
+
+  const engineB = new AuctionEngine(snapshot);
+  assert.equal(engineB.hasRoom("COLD1"), false);
+  engineB.hydrateRoomSnapshot(exported);
+  assert.equal(engineB.hasRoom("COLD1"), true);
+  const restored = engineB.getState("COLD1");
+  assert.equal(restored.currentAuction?.highestTeamCode, "CSK");
+  assert.equal(restored.teams.find((t) => t.code === "CSK")?.ownerName, "Host");
+});

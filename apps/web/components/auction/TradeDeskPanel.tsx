@@ -1,0 +1,656 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeftRight, Check, Edit3, Gavel, Handshake, Tag, X } from "lucide-react";
+import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
+import { api } from "../../lib/api";
+import { parseCroreInputToLakh } from "../../lib/squadUtils";
+import { formatMoney, getTeamMeta } from "../../lib/teams";
+import type { TransferListing } from "../../lib/types";
+import { PlayerAvatar } from "./PlayerAvatar";
+import { TeamLogo } from "./TeamLogo";
+
+export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
+  const {
+    room,
+    normalizedRoomId,
+    participantId,
+    myTeam,
+    busy,
+    emitWsOrRest,
+    showToast,
+    teamLookup,
+    tradeDraftPlayerId,
+    setTradeDraftPlayerId,
+  } = ctrl;
+
+  const [selectedPlayerId, setSelectedPlayerId] = useState("");
+  const [askCrore, setAskCrore] = useState("2.00");
+  const [allowNeg, setAllowNeg] = useState(true);
+  const [sellNote, setSellNote] = useState("");
+
+  const [editAskById, setEditAskById] = useState<Record<string, string>>({});
+  const [offerCroreById, setOfferCroreById] = useState<Record<string, string>>({});
+  const [offerNoteById, setOfferNoteById] = useState<Record<string, string>>({});
+  const [counterCroreById, setCounterCroreById] = useState<Record<string, string>>({});
+
+  const transfers = room?.transfers || [];
+  const openListings = useMemo(() => transfers.filter((t) => t.status === "open"), [transfers]);
+  const closedListings = useMemo(() => transfers.filter((t) => t.status !== "open").slice(0, 12), [transfers]);
+
+  const openPlayerIds = useMemo(() => new Set(openListings.map((l) => l.playerId)), [openListings]);
+  const listablePlayers = useMemo(
+    () => (myTeam?.squad || []).filter((p) => !openPlayerIds.has(p.playerId)),
+    [myTeam?.squad, openPlayerIds],
+  );
+
+  useEffect(() => {
+    if (tradeDraftPlayerId && listablePlayers.some((p) => p.playerId === tradeDraftPlayerId)) {
+      const target = listablePlayers.find((p) => p.playerId === tradeDraftPlayerId)!;
+      setSelectedPlayerId(target.playerId);
+      setAskCrore((target.priceLakh / 100).toFixed(2));
+      setTradeDraftPlayerId("");
+      return;
+    }
+    if (!listablePlayers.some((p) => p.playerId === selectedPlayerId)) {
+      const first = listablePlayers[0];
+      setSelectedPlayerId(first?.playerId || "");
+      if (first) setAskCrore((first.priceLakh / 100).toFixed(2));
+    }
+  }, [tradeDraftPlayerId, setTradeDraftPlayerId, listablePlayers, selectedPlayerId]);
+
+  if (!room) return null;
+
+  const isTradeWindow = room.status === "active" || room.status === "ready";
+  const selectedSigned = listablePlayers.find((p) => p.playerId === selectedPlayerId) || null;
+  const myOverseas = myTeam ? myTeam.squad.filter((p) => p.isOverseas).length : 0;
+
+  const handleListPlayer = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myTeam || !selectedSigned) return;
+    const priceLakh = parseCroreInputToLakh(askCrore);
+    if (!priceLakh) {
+      showToast("Enter a valid asking price between 0.20 Cr (₹20 L) and 500.00 Cr.");
+      return;
+    }
+    void emitWsOrRest(
+      "trade:list",
+      {
+        roomId: normalizedRoomId,
+        sellerTeamCode: myTeam.code,
+        playerId: selectedSigned.playerId,
+        askingPriceLakh: priceLakh,
+        allowNegotiation: allowNeg,
+        note: sellNote.trim() || undefined,
+        participantId,
+      },
+      () =>
+        api.listTradePlayer(normalizedRoomId, {
+          sellerTeamCode: myTeam.code,
+          playerId: selectedSigned.playerId,
+          askingPriceLakh: priceLakh,
+          allowNegotiation: allowNeg,
+          note: sellNote.trim() || undefined,
+          participantId,
+        }),
+    );
+    setSellNote("");
+  };
+
+  const applyPreset = (multiplier: number) => {
+    if (!selectedSigned) return;
+    const nextLakh = Math.max(20, Math.round((selectedSigned.priceLakh * multiplier) / 5) * 5);
+    setAskCrore((nextLakh / 100).toFixed(2));
+  };
+
+  const getBuyBlockReason = (listing: TransferListing): string => {
+    if (!isTradeWindow) return "Auction finished";
+    if (!myTeam) return "Claim a team first";
+    if (myTeam.code === listing.sellerTeamCode) return "Your listing";
+    if (myTeam.squad.length >= myTeam.maxSquadSize) return "Squad full";
+    if (listing.isOverseas && myOverseas >= myTeam.maxOverseasPlayers) return "OS cap reached";
+    if (myTeam.purseLakh < listing.askingPriceLakh) return "Low purse";
+    return "";
+  };
+
+  return (
+    <section className="trade-desk-shell" aria-label="Open player transfer & negotiation desk">
+      <div className="arena-card trade-desk-header">
+        <div className="trade-desk-title">
+          <div className="trade-kicker">
+            <ArrowLeftRight size={14} /> IN-SESSION OPEN TRANSFER DESK
+          </div>
+          <h2>Sell, Negotiate &amp; Sign Squad Players Openly</h2>
+          <p>
+            List any player from your squad at your chosen asking price between auction lots. Rivals can buy outright
+            or propose negotiated prices — and sellers can edit asking prices or counter-offer live.
+          </p>
+        </div>
+
+        <div className="trade-summary-pills">
+          <div className="trade-kpi-box">
+            <small>Open Market</small>
+            <strong>{openListings.length} Listed</strong>
+          </div>
+          {myTeam && (
+            <>
+              <div className="trade-kpi-box">
+                <small>{myTeam.code} Liquid Purse</small>
+                <strong className="green">{formatMoney(myTeam.purseLakh)}</strong>
+              </div>
+              <div className="trade-kpi-box">
+                <small>{myTeam.code} Trade Cash Flow</small>
+                <strong className={(myTeam.tradeNetLakh || 0) >= 0 ? "green" : ""}>
+                  {(myTeam.tradeNetLakh || 0) >= 0 ? "+" : ""}
+                  {formatMoney(myTeam.tradeNetLakh || 0)}
+                </strong>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {myTeam && isTradeWindow && (
+        <form className="arena-card trade-composer-card" onSubmit={handleListPlayer}>
+          <div className="trade-composer-head">
+            <strong>
+              <Tag size={14} /> List Your Player for Open Sale ({myTeam.code})
+            </strong>
+            <small>{listablePlayers.length} signed player(s) available to list</small>
+          </div>
+
+          {listablePlayers.length === 0 ? (
+            <div className="trade-empty-note">
+              Sign players in the live auction (or cancel an existing listing) to put a player on open sale.
+            </div>
+          ) : (
+            <div className="trade-composer-grid">
+              <div className="trade-field">
+                <label htmlFor="trade-player-select">PLAYER FROM {myTeam.code} SQUAD</label>
+                <select
+                  id="trade-player-select"
+                  value={selectedPlayerId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedPlayerId(nextId);
+                    const picked = listablePlayers.find((p) => p.playerId === nextId);
+                    if (picked) setAskCrore((picked.priceLakh / 100).toFixed(2));
+                  }}
+                >
+                  {listablePlayers.map((p) => (
+                    <option key={p.playerId} value={p.playerId}>
+                      {p.playerName} · {p.role} (Paid {formatMoney(p.priceLakh)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="trade-field">
+                <label htmlFor="trade-ask-crore">FAVORABLE ASKING PRICE (₹ CR)</label>
+                <div className="trade-price-input-row">
+                  <input
+                    id="trade-ask-crore"
+                    type="number"
+                    step="0.05"
+                    min="0.20"
+                    max="500"
+                    value={askCrore}
+                    onChange={(e) => setAskCrore(e.target.value)}
+                  />
+                  <div className="trade-preset-row">
+                    <button type="button" onClick={() => applyPreset(0.9)}>-10%</button>
+                    <button type="button" onClick={() => applyPreset(1)}>Cost</button>
+                    <button type="button" onClick={() => applyPreset(1.25)}>+25%</button>
+                    <button type="button" onClick={() => applyPreset(1.5)}>+50%</button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="trade-field">
+                <label htmlFor="trade-sell-note">NOTE (OPTIONAL)</label>
+                <input
+                  id="trade-sell-note"
+                  type="text"
+                  maxLength={100}
+                  placeholder="e.g. Open to offers or swaps"
+                  value={sellNote}
+                  onChange={(e) => setSellNote(e.target.value)}
+                />
+              </div>
+
+              <div className="trade-submit-col">
+                <label className="trade-check-label">
+                  <input type="checkbox" checked={allowNeg} onChange={(e) => setAllowNeg(e.target.checked)} />
+                  <span>Allow price negotiation</span>
+                </label>
+                <button type="submit" className="primary-cta" disabled={busy || !selectedSigned}>
+                  <Tag size={14} /> List Open for Sale
+                </button>
+              </div>
+            </div>
+          )}
+        </form>
+      )}
+
+      <div className="trade-listings-grid">
+        {openListings.length === 0 ? (
+          <div className="arena-card feed-empty">
+            No players are currently listed on the open market. Any franchise with signed players can list one above!
+          </div>
+        ) : (
+          openListings.map((listing) => {
+            const sellerTeam = teamLookup.get(listing.sellerTeamCode);
+            const sellerMeta = getTeamMeta(listing.sellerTeamCode, sellerTeam);
+            const isSeller = Boolean(myTeam && myTeam.code === listing.sellerTeamCode);
+            const myOffer = myTeam
+              ? listing.offers.find(
+                  (o) => o.buyerTeamCode === myTeam.code && (o.status === "pending" || o.status === "countered"),
+                )
+              : undefined;
+            const activeOffers = listing.offers.filter((o) => o.status === "pending" || o.status === "countered");
+            const editAskVal = editAskById[listing.id] ?? (listing.askingPriceLakh / 100).toFixed(2);
+            const offerInputVal =
+              offerCroreById[listing.id] ??
+              ((myOffer?.offerPriceLakh ?? Math.max(20, Math.round((listing.askingPriceLakh * 0.9) / 5) * 5)) / 100).toFixed(2);
+            const buyBlock = getBuyBlockReason(listing);
+
+            return (
+              <article key={listing.id} className="arena-card trade-listing-card">
+                <div className="trade-listing-top">
+                  <div className="trade-player-head">
+                    <PlayerAvatar playerName={listing.playerName} imageUrl={listing.primaryImage?.url} className="trade-player-avatar" />
+                    <div className="trade-player-copy">
+                      <div className="trade-badges-row">
+                        <span className="role-pill">{listing.role}</span>
+                        {listing.isOverseas && <span className="os-pill">OVERSEAS</span>}
+                        <span className="country-pill">{listing.country}</span>
+                      </div>
+                      <strong>{listing.playerName}</strong>
+                      <small>{listing.specialization || listing.role}</small>
+                    </div>
+                  </div>
+
+                  <div className="trade-price-box">
+                    <small>OPEN ASKING PRICE</small>
+                    <strong>{formatMoney(listing.askingPriceLakh)}</strong>
+                    <span>Bought: {formatMoney(listing.originalPriceLakh)}</span>
+                  </div>
+                </div>
+
+                <div className="trade-seller-strip">
+                  <div className="trade-seller-id">
+                    <TeamLogo code={listing.sellerTeamCode} team={sellerTeam} size="xs" rounded="circle" />
+                    <span>
+                      Listed by <b>{sellerMeta.shortName}</b>
+                      {listing.sellerOwnerName ? ` (${listing.sellerOwnerName})` : ""}
+                    </span>
+                  </div>
+                  <span className={`trade-neg-tag ${listing.allowNegotiation ? "open" : "fixed"}`}>
+                    {listing.allowNegotiation ? "Negotiable" : "Fixed Price"}
+                  </span>
+                </div>
+
+                {listing.note && <p className="trade-listing-note">“{listing.note}”</p>}
+
+                {isSeller && isTradeWindow && (
+                  <div className="trade-seller-controls">
+                    <div className="trade-inline-edit">
+                      <label htmlFor={`edit-ask-${listing.id}`}>Edit Open Price (₹ Cr)</label>
+                      <input
+                        id={`edit-ask-${listing.id}`}
+                        type="number"
+                        step="0.05"
+                        min="0.20"
+                        max="500"
+                        value={editAskVal}
+                        onChange={(e) => setEditAskById((prev) => ({ ...prev, [listing.id]: e.target.value }))}
+                      />
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() => {
+                          const nextLakh = parseCroreInputToLakh(editAskVal);
+                          if (!nextLakh) return showToast("Enter a valid price in ₹ Cr (0.20–500.00).");
+                          void emitWsOrRest(
+                            "trade:update_price",
+                            {
+                              roomId: normalizedRoomId,
+                              listingId: listing.id,
+                              sellerTeamCode: myTeam!.code,
+                              askingPriceLakh: nextLakh,
+                              participantId,
+                            },
+                            () =>
+                              api.updateTradePrice(normalizedRoomId, listing.id, {
+                                sellerTeamCode: myTeam!.code,
+                                askingPriceLakh: nextLakh,
+                                participantId,
+                              }),
+                          );
+                        }}
+                      >
+                        <Edit3 size={13} /> Save Price
+                      </button>
+                      <button
+                        type="button"
+                        className="host-btn danger"
+                        disabled={busy}
+                        onClick={() =>
+                          void emitWsOrRest(
+                            "trade:cancel",
+                            { roomId: normalizedRoomId, listingId: listing.id, sellerTeamCode: myTeam!.code, participantId },
+                            () => api.cancelTradeListing(normalizedRoomId, listing.id, { sellerTeamCode: myTeam!.code, participantId }),
+                          )
+                        }
+                      >
+                        <X size={13} /> Withdraw
+                      </button>
+                    </div>
+
+                    <div className="trade-offers-list">
+                      <div className="trade-offers-title">Incoming Offers ({activeOffers.length})</div>
+                      {activeOffers.length === 0 ? (
+                        <small className="trade-muted-hint">Awaiting rival franchise offers or instant purchase...</small>
+                      ) : (
+                        activeOffers.map((offer) => {
+                          const buyerTeam = teamLookup.get(offer.buyerTeamCode);
+                          const counterVal =
+                            counterCroreById[offer.id] ?? ((listing.askingPriceLakh + offer.offerPriceLakh) / 200).toFixed(2);
+                          return (
+                            <div key={offer.id} className="trade-offer-row">
+                              <div className="trade-offer-info">
+                                <TeamLogo code={offer.buyerTeamCode} team={buyerTeam} size="xs" rounded="circle" />
+                                <div>
+                                  <strong>
+                                    {offer.buyerTeamCode} offers {formatMoney(offer.offerPriceLakh)}
+                                  </strong>
+                                  <small>
+                                    {offer.status === "countered" && offer.counterPriceLakh
+                                      ? `You countered at ${formatMoney(offer.counterPriceLakh)}`
+                                      : offer.note || "Pending response"}
+                                  </small>
+                                </div>
+                              </div>
+
+                              <div className="trade-offer-actions">
+                                {offer.status === "pending" && (
+                                  <button
+                                    type="button"
+                                    className="primary-cta trade-mini-cta"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void emitWsOrRest(
+                                        "trade:respond",
+                                        {
+                                          roomId: normalizedRoomId,
+                                          listingId: listing.id,
+                                          offerId: offer.id,
+                                          actorTeamCode: myTeam!.code,
+                                          action: "accept",
+                                          participantId,
+                                        },
+                                        () =>
+                                          api.respondTradeOffer(normalizedRoomId, listing.id, offer.id, {
+                                            actorTeamCode: myTeam!.code,
+                                            action: "accept",
+                                            participantId,
+                                          }),
+                                      )
+                                    }
+                                  >
+                                    <Check size={12} /> Accept
+                                  </button>
+                                )}
+
+                                <div className="trade-counter-inline">
+                                  <input
+                                    type="number"
+                                    step="0.05"
+                                    min="0.20"
+                                    max="500"
+                                    aria-label={`Counter offer for ${offer.buyerTeamCode}`}
+                                    value={counterVal}
+                                    onChange={(e) => setCounterCroreById((prev) => ({ ...prev, [offer.id]: e.target.value }))}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="secondary-button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      const cLakh = parseCroreInputToLakh(counterVal);
+                                      if (!cLakh) return showToast("Enter a valid counter price.");
+                                      void emitWsOrRest(
+                                        "trade:respond",
+                                        {
+                                          roomId: normalizedRoomId,
+                                          listingId: listing.id,
+                                          offerId: offer.id,
+                                          actorTeamCode: myTeam!.code,
+                                          action: "counter",
+                                          counterPriceLakh: cLakh,
+                                          participantId,
+                                        },
+                                        () =>
+                                          api.respondTradeOffer(normalizedRoomId, listing.id, offer.id, {
+                                            actorTeamCode: myTeam!.code,
+                                            action: "counter",
+                                            counterPriceLakh: cLakh,
+                                            participantId,
+                                          }),
+                                      );
+                                    }}
+                                  >
+                                    Counter
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="host-btn danger"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void emitWsOrRest(
+                                      "trade:respond",
+                                      {
+                                        roomId: normalizedRoomId,
+                                        listingId: listing.id,
+                                        offerId: offer.id,
+                                        actorTeamCode: myTeam!.code,
+                                        action: "reject",
+                                        participantId,
+                                      },
+                                      () =>
+                                        api.respondTradeOffer(normalizedRoomId, listing.id, offer.id, {
+                                          actorTeamCode: myTeam!.code,
+                                          action: "reject",
+                                          participantId,
+                                        }),
+                                    )
+                                  }
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!isSeller && myTeam && (
+                  <div className="trade-buyer-controls">
+                    <div className="trade-buy-row">
+                      <button
+                        type="button"
+                        className="primary-cta"
+                        disabled={Boolean(buyBlock) || busy}
+                        onClick={() =>
+                          void emitWsOrRest(
+                            "trade:buy",
+                            {
+                              roomId: normalizedRoomId,
+                              listingId: listing.id,
+                              buyerTeamCode: myTeam.code,
+                              participantId,
+                            },
+                            () =>
+                              api.buyTradeListing(normalizedRoomId, listing.id, {
+                                buyerTeamCode: myTeam.code,
+                                participantId,
+                              }),
+                          )
+                        }
+                      >
+                        <Gavel size={14} />
+                        {buyBlock ? buyBlock : `Buy Now · ${formatMoney(listing.askingPriceLakh)}`}
+                      </button>
+                    </div>
+
+                    {myOffer?.status === "countered" && myOffer.counterPriceLakh && (
+                      <div className="trade-counter-banner">
+                        <div>
+                          <strong>
+                            {listing.sellerTeamCode} countered your offer at {formatMoney(myOffer.counterPriceLakh)}!
+                          </strong>
+                          <small>Accept now to complete immediate squad &amp; purse transfer.</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="primary-cta trade-mini-cta"
+                          disabled={busy || !isTradeWindow || myTeam.purseLakh < myOffer.counterPriceLakh}
+                          onClick={() =>
+                            void emitWsOrRest(
+                              "trade:respond",
+                              {
+                                roomId: normalizedRoomId,
+                                listingId: listing.id,
+                                offerId: myOffer.id,
+                                actorTeamCode: myTeam.code,
+                                action: "accept_counter",
+                                participantId,
+                              },
+                              () =>
+                                api.respondTradeOffer(normalizedRoomId, listing.id, myOffer.id, {
+                                  actorTeamCode: myTeam.code,
+                                  action: "accept_counter",
+                                  participantId,
+                                }),
+                            )
+                          }
+                        >
+                          <Handshake size={13} /> Accept {formatMoney(myOffer.counterPriceLakh)}
+                        </button>
+                      </div>
+                    )}
+
+                    {listing.allowNegotiation && isTradeWindow && (
+                      <div className="trade-negotiate-row">
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0.20"
+                          max="500"
+                          aria-label={`Propose negotiated price in Cr for ${listing.playerName}`}
+                          value={offerInputVal}
+                          onChange={(e) => setOfferCroreById((prev) => ({ ...prev, [listing.id]: e.target.value }))}
+                        />
+                        <input
+                          type="text"
+                          maxLength={80}
+                          placeholder="Offer note (optional)"
+                          value={offerNoteById[listing.id] || ""}
+                          onChange={(e) => setOfferNoteById((prev) => ({ ...prev, [listing.id]: e.target.value }))}
+                        />
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          disabled={busy}
+                          onClick={() => {
+                            const oLakh = parseCroreInputToLakh(offerInputVal);
+                            if (!oLakh) return showToast("Enter a valid offer price in ₹ Cr.");
+                            void emitWsOrRest(
+                              "trade:offer",
+                              {
+                                roomId: normalizedRoomId,
+                                listingId: listing.id,
+                                buyerTeamCode: myTeam.code,
+                                offerPriceLakh: oLakh,
+                                note: offerNoteById[listing.id]?.trim() || undefined,
+                                participantId,
+                              },
+                              () =>
+                                api.submitTradeOffer(normalizedRoomId, listing.id, {
+                                  buyerTeamCode: myTeam.code,
+                                  offerPriceLakh: oLakh,
+                                  note: offerNoteById[listing.id]?.trim() || undefined,
+                                  participantId,
+                                }),
+                            );
+                          }}
+                        >
+                          {myOffer ? "Edit Offer" : "Negotiate Price"}
+                        </button>
+                        {myOffer && (
+                          <button
+                            type="button"
+                            className="host-btn danger"
+                            disabled={busy}
+                            onClick={() =>
+                              void emitWsOrRest(
+                                "trade:respond",
+                                {
+                                  roomId: normalizedRoomId,
+                                  listingId: listing.id,
+                                  offerId: myOffer.id,
+                                  actorTeamCode: myTeam.code,
+                                  action: "withdraw",
+                                  participantId,
+                                },
+                                () =>
+                                  api.respondTradeOffer(normalizedRoomId, listing.id, myOffer.id, {
+                                    actorTeamCode: myTeam.code,
+                                    action: "withdraw",
+                                    participantId,
+                                  }),
+                              )
+                            }
+                          >
+                            Withdraw
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </div>
+
+      {closedListings.length > 0 && (
+        <section className="arena-card trade-history-card">
+          <h3>Recent Transfer &amp; Negotiation Log</h3>
+          <div className="trade-history-list">
+            {closedListings.map((item) => (
+              <div key={item.id} className="trade-history-row">
+                <span>
+                  <b>{item.playerName}</b> ({item.sellerTeamCode}
+                  {item.soldToTeamCode ? ` → ${item.soldToTeamCode}` : ""})
+                </span>
+                <strong className={item.status === "sold" ? "green" : ""}>
+                  {item.status === "sold" && item.soldPriceLakh
+                    ? `Sold · ${formatMoney(item.soldPriceLakh)}`
+                    : "Withdrawn"}
+                </strong>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}

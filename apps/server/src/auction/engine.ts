@@ -1,0 +1,970 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import type {
+  AuctionEvent,
+  AuctionSnapshot,
+  BidTickDelta,
+  ChatMessage,
+  CurrentAuction,
+  Franchise,
+  Player,
+  PlayerPrimaryImage,
+  Purchase,
+  RoomPoolResponse,
+  RoomSettings,
+  RoomState,
+} from "../types.js";
+import { computeRoomStats, pickEligibleAiTeam, queryRoomPool, syncRoomPlayerData, syncRoomPlayerImages } from "./poolQuery.js";
+import { rankFranchises } from "./ranking.js";
+import {
+  buildQueue,
+  computeNextBidLakh,
+  DEFAULT_TEAMS,
+  EXPANSION_COLORS,
+  isSafeWebhookUrl,
+  MAX_TEAMS_PER_ROOM,
+} from "./rules.js";
+import {
+  buyTransferListingDirect,
+  cancelTransferListing,
+  createTransferListing,
+  respondToTransferOffer,
+  submitTransferOffer,
+  updateTransferListingPrice,
+} from "./transfers.js";
+
+export interface PersistedRoomSnapshot {
+  state: RoomState;
+  purchases: Purchase[];
+  unsoldIndices: number[];
+  totalBids: number;
+}
+
+export class AuctionEngine extends EventEmitter {
+  private rooms = new Map<string, RoomState>();
+  private queues = new Map<string, Player[]>();
+  private purchases = new Map<string, Purchase[]>();
+  private unsold = new Map<string, number[]>();
+  private totalBidsByRoom = new Map<string, number>();
+  private aiValuations = new Map<string, number>();
+  private aiNextActionAt = new Map<string, number>();
+  private pendingPublishRooms = new Set<string>();
+  private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
+
+  constructor(
+    private readonly snapshot: AuctionSnapshot,
+    private readonly resolveImage?: (playerId: string, playerName?: string) => PlayerPrimaryImage | null,
+  ) {
+    super();
+    this.createRoom("STARTER", {
+      bidTimerSeconds: 10,
+      startingPurseLakh: 12000,
+      bidIncrementLakh: 20,
+      maxSquadSize: 25,
+      maxOverseasPlayers: 8,
+      auctionMode: "mega",
+      bidIncrementMode: "ipl",
+      autoAdvanceSeconds: 3,
+      aiBotsEnabled: false,
+    });
+  }
+
+  createRoom(roomId: string, settings: RoomSettings): RoomState {
+    const normalizedId = roomId.trim().toUpperCase();
+    if (!/^[A-Z0-9-]{4,16}$/.test(normalizedId)) throw new Error("Room ID must be 4–16 letters, numbers or hyphens.");
+    if (this.rooms.has(normalizedId)) throw new Error("That room ID is already in use.");
+
+    const normalizedSettings: RoomSettings = {
+      bidTimerSeconds: settings.bidTimerSeconds,
+      startingPurseLakh: settings.startingPurseLakh,
+      bidIncrementLakh: settings.bidIncrementLakh,
+      maxSquadSize: settings.maxSquadSize,
+      maxOverseasPlayers: settings.maxOverseasPlayers,
+      auctionMode: settings.auctionMode || "mega",
+      bidIncrementMode: settings.bidIncrementMode || "fixed",
+      autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,
+      aiBotsEnabled: Boolean(settings.aiBotsEnabled),
+      webhookUrl: isSafeWebhookUrl(settings.webhookUrl) ? settings.webhookUrl : undefined,
+    };
+
+    const queue = buildQueue(this.snapshot.players, normalizedSettings.auctionMode).map((player) => this.enrichPlayer(player));
+    const teams: Franchise[] = DEFAULT_TEAMS.map(({ code, name, color }) => ({
+      code,
+      name,
+      color,
+      purseLakh: normalizedSettings.startingPurseLakh,
+      spentLakh: 0,
+      tradeNetLakh: 0,
+      squad: [],
+      maxSquadSize: normalizedSettings.maxSquadSize,
+      maxOverseasPlayers: normalizedSettings.maxOverseasPlayers,
+      ownerName: null,
+      ownerParticipantId: null,
+      isAiControlled: normalizedSettings.aiBotsEnabled,
+    }));
+
+    const seenCodes = new Set(teams.map((t) => t.code));
+    for (const [idx, extra] of (settings.extraTeams || []).slice(0, MAX_TEAMS_PER_ROOM - DEFAULT_TEAMS.length).entries()) {
+      const cleanCode = extra.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const cleanName = extra.name.trim().replace(/\s+/g, " ");
+      if (cleanCode.length < 2 || cleanCode.length > 5 || cleanName.length < 2) continue;
+      if (seenCodes.has(cleanCode)) continue;
+      seenCodes.add(cleanCode);
+      teams.push({
+        code: cleanCode,
+        name: cleanName,
+        color: extra.color || EXPANSION_COLORS[idx % EXPANSION_COLORS.length],
+        purseLakh: normalizedSettings.startingPurseLakh,
+        spentLakh: 0,
+        squad: [],
+        maxSquadSize: normalizedSettings.maxSquadSize,
+        maxOverseasPlayers: normalizedSettings.maxOverseasPlayers,
+        ownerName: null,
+        ownerParticipantId: null,
+        isAiControlled: normalizedSettings.aiBotsEnabled,
+      });
+    }
+
+    const state: RoomState = {
+      roomId: normalizedId,
+      status: "waiting",
+      version: 1,
+      paused: false,
+      pausedRemainingMs: null,
+      readyAdvanceAt: null,
+      settings: normalizedSettings,
+      currentPlayerIndex: -1,
+      currentAuction: null,
+      lastLot: null,
+      upcomingPlayers: queue.slice(0, 8),
+      teams,
+      participants: [],
+      hostParticipantId: null,
+      events: [],
+      chat: [],
+      transfers: [],
+      queueLength: queue.length,
+    };
+
+    this.rooms.set(normalizedId, state);
+    this.queues.set(normalizedId, queue);
+    this.purchases.set(normalizedId, []);
+    this.unsold.set(normalizedId, []);
+    this.totalBidsByRoom.set(normalizedId, 0);
+    this.addEvent(normalizedId, "ROOM_CREATED", `Room ${normalizedId} is ready for franchises.`);
+    this.emit("persist", normalizedId, this.exportRoomSnapshot(normalizedId));
+    return this.getState(normalizedId);
+  }
+
+  hasRoom(roomId: string): boolean {
+    return this.rooms.has(roomId.trim().toUpperCase());
+  }
+
+  exportRoomSnapshot(roomId: string): PersistedRoomSnapshot | null {
+    const id = roomId.trim().toUpperCase();
+    const state = this.rooms.get(id);
+    if (!state) return null;
+    return {
+      state: structuredClone(state),
+      purchases: structuredClone(this.purchases.get(id) || []),
+      unsoldIndices: [...(this.unsold.get(id) || [])],
+      totalBids: this.totalBidsByRoom.get(id) || 0,
+    };
+  }
+
+  hydrateRoomSnapshot(snapshotData: PersistedRoomSnapshot): void {
+    const state = snapshotData?.state;
+    if (!state?.roomId) return;
+    const id = state.roomId.toUpperCase();
+    if (this.rooms.has(id)) return;
+    const queue = buildQueue(this.snapshot.players, state.settings.auctionMode).map((player) => this.enrichPlayer(player));
+    if (state.status === "active" && !state.paused && state.currentAuction) {
+      // Give players a fair fresh window after cold server restore
+      state.currentAuction.deadlineAt = Math.max(Date.now() + 4000, state.currentAuction.deadlineAt || 0);
+    } else if (state.status === "ready" && (state.settings.autoAdvanceSeconds || 0) > 0) {
+      state.readyAdvanceAt = Date.now() + (state.settings.autoAdvanceSeconds || 3) * 1000;
+    }
+    if (!state.transfers) state.transfers = [];
+    this.rooms.set(id, state);
+    this.queues.set(id, queue);
+    this.purchases.set(id, snapshotData.purchases || []);
+    this.unsold.set(id, snapshotData.unsoldIndices || []);
+    this.totalBidsByRoom.set(id, snapshotData.totalBids || 0);
+  }
+
+  getState(roomId: string): RoomState {
+    const state = this.rooms.get(roomId.toUpperCase());
+    if (!state) throw new Error("Room not found.");
+    const copy = structuredClone(state);
+    copy.serverNow = Date.now();
+    copy.stats = this.buildRoomStats(state);
+    return copy;
+  }
+
+  /** Re-syncs player primary portraits across all active rooms after admin image selection or upload. */
+  refreshPlayerImage(playerId?: string): void {
+    if (!this.resolveImage) return;
+    for (const [roomId, state] of this.rooms.entries()) {
+      const changed = syncRoomPlayerImages(
+        state,
+        this.queues.get(roomId),
+        this.purchases.get(roomId),
+        this.resolveImage,
+        playerId,
+      );
+      if (changed) {
+        this.invalidatePoolCache(roomId);
+        this.publish(roomId);
+      }
+    }
+  }
+
+  /** Pushes newly created or edited canonical players across active auction rooms immediately. */
+  syncUpsertedPlayer(player: Player, isNew = false): void {
+    for (const [roomId, state] of this.rooms.entries()) {
+      const changed = syncRoomPlayerData(
+        state,
+        this.queues.get(roomId),
+        this.purchases.get(roomId),
+        player,
+        isNew,
+        this.resolveImage,
+      );
+      if (changed) {
+        this.invalidatePoolCache(roomId);
+        this.publish(roomId);
+      }
+    }
+  }
+
+  addExpansionTeam(
+    roomId: string,
+    payload: { code: string; name: string; color?: string },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status !== "waiting") throw new Error("Expansion teams can only be added before the auction starts.");
+    if (state.teams.length >= MAX_TEAMS_PER_ROOM) {
+      throw new Error(`Maximum of ${MAX_TEAMS_PER_ROOM} teams per room reached.`);
+    }
+    const cleanCode = payload.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const cleanName = payload.name.trim().replace(/\s+/g, " ");
+    if (cleanCode.length < 2 || cleanCode.length > 5) throw new Error("Team code must be 2–5 letters or numbers.");
+    if (cleanName.length < 2 || cleanName.length > 32) throw new Error("Team name must be 2–32 characters.");
+    if (state.teams.some((t) => t.code === cleanCode)) throw new Error(`Team code ${cleanCode} already exists in this room.`);
+    if (state.teams.some((t) => t.name.toLowerCase() === cleanName.toLowerCase())) {
+      throw new Error(`Team name "${cleanName}" already exists in this room.`);
+    }
+
+    const extraIndex = Math.max(0, state.teams.length - DEFAULT_TEAMS.length);
+    state.teams.push({
+      code: cleanCode,
+      name: cleanName,
+      color: payload.color || EXPANSION_COLORS[extraIndex % EXPANSION_COLORS.length],
+      purseLakh: state.settings.startingPurseLakh,
+      spentLakh: 0,
+      tradeNetLakh: 0,
+      squad: [],
+      maxSquadSize: state.settings.maxSquadSize,
+      maxOverseasPlayers: state.settings.maxOverseasPlayers,
+      ownerName: null,
+      ownerParticipantId: null,
+      isAiControlled: Boolean(state.settings.aiBotsEnabled),
+    });
+    this.addEvent(id, "TEAM_ADDED", `Expansion franchise ${cleanName} (${cleanCode}) joined the auction pool.`, {
+      teamCode: cleanCode,
+    });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  joinRoom(
+    roomId: string,
+    payload: { participantId: string; managerName: string; teamCode: string },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const participantId = payload.participantId.trim();
+    const managerName = payload.managerName.trim().replace(/\s+/g, " ");
+    const teamCode = payload.teamCode.trim().toUpperCase();
+
+    if (!participantId) throw new Error("Participant ID is required.");
+    if (managerName.length < 2 || managerName.length > 24) {
+      throw new Error("Manager name must be between 2 and 24 characters.");
+    }
+
+    const targetTeam = state.teams.find((item) => item.code === teamCode);
+    if (!targetTeam) throw new Error("Select a valid IPL franchise.");
+
+    const participants = state.participants || (state.participants = []);
+    const duplicateName = participants.find(
+      (item) => item.id !== participantId && item.name.toLowerCase() === managerName.toLowerCase(),
+    );
+    if (duplicateName) {
+      throw new Error(`Manager name "${managerName}" is already taken in this room.`);
+    }
+
+    if (targetTeam.ownerParticipantId && targetTeam.ownerParticipantId !== participantId) {
+      throw new Error(`${targetTeam.name} is already managed by ${targetTeam.ownerName}.`);
+    }
+
+    // Release any previous team held by this participant
+    for (const team of state.teams) {
+      if (team.ownerParticipantId === participantId && team.code !== teamCode) {
+        team.ownerName = null;
+        team.ownerParticipantId = null;
+        team.isAiControlled = Boolean(state.settings.aiBotsEnabled);
+      }
+    }
+
+    targetTeam.ownerName = managerName;
+    targetTeam.ownerParticipantId = participantId;
+    targetTeam.isAiControlled = false;
+
+    const existing = participants.find((item) => item.id === participantId);
+    if (existing) {
+      existing.name = managerName;
+      existing.teamCode = teamCode;
+      existing.connected = true;
+    } else {
+      const isHost = !state.hostParticipantId;
+      if (isHost) state.hostParticipantId = participantId;
+      participants.push({
+        id: participantId,
+        name: managerName,
+        teamCode,
+        isHost,
+        connected: true,
+        joinedAt: new Date().toISOString(),
+      });
+    }
+
+    this.addEvent(id, "TEAM_SELECTED", `${managerName} selected ${targetTeam.name} (${targetTeam.code}).`, {
+      teamCode: targetTeam.code,
+    });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  setParticipantConnection(roomId: string, participantId: string, connected: boolean): void {
+    const state = this.rooms.get(roomId.toUpperCase());
+    if (!state || !state.participants) return;
+    const participant = state.participants.find((item) => item.id === participantId);
+    if (!participant || participant.connected === connected) return;
+
+    participant.connected = connected;
+    if (!connected && state.hostParticipantId === participantId) {
+      const nextHost = state.participants.find((item) => item.id !== participantId && item.connected);
+      if (nextHost) {
+        participant.isHost = false;
+        nextHost.isHost = true;
+        state.hostParticipantId = nextHost.id;
+        this.addSystemChat(state.roomId, `Auto (host away) changed host to ${nextHost.name}`);
+      }
+    } else if (connected && !state.hostParticipantId) {
+      participant.isHost = true;
+      state.hostParticipantId = participant.id;
+    }
+    this.publish(state.roomId);
+  }
+
+  postChat(roomId: string, participantId: string, message: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const text = message.trim();
+    if (!text || text.length > 280) throw new Error("Chat message must be 1–280 characters.");
+
+    const participant = (state.participants || []).find((item) => item.id === participantId);
+    if (!participant) throw new Error("Join a team before sending chat messages.");
+
+    const chat = state.chat || (state.chat = []);
+    const msg: ChatMessage = {
+      id: randomUUID(),
+      senderId: participant.id,
+      senderName: participant.name,
+      teamCode: participant.teamCode,
+      message: text,
+      at: new Date().toISOString(),
+    };
+    chat.push(msg);
+    if (chat.length > 60) state.chat = chat.slice(-60);
+    this.emit("chat", id, msg);
+    return this.getState(id);
+  }
+
+  start(roomId: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status !== "waiting") throw new Error("This auction has already started.");
+    state.status = "active";
+    state.paused = false;
+    state.pausedRemainingMs = null;
+    state.currentPlayerIndex = 0;
+    this.openCurrentPlayer(state);
+    this.addEvent(id, "AUCTION_STARTED", "Auction has started!");
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  pause(roomId: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status !== "active" || !state.currentAuction || state.paused) {
+      throw new Error("Only an active unpaused auction can be paused.");
+    }
+    state.paused = true;
+    state.pausedRemainingMs = Math.max(1000, state.currentAuction.deadlineAt - Date.now());
+    this.addEvent(id, "AUCTION_PAUSED", "Host paused the auction timer.");
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  resume(roomId: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status !== "active" || !state.currentAuction || !state.paused) {
+      throw new Error("Auction is not paused.");
+    }
+    state.paused = false;
+    state.currentAuction.deadlineAt = Date.now() + (state.pausedRemainingMs || state.settings.bidTimerSeconds * 1000);
+    state.pausedRemainingMs = null;
+    this.addEvent(id, "AUCTION_RESUMED", "Host resumed the auction.");
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  /** Lets the room creator / host update live bid timer duration anytime before completion. */
+  updateSettings(
+    roomId: string,
+    payload: { bidTimerSeconds: number; participantId?: string },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status === "complete") {
+      throw new Error("Cannot edit timer after the auction has finished.");
+    }
+    const pid = payload.participantId?.trim();
+    if (pid && state.hostParticipantId && state.hostParticipantId !== pid) {
+      throw new Error("Only the room owner can edit the live bid timer.");
+    }
+    const nextSec = Math.round(Number(payload.bidTimerSeconds));
+    if (!Number.isFinite(nextSec) || nextSec < 5 || nextSec > 60) {
+      throw new Error("Bid timer must be between 5 and 60 seconds.");
+    }
+    const prevSec = state.settings.bidTimerSeconds;
+    state.settings.bidTimerSeconds = nextSec;
+    if (state.status === "active" && state.currentAuction && state.currentAuction.status === "active") {
+      if (state.paused && state.pausedRemainingMs) {
+        state.pausedRemainingMs = Math.min(state.pausedRemainingMs, nextSec * 1000);
+      } else if (!state.paused) {
+        const now = Date.now();
+        if (nextSec < prevSec) {
+          state.currentAuction.deadlineAt = Math.min(state.currentAuction.deadlineAt, now + nextSec * 1000);
+        } else if (nextSec > prevSec) {
+          state.currentAuction.deadlineAt = Math.min(
+            now + nextSec * 1000,
+            state.currentAuction.deadlineAt + (nextSec - prevSec) * 1000,
+          );
+        }
+      }
+    }
+    this.addEvent(id, "SETTINGS_UPDATED", `⏱️ Host updated bid timer to ${nextSec}s.`);
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  endAuction(roomId: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status === "complete") return this.getState(id);
+    if (state.status === "active" && state.currentAuction?.status === "active") {
+      this.finalizeCurrent(id, false);
+    }
+    state.status = "complete";
+    state.paused = false;
+    state.pausedRemainingMs = null;
+    state.readyAdvanceAt = null;
+    state.currentAuction = null;
+    for (const listing of state.transfers || []) {
+      if (listing.status === "open") {
+        listing.status = "cancelled";
+        listing.updatedAt = new Date().toISOString();
+      }
+    }
+    state.leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh);
+    this.addEvent(id, "AUCTION_COMPLETED", "Auction ended! Final franchise rankings are ready.");
+    this.publish(id);
+    this.dispatchWebhook(state, "AUCTION_COMPLETED", {
+      roomId: id,
+      leaderboard: state.leaderboard.slice(0, 3).map((e) => ({ rank: e.rank, teamCode: e.teamCode, ownerName: e.ownerName, totalScore: e.totalScore })),
+    });
+    return this.getState(id);
+  }
+
+  skip(roomId: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status === "ready") return this.next(id);
+    if (state.status !== "active" || !state.currentAuction || state.currentAuction.status !== "active") {
+      throw new Error("No active player to skip.");
+    }
+    if (state.currentAuction.bidCount > 0) {
+      throw new Error("Cannot skip a player that already has active bids.");
+    }
+    this.finalizeCurrent(id, false);
+    return this.next(id);
+  }
+
+  bid(roomId: string, teamCode: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const auction = state.currentAuction;
+    if (state.status !== "active" || !auction || auction.status !== "active") {
+      throw new Error("There is no active player to bid on.");
+    }
+    if (state.paused) throw new Error("The auction is currently paused by the host.");
+    if (Date.now() >= auction.deadlineAt) {
+      this.finalizeCurrent(id);
+      throw new Error("The bidding timer has expired.");
+    }
+
+    const team = state.teams.find((item) => item.code === teamCode);
+    if (!team) throw new Error("Select a valid franchise.");
+    if (auction.highestTeamCode === team.code) throw new Error(`${team.code} already holds the highest bid.`);
+    if (team.squad.length >= team.maxSquadSize) throw new Error(`${team.name} has filled its squad slots.`);
+    const overseasCount = team.squad.filter((item) => item.isOverseas).length;
+    if (auction.player.isOverseas && overseasCount >= team.maxOverseasPlayers) {
+      throw new Error(`${team.name} has reached its overseas-player limit.`);
+    }
+
+    const nextBid = computeNextBidLakh(auction, state.settings);
+    if (team.purseLakh < nextBid) throw new Error(`${team.name} does not have enough purse for this bid.`);
+
+    auction.currentBidLakh = nextBid;
+    auction.highestTeamCode = team.code;
+    auction.bidCount += 1;
+    this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
+    auction.nextBidLakh = computeNextBidLakh(auction, state.settings);
+    auction.deadlineAt = Date.now() + state.settings.bidTimerSeconds * 1000;
+
+    if (state.settings.aiBotsEnabled) {
+      this.aiNextActionAt.set(id, Date.now() + 1100 + Math.floor(Math.random() * 1400));
+    }
+
+    this.addEvent(
+      id,
+      "BID_PLACED",
+      `${team.code} bid ₹${(nextBid / 100).toFixed(2)} Cr for ${auction.player.name}.`,
+      { teamCode: team.code, playerName: auction.player.name, priceLakh: nextBid },
+    );
+    this.publishBidDelta(id);
+    return this.getState(id);
+  }
+
+  next(roomId: string): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    if (state.status !== "ready") throw new Error("The current player has not been finalized yet.");
+    const nextIndex = state.currentPlayerIndex + 1;
+    const queue = this.queues.get(id);
+    if (!queue) throw new Error("Room auction queue is unavailable.");
+    if (nextIndex >= queue.length) {
+      return this.endAuction(id);
+    }
+    state.status = "active";
+    state.readyAdvanceAt = null;
+    state.currentPlayerIndex = nextIndex;
+    this.openCurrentPlayer(state);
+    this.addEvent(id, "PLAYER_ANNOUNCED", `${state.currentAuction!.player.name} is up for auction.`);
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  tick(): void {
+    const now = Date.now();
+    for (const [roomId, state] of this.rooms.entries()) {
+      if (state.status === "active" && !state.paused && state.currentAuction) {
+        if (now >= state.currentAuction.deadlineAt) {
+          this.finalizeCurrent(roomId);
+          continue;
+        }
+        if (state.settings.aiBotsEnabled) {
+          this.maybePlaceAiBid(state, now);
+        }
+      } else if (state.status === "ready" && state.readyAdvanceAt && now >= state.readyAdvanceAt) {
+        try { this.next(roomId); }
+        catch { /* Ignore if already transitioned */ }
+      }
+    }
+  }
+
+  /** Lists a signed squad player on the room's open market at the owner's favorable asking price. */
+  listPlayerForTrade(
+    roomId: string,
+    payload: {
+      sellerTeamCode: string;
+      playerId: string;
+      askingPriceLakh: number;
+      allowNegotiation?: boolean;
+      note?: string;
+      participantId?: string;
+    },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = createTransferListing(state, payload, this.resolveImage);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  /** Lets the selling franchise edit asking price, negotiation toggle, or note live. */
+  updateTradeListingPrice(
+    roomId: string,
+    payload: {
+      listingId: string;
+      sellerTeamCode: string;
+      askingPriceLakh: number;
+      allowNegotiation?: boolean;
+      note?: string;
+      participantId?: string;
+    },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = updateTransferListingPrice(state, payload);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  cancelTradeListing(
+    roomId: string,
+    payload: { listingId: string; sellerTeamCode: string; participantId?: string },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = cancelTransferListing(state, payload);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  buyTradeListingDirect(
+    roomId: string,
+    payload: { listingId: string; buyerTeamCode: string; participantId?: string },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = buyTransferListingDirect(state, this.purchases.get(id) || [], payload);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  submitTradeOffer(
+    roomId: string,
+    payload: {
+      listingId: string;
+      buyerTeamCode: string;
+      offerPriceLakh: number;
+      note?: string;
+      participantId?: string;
+    },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = submitTransferOffer(state, payload);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  respondToTradeOffer(
+    roomId: string,
+    payload: {
+      listingId: string;
+      offerId: string;
+      actorTeamCode: string;
+      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
+      counterPriceLakh?: number;
+      participantId?: string;
+    },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = respondToTransferOffer(state, this.purchases.get(id) || [], payload);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
+    this.publish(id);
+    return this.getState(id);
+  }
+
+  getPool(
+    roomId: string,
+    opts: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
+  ): RoomPoolResponse {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const status = String(opts.status || "pending").toLowerCase();
+    const category = String(opts.category || "all").toLowerCase();
+    const query = String(opts.q || "").trim().toLowerCase();
+    const offset = Math.max(0, Number(opts.offset || 0));
+    const limit = Math.min(500, Math.max(1, Number(opts.limit || 200)));
+    const version = state.version || 1;
+    const cacheKey = `${id}:${status}:${category}:${query}:${offset}:${limit}`;
+    const cached = this.poolResponseCache.get(cacheKey);
+    if (cached && cached.version === version) return cached.data;
+
+    const response = queryRoomPool(
+      state,
+      this.queues.get(id) || [],
+      this.purchases.get(id) || [],
+      this.unsold.get(id) || [],
+      opts,
+    );
+    if (this.poolResponseCache.size > 120) this.poolResponseCache.clear();
+    this.poolResponseCache.set(cacheKey, { version, data: response });
+    return response;
+  }
+
+  private invalidatePoolCache(roomId: string): void {
+    const prefix = `${roomId.toUpperCase()}:`;
+    for (const key of this.poolResponseCache.keys()) {
+      if (key.startsWith(prefix)) this.poolResponseCache.delete(key);
+    }
+  }
+
+  private enrichPlayer(player: Player): Player {
+    if (!this.resolveImage) return player;
+    const primaryImage = this.resolveImage(player.id, player.name);
+    return { ...player, primaryImage: primaryImage || null };
+  }
+
+  private buildRoomStats(state: RoomState) {
+    return computeRoomStats(
+      state,
+      this.purchases.get(state.roomId) || [],
+      this.unsold.get(state.roomId) || [],
+      this.totalBidsByRoom.get(state.roomId) || 0,
+    );
+  }
+
+  private openCurrentPlayer(state: RoomState): void {
+    const queue = this.queues.get(state.roomId);
+    if (!queue) throw new Error("Room auction queue is unavailable.");
+    const rawPlayer = queue[state.currentPlayerIndex];
+    if (!rawPlayer) {
+      this.endAuction(state.roomId);
+      return;
+    }
+    const player = this.enrichPlayer(rawPlayer);
+    state.upcomingPlayers = queue.slice(state.currentPlayerIndex + 1, state.currentPlayerIndex + 9).map((p) => this.enrichPlayer(p));
+    const auction: CurrentAuction = {
+      player,
+      status: "active",
+      currentBidLakh: player.basePrice,
+      highestTeamCode: null,
+      bidCount: 0,
+      deadlineAt: Date.now() + state.settings.bidTimerSeconds * 1000,
+    };
+    auction.nextBidLakh = computeNextBidLakh(auction, state.settings);
+    state.currentAuction = auction;
+
+    if (state.settings.aiBotsEnabled) {
+      const capMultiplier = player.isCapped ? 3.8 : 2.1;
+      const marqueeBoost = player.set.toLowerCase().includes("marquee") ? 2.0 : 1.0;
+      const randomFactor = 0.75 + Math.random() * 1.1;
+      this.aiValuations.set(state.roomId, Math.round(player.basePrice * capMultiplier * marqueeBoost * randomFactor));
+      this.aiNextActionAt.set(state.roomId, Date.now() + 1400 + Math.floor(Math.random() * 1800));
+    }
+  }
+
+  private maybePlaceAiBid(state: RoomState, now: number): void {
+    const auction = state.currentAuction;
+    if (!auction || auction.status !== "active") return;
+    const due = this.aiNextActionAt.get(state.roomId) || 0;
+    if (now < due) return;
+
+    const maxValuation = this.aiValuations.get(state.roomId) || auction.player.basePrice;
+    const chosen = pickEligibleAiTeam(state, auction, maxValuation, state.settings);
+    if (!chosen) {
+      this.aiNextActionAt.set(state.roomId, now + 60000);
+      return;
+    }
+
+    try { this.bid(state.roomId, chosen.code); }
+    catch { this.aiNextActionAt.set(state.roomId, now + 2000); }
+  }
+
+  private finalizeCurrent(roomId: string, scheduleAutoAdvance = true): void {
+    const state = this.requireRoom(roomId);
+    const auction = state.currentAuction;
+    if (!auction || auction.status !== "active") return;
+    const queue = this.queues.get(state.roomId) || [];
+    const nextUp = queue[state.currentPlayerIndex + 1];
+    const nextNote = nextUp
+      ? ` Next up: ${nextUp.name} (${nextUp.specialization || nextUp.role} · Base ₹${(nextUp.basePrice / 100).toFixed(2)} Cr).`
+      : " Final lot complete.";
+
+    if (auction.highestTeamCode) {
+      const team = state.teams.find((item) => item.code === auction.highestTeamCode)!;
+      const p = auction.player;
+      const priceLakh = auction.currentBidLakh;
+      const purchase: Purchase = {
+        playerIndex: p.auctionIndex,
+        playerId: p.id,
+        playerName: p.name,
+        teamName: team.name,
+        teamCode: team.code,
+        managerLabel: team.ownerName || undefined,
+        role: p.role,
+        priceLakh,
+        priceCrore: priceLakh / 100,
+        basePriceLakh: p.basePrice,
+        basePriceCrore: p.basePrice / 100,
+        bidCount: auction.bidCount,
+        country: p.country,
+        isOverseas: p.isOverseas,
+        isCapped: p.isCapped,
+        auctionSet: p.set,
+        previousTeam: p.previousTeam,
+        specialization: p.specialization,
+        bowlingCategory: p.bowlingCategory,
+        battingStyle: p.battingStyle,
+        bowlingStyle: p.bowlingStyle,
+        primaryImage: this.resolveImage?.(p.id, p.name) ?? p.primaryImage ?? null,
+      };
+      team.purseLakh -= priceLakh;
+      team.spentLakh += priceLakh;
+      team.squad.push(purchase);
+      this.purchases.get(roomId)!.push(purchase);
+      this.emit("purchase", roomId, purchase);
+      auction.status = "sold";
+      state.lastLot = {
+        playerName: p.name,
+        teamCode: team.code,
+        priceLakh,
+        status: "sold",
+        loScore: p.lastLoScore,
+      };
+      this.addEvent(
+        roomId,
+        "PLAYER_SOLD",
+        `${p.name} sold to ${team.code} for ₹${(priceLakh / 100).toFixed(2)} Cr.${nextNote}`,
+        { teamCode: team.code, playerName: p.name, priceLakh },
+      );
+      this.dispatchWebhook(state, "PLAYER_SOLD", {
+        roomId,
+        playerName: p.name,
+        teamCode: team.code,
+        ownerName: team.ownerName || null,
+        priceCrore: priceLakh / 100,
+      });
+    } else {
+      auction.status = "unsold";
+      state.lastLot = {
+        playerName: auction.player.name,
+        teamCode: null,
+        priceLakh: 0,
+        status: "unsold",
+        loScore: auction.player.lastLoScore,
+      };
+      this.unsold.get(roomId)!.push(auction.player.auctionIndex);
+      this.addEvent(roomId, "PLAYER_UNSOLD", `${auction.player.name} went unsold.${nextNote}`, {
+        playerName: auction.player.name,
+      });
+    }
+    state.status = "ready";
+    const autoSec = state.settings.autoAdvanceSeconds || 0;
+    state.readyAdvanceAt = scheduleAutoAdvance && autoSec > 0 ? Date.now() + autoSec * 1000 : null;
+    this.publish(roomId);
+  }
+
+  private addEvent(
+    roomId: string,
+    type: string,
+    message: string,
+    extra: Partial<Pick<AuctionEvent, "teamCode" | "playerName" | "priceLakh">> = {},
+  ): void {
+    const state = this.requireRoom(roomId);
+    state.events.unshift({ id: randomUUID(), type, message, ...extra, at: new Date().toISOString() });
+    state.events = state.events.slice(0, 40);
+  }
+
+  private addSystemChat(roomId: string, message: string): void {
+    const state = this.requireRoom(roomId);
+    const chat = state.chat || (state.chat = []);
+    const msg: ChatMessage = {
+      id: randomUUID(),
+      senderId: "system",
+      senderName: "System",
+      teamCode: null,
+      message,
+      isSystem: true,
+      at: new Date().toISOString(),
+    };
+    chat.push(msg);
+    if (chat.length > 60) state.chat = chat.slice(-60);
+    this.emit("chat", roomId, msg);
+  }
+
+  private dispatchWebhook(state: RoomState, event: string, data: Record<string, unknown>): void {
+    const url = state.settings.webhookUrl;
+    if (!url || !isSafeWebhookUrl(url)) return;
+    const summary = event === "PLAYER_SOLD"
+      ? `🔨 SOLD: ${data.playerName} → ${data.teamCode} for ₹${Number(data.priceCrore || 0).toFixed(2)} Cr`
+      : `🏆 Auction Completed in Room ${state.roomId}`;
+    void fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event, content: summary, text: summary, data, at: new Date().toISOString() }),
+      signal: AbortSignal.timeout(4000),
+    }).catch(() => {});
+  }
+
+  private publishBidDelta(roomId: string): void {
+    const state = this.requireRoom(roomId);
+    const auction = state.currentAuction;
+    if (!auction) {
+      this.publish(roomId);
+      return;
+    }
+    state.version = (state.version || 0) + 1;
+    this.invalidatePoolCache(state.roomId);
+    const delta: BidTickDelta = {
+      roomId: state.roomId,
+      version: state.version,
+      serverNow: Date.now(),
+      currentBidLakh: auction.currentBidLakh,
+      nextBidLakh: auction.nextBidLakh ?? computeNextBidLakh(auction, state.settings),
+      highestTeamCode: auction.highestTeamCode,
+      bidCount: auction.bidCount,
+      deadlineAt: auction.deadlineAt,
+      totalBids: this.totalBidsByRoom.get(state.roomId) || 0,
+      topEvent: state.events[0],
+    };
+    this.emit("bidTick", state.roomId, delta);
+    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+  }
+
+  private publish(roomId: string): void {
+    const state = this.requireRoom(roomId);
+    state.version = (state.version || 0) + 1;
+    this.invalidatePoolCache(state.roomId);
+    if (this.pendingPublishRooms.has(state.roomId)) return;
+    this.pendingPublishRooms.add(state.roomId);
+    queueMicrotask(() => {
+      this.pendingPublishRooms.delete(state.roomId);
+      if (this.rooms.has(state.roomId)) {
+        this.emit("update", state.roomId, this.getState(state.roomId));
+        this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+      }
+    });
+  }
+
+  private requireRoom(roomId: string): RoomState {
+    const state = this.rooms.get(roomId.toUpperCase());
+    if (!state) throw new Error("Room not found.");
+    return state;
+  }
+}

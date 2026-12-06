@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.wrangler/
+dist/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+coverage/
+.DS_Store
+*.log
+apps/server/data/imported-*.xlsx
+apps/server/data/runtime-state.json

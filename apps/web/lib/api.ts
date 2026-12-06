@@ -1,0 +1,252 @@
+import type {
+  AdminPlayerImagesResponse,
+  CustomTeamConfig,
+  DashboardSummary,
+  Player,
+  PlayerImageCollection,
+  PlayerImageStatus,
+  PlayerUpsertPayload,
+  Purchase,
+  RoomPoolResponse,
+  RoomState,
+  TeamSummary,
+} from "./types";
+
+const ENV_API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+const ENV_SOCKET_URL = (process.env.NEXT_PUBLIC_SOCKET_URL || "").replace(/\/$/, "");
+const ENV_CDN_URL = (process.env.NEXT_PUBLIC_CDN_URL || "").replace(/\/$/, "");
+
+export function resolveApiUrl(): string {
+  if (typeof window !== "undefined") {
+    const isLocalDefault = !ENV_API_URL || ENV_API_URL.includes("localhost") || ENV_API_URL.includes("127.0.0.1");
+    if (!isLocalDefault) return ENV_API_URL;
+    return `${window.location.protocol}//${window.location.hostname}:4000`;
+  }
+  return ENV_API_URL || "http://localhost:4000";
+}
+
+export function resolveSocketUrl(): string {
+  if (typeof window !== "undefined") {
+    const isLocalDefault = !ENV_SOCKET_URL || ENV_SOCKET_URL.includes("localhost") || ENV_SOCKET_URL.includes("127.0.0.1");
+    if (!isLocalDefault) return ENV_SOCKET_URL;
+    return `${window.location.protocol}//${window.location.hostname}:4000`;
+  }
+  return ENV_SOCKET_URL || resolveApiUrl();
+}
+
+/** Optional Cloudflare Image Cache / CDN base URL (falls back to same-origin/API when unset). */
+export function resolveCdnUrl(): string {
+  return ENV_CDN_URL;
+}
+
+export const API_URL = resolveApiUrl();
+export const SOCKET_URL = resolveSocketUrl();
+
+/** Stock portrait served from web public / Cloudflare CDN assets when a player has no verified photo. */
+export const STOCK_PLAYER_IMAGE_PATH = "/player-images/_stock/no-image-available.webp";
+
+/** Resolves `/player-images/...` via Cloudflare CDN (if set) or the live API static mount across localhost & LAN. */
+export function resolvePlayerImageSrc(url?: string | null): string {
+  if (!url) return "";
+  if (url === STOCK_PLAYER_IMAGE_PATH || url.startsWith("/player-images/_stock/")) {
+    return ENV_CDN_URL ? `${ENV_CDN_URL}${url}` : url;
+  }
+  if (url.startsWith("/player-images/")) {
+    return ENV_CDN_URL ? `${ENV_CDN_URL}${url}` : `${resolveApiUrl()}${url}`;
+  }
+  return url;
+}
+
+/** Returns the browser path for the generated "No Image Available" stock portrait. */
+export function resolveStockPlayerImageSrc(): string {
+  return ENV_CDN_URL ? `${ENV_CDN_URL}${STOCK_PLAYER_IMAGE_PATH}` : STOCK_PLAYER_IMAGE_PATH;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  const maxAttempts = method === "GET" ? 3 : 1;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const response = await fetch(`${resolveApiUrl()}${path}`, {
+        ...init,
+        headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        if (method === "GET" && (response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
+          await sleep(450 * attempt);
+          continue;
+        }
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || `Request failed (${response.status})`);
+      }
+      return response.json() as Promise<T>;
+    } catch (error) {
+      lastError = error;
+      const isNetworkRetry = method === "GET" && attempt < maxAttempts && error instanceof TypeError;
+      if (!isNetworkRetry) throw error;
+      await sleep(450 * attempt);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Network request failed.");
+}
+
+export const api = {
+  health: () => request<{ ok: boolean; service: string; status: string }>("/health"),
+  summary: () => request<DashboardSummary>("/api/dashboard"),
+  playerImageStatus: () => request<PlayerImageStatus>("/api/player-images/status"),
+  adminPlayerImages: (query = "", filter = "with-images", limit = 12, offset = 0, adminKey = "", role = "all") =>
+    request<AdminPlayerImagesResponse>(
+      `/api/admin/player-images?q=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}&role=${encodeURIComponent(role)}&limit=${limit}&offset=${offset}`,
+      adminKey ? { headers: { "x-admin-key": adminKey } } : undefined,
+    ),
+  createPlayer: (payload: PlayerUpsertPayload, adminKey = "") =>
+    request<{ player: Player; record: PlayerImageCollection; totals: PlayerImageStatus["totals"] }>(
+      "/api/admin/players",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        headers: adminKey ? { "x-admin-key": adminKey } : undefined,
+      },
+    ),
+  updatePlayer: (playerId: string, payload: PlayerUpsertPayload, adminKey = "") =>
+    request<{ player: Player; record: PlayerImageCollection; totals: PlayerImageStatus["totals"] }>(
+      `/api/admin/players/${encodeURIComponent(playerId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+        headers: adminKey ? { "x-admin-key": adminKey } : undefined,
+      },
+    ),
+  reviewPlayerImage: (playerId: string, action: "set-primary" | "approve" | "reject", rank: number, adminKey = "") =>
+    request<{ record: PlayerImageCollection; totals: PlayerImageStatus["totals"] }>(
+      `/api/admin/player-images/${encodeURIComponent(playerId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ action, rank }),
+        headers: adminKey ? { "x-admin-key": adminKey } : undefined,
+      },
+    ),
+  uploadPlayerImage: async (playerId: string, file: File, adminKey = "") => {
+    const form = new FormData();
+    form.append("file", file);
+    const response = await fetch(`${resolveApiUrl()}/api/admin/player-images/${encodeURIComponent(playerId)}/upload`, {
+      method: "POST",
+      body: form,
+      headers: adminKey ? { "x-admin-key": adminKey } : undefined,
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error || `Upload failed (${response.status})`);
+    }
+    return response.json() as Promise<{ record: PlayerImageCollection; totals: PlayerImageStatus["totals"] }>;
+  },
+  addPlayerImageUrl: (playerId: string, url: string, title = "", adminKey = "") =>
+    request<{ record: PlayerImageCollection; totals: PlayerImageStatus["totals"] }>(
+      `/api/admin/player-images/${encodeURIComponent(playerId)}/url`,
+      {
+        method: "POST",
+        body: JSON.stringify({ url, title }),
+        headers: adminKey ? { "x-admin-key": adminKey } : undefined,
+      },
+    ),
+  teams: () => request<TeamSummary[]>("/api/teams"),
+  players: (query = "", limit = 30, offset = 0) => request<{ total: number; items: Player[] }>(`/api/players?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`),
+  purchases: () => request<Purchase[]>("/api/purchases?limit=12"),
+  room: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}`),
+  roomPool: (
+    roomId: string,
+    params: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
+  ) =>
+    request<RoomPoolResponse>(
+      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&limit=${params.limit || 500}&offset=${params.offset || 0}`,
+    ),
+  createRoom: (payload: {
+    roomId?: string;
+    bidTimerSeconds: number;
+    startingPurseLakh: number;
+    bidIncrementLakh: number;
+    maxSquadSize: number;
+    maxOverseasPlayers: number;
+    auctionMode: "mega" | "mini" | "quick";
+    bidIncrementMode: "fixed" | "ipl";
+    autoAdvanceSeconds: number;
+    aiBotsEnabled: boolean;
+    webhookUrl?: string;
+    extraTeams?: CustomTeamConfig[];
+  }) => request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) }),
+  addExpansionTeam: (roomId: string, payload: CustomTeamConfig) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/teams`, { method: "POST", body: JSON.stringify(payload) }),
+  joinRoom: (roomId: string, payload: { participantId: string; managerName: string; teamCode: string }) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify(payload) }),
+  postChat: (roomId: string, payload: { participantId: string; message: string }) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/chat`, { method: "POST", body: JSON.stringify(payload) }),
+  start: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/start`, { method: "POST" }),
+  pause: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/pause`, { method: "POST" }),
+  resume: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/resume`, { method: "POST" }),
+  endAuction: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/end`, { method: "POST" }),
+  updateSettings: (roomId: string, payload: { bidTimerSeconds: number; participantId?: string }) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/settings`, { method: "PATCH", body: JSON.stringify(payload) }),
+  bid: (roomId: string, teamCode: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/bid`, { method: "POST", body: JSON.stringify({ teamCode }) }),
+  next: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/next`, { method: "POST" }),
+  skip: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/skip`, { method: "POST" }),
+  listTradePlayer: (
+    roomId: string,
+    payload: { sellerTeamCode: string; playerId: string; askingPriceLakh: number; allowNegotiation?: boolean; note?: string; participantId?: string },
+  ) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers`, { method: "POST", body: JSON.stringify(payload) }),
+  updateTradePrice: (
+    roomId: string,
+    listingId: string,
+    payload: { sellerTeamCode: string; askingPriceLakh: number; allowNegotiation?: boolean; note?: string; participantId?: string },
+  ) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  cancelTradeListing: (
+    roomId: string,
+    listingId: string,
+    payload: { sellerTeamCode: string; participantId?: string },
+  ) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}`, {
+      method: "DELETE",
+      body: JSON.stringify(payload),
+    }),
+  buyTradeListing: (
+    roomId: string,
+    listingId: string,
+    payload: { buyerTeamCode: string; participantId?: string },
+  ) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/buy`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  submitTradeOffer: (
+    roomId: string,
+    listingId: string,
+    payload: { buyerTeamCode: string; offerPriceLakh: number; note?: string; participantId?: string },
+  ) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/offer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  respondTradeOffer: (
+    roomId: string,
+    listingId: string,
+    offerId: string,
+    payload: {
+      actorTeamCode: string;
+      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
+      counterPriceLakh?: number;
+      participantId?: string;
+    },
+  ) =>
+    request<RoomState>(
+      `/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/offers/${encodeURIComponent(offerId)}/respond`,
+      { method: "POST", body: JSON.stringify(payload) },
+    ),
+};

@@ -1,0 +1,247 @@
+"use client";
+
+import type { CSSProperties } from "react";
+import { Copy, Play, Plus, Share2 } from "lucide-react";
+import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
+import { api } from "../../lib/api";
+import { EXPANSION_TEAM_PRESETS, formatMoney, getTeamMeta } from "../../lib/teams";
+
+export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
+  const {
+    room,
+    normalizedRoomId,
+    myParticipant,
+    participantId,
+    joinName,
+    setJoinName,
+    joinTeam,
+    setJoinTeam,
+    joinBusy,
+    handleJoinTeam,
+    isHost,
+    busy,
+    setBusy,
+    emitWsOrRest,
+    applyRoomState,
+    shareUrl,
+    copyText,
+    shareWhatsApp,
+    newTeamCode,
+    setNewTeamCode,
+    newTeamName,
+    setNewTeamName,
+    newTeamColor,
+    setNewTeamColor,
+    handleAddTeamInRoom,
+    showToast,
+  } = ctrl;
+
+  if (!room) return null;
+  const hasOpenTeam = room.teams.some((t) => !t.ownerParticipantId);
+
+  return (
+    <>
+      {!myParticipant && room.status !== "complete" && (
+        <section className="arena-card join-gate-card">
+          {!hasOpenTeam ? (
+            <div className="join-gate-head">
+              <h2>Spectator Watch Mode · Room {room.roomId}</h2>
+              <p>
+                All {room.teams.length} franchise tables are currently claimed. Enjoy the live broadcast, inspect
+                squads, and track bidding below.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="join-gate-head">
+                <h2>Choose Your Franchise Table</h2>
+                <p>
+                  Pick an open team and set your unique manager name for Room <strong>{room.roomId}</strong>.
+                </p>
+              </div>
+              <form onSubmit={handleJoinTeam} className="join-gate-form">
+                <div className="lobby-field">
+                  <label htmlFor="join-manager-name">YOUR UNIQUE MANAGER NAME</label>
+                  <input
+                    id="join-manager-name"
+                    type="text"
+                    maxLength={24}
+                    value={joinName}
+                    onChange={(e) => setJoinName(e.target.value)}
+                    placeholder="Enter your name..."
+                    required
+                  />
+                </div>
+                <div className="team-picker-grid">
+                  {room.teams.map((team) => {
+                    const meta = getTeamMeta(team.code, team);
+                    const taken = Boolean(team.ownerParticipantId);
+                    return (
+                      <button
+                        key={team.code}
+                        type="button"
+                        disabled={taken}
+                        className={`team-pick-btn ${joinTeam === team.code ? "selected" : ""} ${taken ? "taken" : ""}`}
+                        style={{ "--team-color": meta.color } as CSSProperties}
+                        onClick={() => setJoinTeam(team.code)}
+                      >
+                        <span className="team-pick-dot">{team.code.slice(0, 1)}</span>
+                        <div className="team-pick-copy">
+                          <strong>{team.code}</strong>
+                          <small>{taken ? team.ownerName : meta.shortName}</small>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button type="submit" className="primary-cta" disabled={joinBusy}>
+                  {joinBusy ? "JOINING..." : `ENTER AS ${joinTeam}`}
+                </button>
+              </form>
+            </>
+          )}
+        </section>
+      )}
+
+      {room.status === "waiting" && (
+        <section className="arena-card waiting-room-card">
+          <div className="waiting-head">
+            <div>
+              <span className="section-kicker">
+                WAITING ROOM · {room.teams.length} FRANCHISES · {room.settings.auctionMode?.toUpperCase() || "MEGA"} AUCTION
+              </span>
+              <h2>Invite friends &amp; lock in franchise tables</h2>
+              <p>
+                Initial Purse: <strong>{formatMoney(room.settings.startingPurseLakh)}</strong> · Timer:{" "}
+                <strong>{room.settings.bidTimerSeconds}s</strong> ·{" "}
+                {room.settings.aiBotsEnabled ? "AI Rivals Enabled" : "Human Managers Only"}
+              </p>
+            </div>
+            {isHost && (
+              <button
+                type="button"
+                className="primary-cta"
+                disabled={busy}
+                onClick={() => void emitWsOrRest("room:start", { roomId: normalizedRoomId }, () => api.start(normalizedRoomId))}
+              >
+                <Play size={16} /> START AUCTION
+              </button>
+            )}
+          </div>
+
+          <div className="share-box">
+            <code>{shareUrl}</code>
+            <div className="share-box-actions">
+              <button type="button" className="secondary-button" onClick={() => void copyText(shareUrl, "Shareable room link copied!")}>
+                <Copy size={13} /> Copy Link
+              </button>
+              <button type="button" className="arena-share-wa" onClick={shareWhatsApp}>
+                <Share2 size={13} /> WhatsApp
+              </button>
+            </div>
+          </div>
+
+          {isHost && room.teams.length < 15 && (
+            <div className="expansion-builder" style={{ marginBottom: "14px" }}>
+              <div className="expansion-head">
+                <span>+ Add Expansion Franchise ({room.teams.length}/15):</span>
+                <div className="expansion-presets">
+                  {EXPANSION_TEAM_PRESETS.filter((p) => !room.teams.some((t) => t.code === p.code)).map((preset) => (
+                    <button
+                      key={preset.code}
+                      type="button"
+                      disabled={busy}
+                      className="expansion-preset-btn"
+                      onClick={() => void handleAddTeamInRoom(preset.code, preset.fullName, preset.color)}
+                    >
+                      <Plus size={11} /> {preset.code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="expansion-custom-row">
+                <input
+                  type="text"
+                  maxLength={5}
+                  value={newTeamCode}
+                  onChange={(e) => setNewTeamCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+                  placeholder="Code (e.g. VZG)"
+                />
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={newTeamName}
+                  onChange={(e) => setNewTeamName(e.target.value)}
+                  placeholder="Custom franchise name"
+                />
+                <input
+                  type="color"
+                  value={newTeamColor}
+                  onChange={(e) => setNewTeamColor(e.target.value)}
+                  className="expansion-color-input"
+                />
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => void handleAddTeamInRoom(newTeamCode, newTeamName, newTeamColor)}
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="waiting-teams-grid">
+            {room.teams.map((team) => {
+              const meta = getTeamMeta(team.code, team);
+              const owner = (room.participants || []).find((p) => p.id === team.ownerParticipantId);
+              return (
+                <div
+                  key={team.code}
+                  className={`waiting-team-tile ${team.ownerParticipantId ? "claimed" : ""}`}
+                  style={{ "--team-color": meta.color } as CSSProperties}
+                >
+                  <span className="team-pick-dot">{team.code.slice(0, 1)}</span>
+                  <div className="waiting-team-info">
+                    <strong>
+                      {meta.shortName} ({team.code})
+                    </strong>
+                    <small>
+                      {owner ? `${owner.name}${owner.isHost ? " · HOST" : ""}` : team.isAiControlled ? "AI Rival" : "Open Slot"}
+                    </small>
+                  </div>
+                  {myParticipant && !team.ownerParticipantId && (
+                    <button
+                      type="button"
+                      className="switch-team-btn"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          applyRoomState(
+                            await api.joinRoom(normalizedRoomId, {
+                              participantId,
+                              managerName: myParticipant.name,
+                              teamCode: team.code,
+                            }),
+                          );
+                        } catch (err) {
+                          showToast(err instanceof Error ? err.message : "Could not switch team.");
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Switch
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,154 @@
+"use client";
+
+import type { CSSProperties } from "react";
+import { Download, Gavel, MessageSquare, Send, Share2 } from "lucide-react";
+import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
+import { QUICK_CHEERS, formatRelativeAgo } from "../../lib/squadUtils";
+import { downloadSquadCardPng } from "../../lib/squadCard";
+import { formatMoney, getTeamMeta } from "../../lib/teams";
+
+interface ActivityChatPanelProps {
+  ctrl: AuctionRoomController;
+  variant?: "card" | "docked";
+}
+
+export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelProps) {
+  const { room, feedItems, teamLookup, myParticipant, chatText, setChatText, sendChat, shareWhatsApp } = ctrl;
+  if (!room) return null;
+
+  const visibleFeed = feedItems.slice(0, 75);
+
+  const content = (
+    <>
+      <div className="feed-scroll">
+        {visibleFeed.length === 0 ? (
+          <div className="feed-empty">Activity and live manager chat will appear here.</div>
+        ) : (
+          visibleFeed.map((item) => {
+            if (item.kind === "chat") {
+              const c = item.chat;
+              const teamObj = c.teamCode ? teamLookup.get(c.teamCode) : undefined;
+              const meta = getTeamMeta(c.teamCode, teamObj);
+              if (c.isSystem) {
+                return (
+                  <div key={c.id} className="feed-system-note">
+                    ⚙ {c.message}
+                  </div>
+                );
+              }
+              return (
+                <div key={c.id} className="feed-chat-bubble">
+                  <span className="chat-avatar" style={{ background: meta.color }}>
+                    {c.senderName.slice(0, 1).toUpperCase()}
+                  </span>
+                  <div className="chat-body">
+                    <div className="chat-meta">
+                      <strong>{c.senderName}</strong>
+                      {c.teamCode && <span style={{ color: meta.accent || meta.color }}>{meta.shortName}</span>}
+                    </div>
+                    <p>{c.message}</p>
+                  </div>
+                </div>
+              );
+            }
+
+            const ev = item.event;
+            if (ev.type === "PLAYER_SOLD") {
+              const soldTeam = ev.teamCode ? teamLookup.get(ev.teamCode) : undefined;
+              const meta = getTeamMeta(ev.teamCode, soldTeam);
+              return (
+                <div key={ev.id} className="feed-sold-card" style={{ "--team-color": meta.color } as CSSProperties}>
+                  <div className="sold-card-top">
+                    <span className="team-badge-sq" style={{ background: meta.color }}>
+                      {meta.code.slice(0, 1)}
+                    </span>
+                    <div>
+                      <strong>
+                        {ev.playerName} → {formatMoney(ev.priceLakh || 0)}
+                      </strong>
+                      <small>
+                        {meta.fullName} {meta.cheer}
+                      </small>
+                    </div>
+                    <span className="sold-pill">SOLD</span>
+                  </div>
+                  {soldTeam && (
+                    <div className="sold-card-actions">
+                      <button type="button" onClick={() => downloadSquadCardPng(soldTeam, room.roomId)}>
+                        <Download size={12} /> Save Squad PNG
+                      </button>
+                      <button type="button" onClick={shareWhatsApp}>
+                        <Share2 size={12} /> Share
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            return (
+              <div key={ev.id} className="feed-event-line">
+                <span className="feed-event-icon">
+                  <Gavel size={12} />
+                </span>
+                <span className="feed-event-text">{ev.message}</span>
+                <time className="feed-event-time">{formatRelativeAgo(ev.at)}</time>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="chat-composer-wrap">
+        <div className="quick-cheers">
+          {QUICK_CHEERS.map((cheer) => (
+            <button
+              key={cheer.label}
+              type="button"
+              disabled={!myParticipant}
+              title={cheer.message}
+              onClick={() => void sendChat(cheer.message)}
+            >
+              {cheer.label}
+            </button>
+          ))}
+        </div>
+        <form
+          className="chat-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendChat();
+          }}
+        >
+          <input
+            type="text"
+            value={chatText}
+            onChange={(e) => setChatText(e.target.value)}
+            placeholder={myParticipant ? "Type a message..." : "Join a team to chat..."}
+            disabled={!myParticipant}
+            maxLength={280}
+          />
+          <button type="submit" disabled={!myParticipant || !chatText.trim()} aria-label="Send message">
+            <Send size={15} />
+          </button>
+        </form>
+      </div>
+    </>
+  );
+
+  if (variant === "docked") {
+    return (
+      <aside className="desk-chat-card" aria-label="Activity and Chat">
+        <div className="desk-chat-head">
+          <strong>
+            <MessageSquare size={15} /> Activity &amp; Chat
+          </strong>
+          <span className="desk-count-badge">{feedItems.length}</span>
+        </div>
+        {content}
+      </aside>
+    );
+  }
+
+  return <section className="arena-card feed-panel">{content}</section>;
+}

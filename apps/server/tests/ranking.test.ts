@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { AuctionEngine } from "../src/auction/engine.js";
+import { rankFranchises } from "../src/auction/ranking.js";
+import type { AuctionSnapshot, Franchise } from "../src/types.js";
+
+const snapshot = JSON.parse(
+  await readFile(new URL("../../../data/auction-snapshot.json", import.meta.url), "utf8"),
+) as AuctionSnapshot;
+
+test("room enforces unique manager names, team ownership, live chat, and host migration", () => {
+  const engine = new AuctionEngine(snapshot);
+  const created = engine.createRoom("TEST88", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 20,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 3,
+    aiBotsEnabled: false,
+  });
+  assert.equal(created.queueLength, 75);
+
+  const joined1 = engine.joinRoom("TEST88", { participantId: "p1", managerName: "Hari", teamCode: "PBKS" });
+  assert.equal(joined1.hostParticipantId, "p1");
+  assert.equal(joined1.teams.find((t) => t.code === "PBKS")?.ownerName, "Hari");
+
+  assert.throws(
+    () => engine.joinRoom("TEST88", { participantId: "p2", managerName: "hari", teamCode: "MI" }),
+    /already taken/,
+  );
+  assert.throws(
+    () => engine.joinRoom("TEST88", { participantId: "p2", managerName: "Vert", teamCode: "PBKS" }),
+    /already managed/,
+  );
+
+  engine.joinRoom("TEST88", { participantId: "p2", managerName: "Vert", teamCode: "GT" });
+  const chatted = engine.postChat("TEST88", "p2", "Ready for the auction!");
+  assert.equal(chatted.chat?.length, 1);
+  assert.equal(chatted.chat?.[0].teamCode, "GT");
+
+  // Host disconnect migrates host to Vert
+  engine.setParticipantConnection("TEST88", "p1", false);
+  const migrated = engine.getState("TEST88");
+  assert.equal(migrated.hostParticipantId, "p2");
+  assert.ok(migrated.chat?.some((m) => m.isSystem && m.message.includes("Vert")));
+});
+
+test("IPL dynamic bid increments, pause/resume, and endAuction leaderboard ranking work", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.createRoom("DYN123", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 20,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: false,
+  });
+  engine.joinRoom("DYN123", { participantId: "p1", managerName: "Hari", teamCode: "PBKS" });
+  engine.joinRoom("DYN123", { participantId: "p2", managerName: "Vert", teamCode: "MI" });
+
+  engine.start("DYN123");
+  const b1 = engine.bid("DYN123", "PBKS"); // 200L (2 Cr)
+  assert.equal(b1.currentAuction?.currentBidLakh, 200);
+  const b2 = engine.bid("DYN123", "MI"); // 220L (+20L in 2-5Cr tier)
+  assert.equal(b2.currentAuction?.currentBidLakh, 220);
+
+  const paused = engine.pause("DYN123");
+  assert.equal(paused.paused, true);
+  assert.throws(() => engine.bid("DYN123", "PBKS"), /paused/);
+  const resumed = engine.resume("DYN123");
+  assert.equal(resumed.paused, false);
+
+  const ended = engine.endAuction("DYN123");
+  assert.equal(ended.status, "complete");
+  assert.equal(ended.leaderboard?.length, 10);
+  assert.equal(ended.leaderboard?.[0].teamCode, "MI");
+  assert.equal(ended.leaderboard?.[0].playersCount, 1);
+});
+
+test("skip advances unbid active player and resolves primaryImage inline", () => {
+  const engine = new AuctionEngine(snapshot, (id) => ({
+    url: `/player-images/${id}/01.jpg`,
+    sourceUrl: "https://commons.wikimedia.org",
+    provider: "Wikimedia Commons",
+    attribution: "Test",
+  }));
+  engine.createRoom("SKIP12", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 20,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: false,
+  });
+  const started = engine.start("SKIP12");
+  assert.equal(started.currentAuction?.player.primaryImage?.url, "/player-images/pat-cummins/01.jpg");
+  const skipped = engine.skip("SKIP12");
+  assert.equal(skipped.currentPlayerIndex, 1);
+  assert.equal(skipped.status, "active");
+});
+
+test("supports 10 default teams plus up to 5 expansion teams (max 15) and tracks lastLot", () => {
+  const engine = new AuctionEngine(snapshot);
+  const created = engine.createRoom("EXP15", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 20,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: false,
+    extraTeams: [
+      { code: "KTK", name: "Kochi Tuskers", color: "#10b981" },
+      { code: "PWI", name: "Pune Warriors" },
+    ],
+  });
+  assert.equal(created.teams.length, 12);
+  engine.addExpansionTeam("EXP15", { code: "RPS", name: "Rising Pune" });
+  engine.addExpansionTeam("EXP15", { code: "GL", name: "Gujarat Lions" });
+  const at15 = engine.addExpansionTeam("EXP15", { code: "DEC", name: "Deccan Chargers" });
+  assert.equal(at15.teams.length, 15);
+  assert.throws(() => engine.addExpansionTeam("EXP15", { code: "SIX", name: "Team 16" }), /Maximum of 15/);
+
+  engine.joinRoom("EXP15", { participantId: "u1", managerName: "Kiran", teamCode: "KTK" });
+  engine.start("EXP15");
+  engine.bid("EXP15", "KTK");
+  const ended = engine.endAuction("EXP15");
+  assert.equal(ended.leaderboard?.length, 15);
+  assert.equal(ended.leaderboard?.[0].teamCode, "KTK");
+  assert.equal(ended.lastLot?.teamCode, "KTK");
+  assert.equal(ended.lastLot?.status, "sold");
+});
+
+test("handles simultaneous concurrent bid bursts without corrupting purse or bid order", async () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.createRoom("BURST1", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 20,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: false,
+  });
+  engine.start("BURST1");
+  const codes = ["MI", "CSK", "RCB", "KKR", "DC", "PBKS", "RR", "SRH", "GT", "LSG"];
+  const results = await Promise.allSettled(
+    codes.map((code) => Promise.resolve().then(() => engine.bid("BURST1", code))),
+  );
+  const succeeded = results.filter((r) => r.status === "fulfilled").length;
+  assert.equal(succeeded, 10);
+  const state = engine.getState("BURST1");
+  assert.equal(state.currentAuction?.bidCount, 10);
+  assert.equal(state.currentAuction?.highestTeamCode, "LSG");
+  assert.ok((state.currentAuction?.currentBidLakh || 0) >= 380);
+});
+
+test("rankFranchises rewards balanced 18-player squads over single-star teams", () => {
+  const balancedTeam: Franchise = {
+    code: "MI",
+    name: "Mumbai Indians",
+    purseLakh: 1000,
+    spentLakh: 11000,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    ownerName: "Manas",
+    squad: [
+      ...Array.from({ length: 2 }, (_, i) => ({
+        playerIndex: i, playerId: `wk-${i}`, playerName: `WK ${i}`, teamName: "Mumbai Indians", teamCode: "MI",
+        role: "Wicket-Keeper", priceLakh: 600, priceCrore: 6, basePriceLakh: 200, basePriceCrore: 2, bidCount: 5,
+        country: "IND", isOverseas: false, isCapped: true, auctionSet: "Marquee",
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        playerIndex: 10 + i, playerId: `bat-${i}`, playerName: `BAT ${i}`, teamName: "Mumbai Indians", teamCode: "MI",
+        role: "Batsman", priceLakh: 600, priceCrore: 6, basePriceLakh: 150, basePriceCrore: 1.5, bidCount: 4,
+        country: i === 0 ? "AUS" : "IND", isOverseas: i === 0, isCapped: true, auctionSet: "Batsmen",
+      })),
+      ...Array.from({ length: 5 }, (_, i) => ({
+        playerIndex: 20 + i, playerId: `ar-${i}`, playerName: `AR ${i}`, teamName: "Mumbai Indians", teamCode: "MI",
+        role: "All-Rounder", priceLakh: 600, priceCrore: 6, basePriceLakh: 150, basePriceCrore: 1.5, bidCount: 4,
+        country: i < 2 ? "ENG" : "IND", isOverseas: i < 2, isCapped: true, auctionSet: "All-Rounders",
+      })),
+      ...Array.from({ length: 6 }, (_, i) => ({
+        playerIndex: 30 + i, playerId: `bowl-${i}`, playerName: `BOWL ${i}`, teamName: "Mumbai Indians", teamCode: "MI",
+        role: "Bowler", priceLakh: 600, priceCrore: 6, basePriceLakh: 150, basePriceCrore: 1.5, bidCount: 4,
+        country: i < 2 ? "RSA" : "IND", isOverseas: i < 2, isCapped: true, auctionSet: "Bowlers",
+      })),
+    ],
+  };
+
+  const sparseTeam: Franchise = {
+    code: "CSK",
+    name: "Chennai Super Kings",
+    purseLakh: 9000,
+    spentLakh: 3000,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    ownerName: "Srikanth",
+    squad: [
+      {
+        playerIndex: 99, playerId: "star-1", playerName: "Star Bat", teamName: "Chennai Super Kings", teamCode: "CSK",
+        role: "Batsman", priceLakh: 3000, priceCrore: 30, basePriceLakh: 200, basePriceCrore: 2, bidCount: 15,
+        country: "IND", isOverseas: false, isCapped: true, auctionSet: "Marquee",
+      },
+    ],
+  };
+
+  const ranked = rankFranchises([sparseTeam, balancedTeam], 12000);
+  assert.equal(ranked[0].teamCode, "MI");
+  assert.equal(ranked[0].bestXI.length, 11);
+  assert.ok(ranked[0].totalScore > ranked[1].totalScore);
+});

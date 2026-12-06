@@ -1,0 +1,25 @@
+# Bundled data resources
+
+## Canonical source
+
+`auction-snapshot.json` is the primary normalized seed extracted from the user-provided WebSocket capture for room `R6Y88C`.
+
+| Resource | Records | Purpose |
+|---|---:|---|
+| `auction-snapshot.json` | One snapshot | Canonical combined seed used by the Node API |
+| `player-pool.json` / `.csv` | 466 | Master player pool |
+| `purchase-history.json` / `.csv` | 231 | Sold-player transactions joined to the player pool |
+| `team-summary.json` | 10 | Historical franchise results and purse reconciliation |
+| `unsold-players.json` | 55 | Players actually reached but not sold |
+| `not-reached-players.json` | 180 | Players after the captured auction stopping point |
+| `playauctiongame_R6Y88C_full_auction_results.xlsx` | Workbook | Original workbook supplied as a reference and validation sample |
+
+## Important interpretation
+
+The captured auction reached player indices 0 through 285 (286 players). Of those, 231 were sold and 55 were unsold. The other 180 entries in the 466-player pool were not reached and must not be labelled unsold.
+
+Money is stored as integer lakh units in the JSON/CSV records. Divide by 100 to display crore. This avoids floating-point currency calculations in the auction engine.
+
+The workbook is retained as a user-supplied resource. Its `All Purchases` sheet has 230 detail rows while `Team Summary` reports 231 players, so it should not replace the canonical normalized JSON without reconciliation. The Excel upload endpoint detects and reports that discrepancy.
+
+The dataset is a captured simulated auction, not an official or authoritative statement of player performance, current team membership, real IPL price, or player ranking. The master records do not include career runs, batting averages, strike rates, wickets or economy rates.

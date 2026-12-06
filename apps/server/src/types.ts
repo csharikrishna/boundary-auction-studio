@@ -1,0 +1,327 @@
+export type PlayerPrimaryImage = {
+  url: string;
+  sourceUrl: string;
+  provider: string;
+  attribution: string;
+  isCutout?: boolean;
+};
+
+export type Player = {
+  auctionIndex: number;
+  id: string;
+  name: string;
+  role: string;
+  basePrice: number;
+  country: string;
+  isCapped: boolean;
+  isOverseas: boolean;
+  set: string;
+  previousTeam?: string;
+  auctionStatus?: string;
+  primaryImage?: PlayerPrimaryImage | null;
+  battingStyle?: string | null;
+  bowlingStyle?: string | null;
+  bowlingCategory?: string | null;
+  specialization?: string;
+  lastLoScore?: number;
+  lastAuctionPriceLakh?: number | null;
+  lastAuctionTeamCode?: string | null;
+  lastAuctionBidCount?: number;
+  stats?: { matches?: number };
+};
+
+export type Purchase = {
+  playerIndex: number;
+  playerId: string;
+  playerName: string;
+  teamName: string;
+  teamCode: string;
+  managerLabel?: string;
+  role: string;
+  priceLakh: number;
+  priceCrore: number;
+  basePriceLakh: number;
+  basePriceCrore: number;
+  bidCount: number;
+  country: string;
+  isOverseas: boolean;
+  isCapped: boolean;
+  auctionSet: string;
+  previousTeam?: string;
+  specialization?: string;
+  bowlingCategory?: string | null;
+  battingStyle?: string | null;
+  bowlingStyle?: string | null;
+  primaryImage?: PlayerPrimaryImage | null;
+};
+
+export type TeamSeed = {
+  name: string;
+  code: string;
+  managerLabel?: string;
+  playersBought: number;
+  squadSlotsLeft: number;
+  overseasPlayers: number;
+  overseasSlotsLeft: number;
+  batsmen: number;
+  bowlers: number;
+  allRounders: number;
+  wicketkeepers: number;
+  spentLakh: number;
+  spentCrore: number;
+  remainingLakh: number;
+  remainingCrore: number;
+  budgetUsedPct: number;
+  averageBuyCrore: number;
+  topPurchase?: string | null;
+  topPurchaseCrore: number;
+  totalBids: number;
+};
+
+export type AuctionSnapshot = {
+  source: string;
+  sourceUrl: string;
+  note: string;
+  capturedAt: string;
+  roomId: string;
+  status: string;
+  currentPlayerIndex: number;
+  rules: {
+    mode: string;
+    startingPurseLakh: number;
+    bidTimerSeconds: number;
+    bidIncrementLakh: number;
+    maxSquadSize: number;
+    maxOverseasPlayers: number;
+  };
+  players: Player[];
+  purchases: Purchase[];
+  teams: TeamSeed[];
+  unsoldPlayers: Player[];
+  notReachedPlayers: Player[];
+  recentActivity: Array<Record<string, unknown>>;
+  counts: Record<string, number>;
+};
+
+export type Franchise = {
+  code: string;
+  name: string;
+  color?: string;
+  purseLakh: number;
+  spentLakh: number;
+  tradeNetLakh?: number;
+  squad: Purchase[];
+  maxSquadSize: number;
+  maxOverseasPlayers: number;
+  ownerName?: string | null;
+  ownerParticipantId?: string | null;
+  isAiControlled?: boolean;
+};
+
+export type TransferOffer = {
+  id: string;
+  buyerTeamCode: string;
+  buyerTeamName: string;
+  buyerOwnerName?: string | null;
+  offerPriceLakh: number;
+  counterPriceLakh?: number | null;
+  note?: string;
+  status: "pending" | "countered" | "accepted" | "rejected" | "withdrawn";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TransferListing = {
+  id: string;
+  playerId: string;
+  playerIndex: number;
+  playerName: string;
+  role: string;
+  country: string;
+  isOverseas: boolean;
+  specialization?: string;
+  primaryImage?: PlayerPrimaryImage | null;
+  sellerTeamCode: string;
+  sellerTeamName: string;
+  sellerOwnerName?: string | null;
+  originalPriceLakh: number;
+  askingPriceLakh: number;
+  allowNegotiation: boolean;
+  note?: string;
+  status: "open" | "sold" | "cancelled";
+  soldToTeamCode?: string | null;
+  soldPriceLakh?: number | null;
+  offers: TransferOffer[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CustomTeamConfig = {
+  code: string;
+  name: string;
+  color?: string;
+};
+
+export type LastLotSummary = {
+  playerName: string;
+  teamCode: string | null;
+  priceLakh: number;
+  status: "sold" | "unsold";
+  loScore?: number;
+};
+
+export type RoomParticipant = {
+  id: string;
+  name: string;
+  teamCode: string;
+  isHost: boolean;
+  connected: boolean;
+  joinedAt: string;
+};
+
+export type ChatMessage = {
+  id: string;
+  senderId: string;
+  senderName: string;
+  teamCode: string | null;
+  message: string;
+  isSystem?: boolean;
+  at: string;
+};
+
+export type CurrentAuction = {
+  player: Player;
+  status: "active" | "sold" | "unsold";
+  currentBidLakh: number;
+  nextBidLakh?: number;
+  highestTeamCode: string | null;
+  bidCount: number;
+  deadlineAt: number;
+};
+
+export type AuctionEvent = {
+  id: string;
+  type: string;
+  message: string;
+  teamCode?: string | null;
+  playerName?: string;
+  priceLakh?: number;
+  at: string;
+};
+
+export type RoleCounts = {
+  wk: number;
+  bat: number;
+  ar: number;
+  bowl: number;
+};
+
+export type LeaderboardEntry = {
+  rank: number;
+  teamCode: string;
+  teamName: string;
+  ownerName: string;
+  totalScore: number;
+  grade: "S" | "A" | "B" | "C" | "D";
+  playersCount: number;
+  overseasCount: number;
+  spentLakh: number;
+  remainingLakh: number;
+  roleCounts: RoleCounts;
+  breakdown: {
+    depth: number;
+    balance: number;
+    starXI: number;
+    efficiency: number;
+  };
+  bestXI: Purchase[];
+  mvpSigning: Purchase | null;
+  strengths: string[];
+  gaps: string[];
+};
+
+export type RoomSettings = {
+  bidTimerSeconds: number;
+  startingPurseLakh: number;
+  bidIncrementLakh: number;
+  maxSquadSize: number;
+  maxOverseasPlayers: number;
+  auctionMode?: "mega" | "mini" | "quick";
+  bidIncrementMode?: "fixed" | "ipl";
+  autoAdvanceSeconds?: number;
+  aiBotsEnabled?: boolean;
+  webhookUrl?: string;
+  extraTeams?: CustomTeamConfig[];
+};
+
+export type RoomStats = {
+  soldCount: number;
+  unsoldCount: number;
+  remainingCount: number;
+  processedCount: number;
+  totalSpentLakh: number;
+  totalRemainingPurseLakh: number;
+  totalBids: number;
+  topSale: { playerName: string; teamCode: string; priceLakh: number } | null;
+};
+
+export type RoomPoolItem = Player & {
+  poolStatus: "pending" | "active" | "sold" | "unsold";
+  soldToTeamCode?: string | null;
+  soldPriceLakh?: number | null;
+};
+
+export type RoomPoolResponse = {
+  roomId: string;
+  total: number;
+  counts: {
+    pending: number;
+    sold: number;
+    unsold: number;
+    all: number;
+    batsmen: number;
+    bowlers: number;
+    allRounders: number;
+    wicketkeepers: number;
+    spin: number;
+    pace: number;
+  };
+  items: RoomPoolItem[];
+};
+
+export type BidTickDelta = {
+  roomId: string;
+  version: number;
+  serverNow: number;
+  currentBidLakh: number;
+  nextBidLakh: number;
+  highestTeamCode: string | null;
+  bidCount: number;
+  deadlineAt: number;
+  totalBids: number;
+  topEvent?: AuctionEvent;
+};
+
+export type RoomState = {
+  roomId: string;
+  status: "waiting" | "active" | "ready" | "complete";
+  version?: number;
+  serverNow?: number;
+  paused?: boolean;
+  pausedRemainingMs?: number | null;
+  readyAdvanceAt?: number | null;
+  settings: RoomSettings;
+  currentPlayerIndex: number;
+  currentAuction: CurrentAuction | null;
+  lastLot?: LastLotSummary | null;
+  upcomingPlayers?: Player[];
+  teams: Franchise[];
+  participants?: RoomParticipant[];
+  hostParticipantId?: string | null;
+  events: AuctionEvent[];
+  chat?: ChatMessage[];
+  transfers?: TransferListing[];
+  leaderboard?: LeaderboardEntry[];
+  stats?: RoomStats;
+  queueLength: number;
+};

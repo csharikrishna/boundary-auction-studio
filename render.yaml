@@ -1,0 +1,36 @@
+services:
+  - type: keyvalue
+    name: boundary-redis
+    plan: starter
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+
+  - type: web
+    name: boundary-auction-api
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build --workspace @boundary/server
+    startCommand: npm run start --workspace @boundary/server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: CORS_ALLOW_VERCEL_PREVIEWS
+        value: "true"
+      - key: IMPORT_ADMIN_KEY
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: boundary-redis
+          property: connectionString
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CDN_BASE_URL
+        sync: false

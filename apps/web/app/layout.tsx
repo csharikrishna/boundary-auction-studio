@@ -1,0 +1,36 @@
+import type { Metadata } from "next";
+import { ServiceWorkerRegistrar } from "../components/ServiceWorkerRegistrar";
+import "./globals.css";
+import "./styles/studio-archive.css";
+import "./styles/lobby.css";
+import "./styles/arena-core.css";
+import "./styles/arena-stage.css";
+import "./styles/arena-panels.css";
+import "./styles/arena-mobile.css";
+import "./styles/arena-desktop.css";
+import "./styles/arena-orbital.css";
+import "./styles/trade-desk.css";
+
+export const metadata: Metadata = {
+  title: "Boundary — Auction Studio",
+  description: "Build your franchise. Win the auction.",
+  applicationName: "Boundary Auction Studio",
+};
+
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("boundary-theme");if(t==="dark"||t==="light"){document.documentElement.setAttribute("data-theme",t);}else{document.documentElement.setAttribute("data-theme","light");}}catch(e){}})();`,
+          }}
+        />
+      </head>
+      <body>
+        <ServiceWorkerRegistrar />
+        {children}
+      </body>
+    </html>
+  );
+}

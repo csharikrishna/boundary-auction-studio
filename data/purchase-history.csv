@@ -1,0 +1,232 @@
+﻿playerIndex,playerId,playerName,teamName,teamCode,managerLabel,role,priceLakh,priceCrore,basePriceLakh,basePriceCrore,bidCount,country,isOverseas,isCapped,auctionSet,previousTeam
+0,pat-cummins,Pat Cummins,Gujarat Titans,GT,KV,Bowler,1950,19.5,200,2.0,74,AUS,True,True,Marquee Set 1,SRH
+1,marcus-stoinis,Marcus Stoinis,Mumbai Indians,MI,Manas,All-Rounder,1325,13.25,200,2.0,49,AUS,True,True,Marquee Set 1,PBKS
+2,jofra-archer,Jofra Archer,Mumbai Indians,MI,Manas,Bowler,1700,17.0,200,2.0,64,ENG,True,True,Marquee Set 1,RR
+3,will-jacks,Will Jacks,Royal Challengers Bengaluru,RCB,K.Siddharth,All-Rounder,1175,11.75,200,2.0,43,ENG,True,True,Marquee Set 1,MI
+4,tim-david,Tim David,Royal Challengers Bengaluru,RCB,K.Siddharth,Batsman,1550,15.5,200,2.0,58,AUS,True,True,Marquee Set 1,RCB
+5,kyle-jamieson,Kyle Jamieson,Sunrisers Hyderabad,SRH,Bro,Bowler,1075,10.75,200,2.0,39,NZ,True,True,Marquee Set 1,DC
+6,mohammad-siraj,Mohammed Siraj,Sunrisers Hyderabad,SRH,Bro,Bowler,1825,18.25,200,2.0,69,IND,False,True,Marquee Set 1,GT
+7,jacob-duffy,Jacob Duffy,Delhi Capitals,DC,HK,Bowler,850,8.5,200,2.0,30,NZ,True,True,Marquee Set 1,RCB
+8,jason-holder,Jason Holder,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,975,9.75,200,2.0,35,WI,True,True,Marquee Set 1,GT
+9,rinku-singh,Rinku Singh,Chennai Super Kings,CSK,Srikanth,Batsman,1225,12.25,200,2.0,45,IND,False,True,Marquee Set 1,KKR
+10,varun-chakravarthy,Varun Chakravarthy,Rajasthan Royals,RR,Karthik,Bowler,1150,11.5,200,2.0,42,IND,False,True,Marquee Set 1,KKR
+11,josh-inglis,Josh Inglis,Chennai Super Kings,CSK,Srikanth,Wicket-Keeper,1225,12.25,200,2.0,45,AUS,True,True,Marquee Set 1,LSG
+12,liam-livingstone,Liam Livingstone,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,825,8.25,200,2.0,29,ENG,True,True,Marquee Set 1,CSK
+13,suryakumar-yadav,Suryakumar Yadav,Delhi Capitals,DC,HK,Batsman,1625,16.25,200,2.0,61,IND,False,True,Marquee Set 1,MI
+14,shreyas-iyer,Shreyas Iyer,Rajasthan Royals,RR,Karthik,Batsman,1925,19.25,200,2.0,73,IND,False,True,Marquee Set 1,PBKS
+15,heinrich-klaasen,Heinrich Klaasen,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Wicket-Keeper,1825,18.25,200,2.0,69,SA,True,True,Marquee Set 1,SRH
+16,bhuvneshwar-kumar,Bhuvneshwar Kumar,Royal Challengers Bengaluru,RCB,K.Siddharth,Bowler,1825,18.25,200,2.0,69,IND,False,True,Marquee Set 1,RCB
+17,lungisani-ngidi,Lungi Ngidi,Delhi Capitals,DC,HK,Bowler,850,8.5,200,2.0,30,SA,True,True,Marquee Set 1,DC
+18,rashid-khan,Rashid Khan,Delhi Capitals,DC,HK,Bowler,1025,10.25,200,2.0,37,AFG,True,True,Marquee Set 1,GT
+19,arshdeep-singh,Arshdeep Singh,Rajasthan Royals,RR,Karthik,Bowler,1500,15.0,200,2.0,56,IND,False,True,Marquee Set 1,MI
+20,venkatesh-iyer,Venkatesh Iyer,Punjab Kings,PBKS,Dinesh,All-Rounder,1025,10.25,200,2.0,37,IND,False,True,Marquee Set 1,RCB
+21,ravindra-jadeja,Ravindra Jadeja,Punjab Kings,PBKS,Dinesh,All-Rounder,1725,17.25,200,2.0,65,IND,False,True,Marquee Set 1,RR
+22,nicholas-pooran,Nicholas Pooran,Punjab Kings,PBKS,Dinesh,Wicket-Keeper,975,9.75,200,2.0,35,WI,True,True,Marquee Set 1,LSG
+23,david-miller,David Miller,Sunrisers Hyderabad,SRH,Bro,Batsman,1150,11.5,200,2.0,9,SA,True,True,Marquee Set 1,DC
+24,jasprit-bumrah,Jasprit Bumrah,Royal Challengers Bengaluru,RCB,K.Siddharth,Bowler,2300,23.0,200,2.0,88,IND,False,True,Marquee Set 1,MI
+25,jos-buttler,Jos Buttler,Gujarat Titans,GT,KV,Wicket-Keeper,1375,13.75,200,2.0,51,ENG,True,True,Marquee Set 1,GT
+26,hardik-pandya,Hardik Pandya,Rajasthan Royals,RR,Karthik,All-Rounder,2000,20.0,200,2.0,76,IND,False,True,Marquee Set 1,PBKS
+27,shivam-dube,Shivam Dube,Chennai Super Kings,CSK,Srikanth,All-Rounder,1300,13.0,200,2.0,48,IND,False,True,Marquee Set 1,CSK
+28,akeal-hosein,Akeal Hosein,Punjab Kings,PBKS,Dinesh,Bowler,525,5.25,200,2.0,17,WI,True,True,Marquee Set 1,CSK
+29,aiden-markram,Aiden Markram,Chennai Super Kings,CSK,Srikanth,Batsman,950,9.5,200,2.0,34,SA,True,True,Marquee Set 1,LSG
+30,tom-banton,Tom Banton,Gujarat Titans,GT,KV,Wicket-Keeper,420,4.2,200,2.0,12,ENG,True,True,Marquee Set 1,GT
+31,mitchell-marsh,Mitchell Marsh,Mumbai Indians,MI,Manas,All-Rounder,1200,12.0,200,2.0,44,AUS,True,True,Marquee Set 1,LSG
+32,shubman-gill,Shubman Gill,Delhi Capitals,DC,HK,Batsman,1600,16.0,200,2.0,60,IND,False,True,Marquee Set 1,GT
+33,phil-salt,Phil Salt,Royal Challengers Bengaluru,RCB,K.Siddharth,Wicket-Keeper,1400,14.0,200,2.0,52,ENG,True,True,Marquee Set 1,RCB
+34,ishan-kishan,Ishan Kishan,Sunrisers Hyderabad,SRH,Bro,Wicket-Keeper,1325,13.25,200,2.0,49,IND,False,True,Marquee Set 1,SRH
+35,mohammad-shami,Mohammed Shami,Chennai Super Kings,CSK,Srikanth,Bowler,1450,14.5,200,2.0,54,IND,False,True,Marquee Set 1,RR
+36,noor-ahmad,Noor Ahmad,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Bowler,875,8.75,200,2.0,31,AFG,True,True,Marquee Set 1,CSK
+37,yashasvi-jaiswal,Yashasvi Jaiswal,Royal Challengers Bengaluru,RCB,K.Siddharth,Batsman,1400,14.0,200,2.0,52,IND,False,True,Marquee Set 1,RR
+38,rohit-sharma,Rohit Sharma,Punjab Kings,PBKS,Dinesh,Batsman,1750,17.5,200,2.0,66,IND,False,True,Marquee Set 1,MI
+39,cooper-connolly,Cooper Connolly,Chennai Super Kings,CSK,Srikanth,All-Rounder,775,7.75,200,2.0,27,AUS,True,True,Marquee Set 1,PBKS
+40,kuldeep-yadav,Kuldeep Yadav,Royal Challengers Bengaluru,RCB,K.Siddharth,Bowler,975,9.75,200,2.0,35,IND,False,True,Marquee Set 1,LSG
+41,cameron-green,Cameron Green,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Batsman,925,9.25,200,2.0,33,AUS,True,True,Marquee Set 1,KKR
+42,yuzvendra-chahal,Yuzvendra Chahal,Chennai Super Kings,CSK,Srikanth,Bowler,1025,10.25,200,2.0,37,IND,False,True,Marquee Set 1,PBKS
+43,finn-allen,Finn Allen,Delhi Capitals,DC,HK,Wicket-Keeper,900,9.0,200,2.0,32,NZ,True,True,Marquee Set 1,KKR
+44,josh-hazlewood,Josh Hazlewood,Sunrisers Hyderabad,SRH,Bro,Bowler,1575,15.75,200,2.0,59,AUS,True,True,Marquee Set 1,RCB
+45,ravi-bishnoi,Ravi Bishnoi,Gujarat Titans,GT,KV,Bowler,650,6.5,200,2.0,22,IND,False,True,Marquee Set 1,RR
+46,sanju-samson,Sanju Samson,Mumbai Indians,MI,Manas,Wicket-Keeper,1675,16.75,200,2.0,63,IND,False,True,Marquee Set 1,CSK
+47,sam-curran,Sam Curran,Gujarat Titans,GT,KV,All-Rounder,900,9.0,200,2.0,32,ENG,True,True,Marquee Set 1,LSG
+48,sunil-narine,Sunil Narine,Punjab Kings,PBKS,Dinesh,All-Rounder,1075,10.75,200,2.0,39,WI,True,True,Marquee Set 1,KKR
+49,axar-patel,Axar Patel,Sunrisers Hyderabad,SRH,Bro,All-Rounder,975,9.75,200,2.0,35,IND,False,True,Marquee Set 1,DC
+50,kagiso-rabada,Kagiso Rabada,Mumbai Indians,MI,Manas,Bowler,850,8.5,200,2.0,30,SA,True,True,Marquee Set 1,GT
+51,virat-kohli,Virat Kohli,Sunrisers Hyderabad,SRH,Bro,Batsman,2375,23.75,200,2.0,91,IND,False,True,Marquee Set 1,RCB
+52,marco-jansen,Marco Jansen,Rajasthan Royals,RR,Karthik,All-Rounder,725,7.25,200,2.0,25,SA,True,True,Marquee Set 1,PBKS
+53,ruturaj-gaikwad,Ruturaj Gaikwad,Punjab Kings,PBKS,Dinesh,Batsman,1050,10.5,200,2.0,38,IND,False,True,Marquee Set 1,CSK
+54,kl-rahul,KL Rahul,Rajasthan Royals,RR,Karthik,Wicket-Keeper,1275,12.75,200,2.0,47,IND,False,True,Marquee Set 1,DC
+55,rishabh-pant,Rishabh Pant,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Wicket-Keeper,850,8.5,200,2.0,30,IND,False,True,Marquee Set 1,DC
+56,tim-seifert,Tim Seifert,Delhi Capitals,DC,HK,Wicket-Keeper,400,4.0,150,1.5,16,NZ,True,True,Marquee Set 2,KKR
+57,khaleel-ahmed,Khaleel Ahmed,Punjab Kings,PBKS,Dinesh,Bowler,650,6.5,100,1.0,32,IND,False,True,Set 1,SRH
+58,shardul-thakur,Shardul Thakur,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,675,6.75,100,1.0,33,IND,False,True,Set 1,MI
+59,harshal-patel,Harshal Patel,Mumbai Indians,MI,Manas,Bowler,360,3.6,100,1.0,19,IND,False,True,Set 1,GT
+60,abhishek-sharma-srh,Abhishek Sharma,Gujarat Titans,GT,KV,All-Rounder,1200,12.0,100,1.0,54,IND,False,True,Set 1,SRH
+61,ben-dwarshuis,Ben Dwarshuis,Chennai Super Kings,CSK,Srikanth,All-Rounder,150,1.5,100,1.0,6,AUS,True,True,Set 1,PBKS
+62,rovman-powell,Rovman Powell,Chennai Super Kings,CSK,Srikanth,Batsman,550,5.5,100,1.0,28,WI,True,True,Set 1,KKR
+63,romario-shepherd,Romario Shepherd,Chennai Super Kings,CSK,Srikanth,All-Rounder,600,6.0,100,1.0,30,WI,True,True,Set 1,RCB
+64,dhruv-jurel,Dhruv Jurel,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Wicket-Keeper,1050,10.5,100,1.0,48,IND,False,True,Set 1,RR
+65,prasidh-krishna,Prasidh Krishna,Chennai Super Kings,CSK,Srikanth,Bowler,650,6.5,100,1.0,32,IND,False,True,Set 1,GT
+66,rahul-chahar,Rahul Chahar,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Bowler,420,4.2,100,1.0,22,IND,False,True,Set 1,CSK
+67,sherfane-rutherford,Sherfane Rutherford,Punjab Kings,PBKS,Dinesh,Batsman,525,5.25,100,1.0,27,WI,True,True,Set 1,MI
+68,tilak-varma,Tilak Varma,Mumbai Indians,MI,Manas,Batsman,950,9.5,100,1.0,44,IND,False,True,Set 1,MI
+69,mitchell-santner,Mitchell Santner,Delhi Capitals,DC,HK,All-Rounder,500,5.0,100,1.0,26,NZ,True,True,Set 1,MI
+70,rajat-patidar,Rajat Patidar,Royal Challengers Bengaluru,RCB,K.Siddharth,Batsman,1200,12.0,100,1.0,54,IND,False,True,Set 1,RCB
+71,riyan-parag,Riyan Parag,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,440,4.4,100,1.0,23,IND,False,True,Set 1,RR
+72,quinton-de-kock,Quinton de Kock,Rajasthan Royals,RR,Karthik,Wicket-Keeper,500,5.0,100,1.0,26,SA,True,True,Set 1,MI
+73,azmatullah-omarzai,Azmatullah Omarzai,Gujarat Titans,GT,KV,All-Rounder,160,1.6,100,1.0,7,AFG,True,True,Set 1,PBKS
+74,tristan-stubbs,Tristan Stubbs,Chennai Super Kings,CSK,Srikanth,Batsman,300,3.0,100,1.0,16,SA,True,True,Set 1,DC
+75,krunal-pandya,Krunal Pandya,Delhi Capitals,DC,HK,All-Rounder,525,5.25,100,1.0,27,IND,False,True,Set 1,RCB
+76,glenn-phillips,Glenn Phillips,Rajasthan Royals,RR,Karthik,Batsman,525,5.25,100,1.0,27,NZ,True,True,Set 1,GT
+77,washington-sundar,Washington Sundar,Delhi Capitals,DC,HK,All-Rounder,400,4.0,100,1.0,21,IND,False,True,Set 1,GT
+78,sai-sudharsan,Sai Sudharsan,Gujarat Titans,GT,KV,Batsman,700,7.0,100,1.0,34,IND,False,True,Set 1,GT
+79,mayank-yadav,Mayank Yadav,Rajasthan Royals,RR,Karthik,Bowler,400,4.0,100,1.0,21,IND,False,True,Set 1,LSG
+80,t-natarajan,T Natarajan,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Bowler,340,3.4,100,1.0,18,IND,False,True,Set 1,SRH
+81,brydon-carse,Brydon Carse,Sunrisers Hyderabad,SRH,Bro,All-Rounder,75,0.75,75,0.75,1,ENG,True,True,Set 2,SRH
+82,jamie-overton,Jamie Overton,Rajasthan Royals,RR,Karthik,All-Rounder,460,4.6,75,0.75,29,ENG,True,True,Set 2,CSK
+84,nathan-ellis,Nathan Ellis,Gujarat Titans,GT,KV,Bowler,85,0.85,75,0.75,3,AUS,True,True,Set 2,SRH
+86,jordan-cox,Jordan Cox,Rajasthan Royals,RR,Karthik,Wicket-Keeper,130,1.3,75,0.75,9,ENG,True,True,Set 2,RCB
+87,rahul-tewatia,Rahul Tewatia,Chennai Super Kings,CSK,Srikanth,All-Rounder,300,3.0,75,0.75,21,IND,False,True,Set 2,GT
+88,nandre-burger,Nandre Burger,Punjab Kings,PBKS,Dinesh,Bowler,85,0.85,75,0.75,3,SA,True,True,Set 2,RR
+89,prithvi-shaw,Prithvi Shaw,Delhi Capitals,DC,HK,Batsman,180,1.8,75,0.75,14,IND,False,True,Set 2,DC
+90,xavier-bartlett,Xavier Bartlett,Rajasthan Royals,RR,Karthik,Bowler,75,0.75,75,0.75,1,AUS,True,True,Set 2,PBKS
+92,mukesh-kumar,Mukesh Kumar,Mumbai Indians,MI,Manas,Bowler,80,0.8,75,0.75,2,IND,False,True,Set 2,DC
+93,sarfaraz-khan,Sarfaraz Khan,Delhi Capitals,DC,HK,Batsman,460,4.6,75,0.75,29,IND,False,True,Set 2,CSK
+94,dewald-brevis,Dewald Brevis,Mumbai Indians,MI,Manas,Batsman,500,5.0,75,0.75,31,SA,True,True,Set 2,CSK
+95,ryan-rickelton,Ryan Rickelton,Gujarat Titans,GT,KV,Wicket-Keeper,260,2.6,75,0.75,19,SA,True,True,Set 2,MI
+96,yash-dayal,Yash Dayal,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Bowler,320,3.2,50,0.5,27,IND,False,True,Set 3,RCB
+97,r-sai-kishore,R Sai Kishore,Gujarat Titans,GT,KV,Bowler,220,2.2,50,0.5,22,IND,False,True,Set 3,GT
+98,jack-edwards,Jack Edwards,Sunrisers Hyderabad,SRH,Bro,All-Rounder,50,0.5,50,0.5,1,AUS,True,False,Set 3,CSK
+99,devdutt-padikkal,Devdutt Padikkal,Gujarat Titans,GT,KV,Batsman,750,7.5,50,0.5,46,IND,False,True,Set 3,RCB
+100,harshit-rana,Harshit Rana,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Bowler,300,3.0,50,0.5,26,IND,False,True,Set 3,KKR
+101,shahbaz-ahmed,Shahbaz Ahmed,Gujarat Titans,GT,KV,All-Rounder,130,1.3,50,0.5,14,IND,False,True,Set 3,LSG
+102,nitish-kumar-reddy,Nitish Kumar Reddy,Gujarat Titans,GT,KV,All-Rounder,650,6.5,50,0.5,42,IND,False,True,Set 3,SRH
+103,jayant-yadav,Jayant Yadav,Chennai Super Kings,CSK,Srikanth,All-Rounder,50,0.5,50,0.5,1,IND,False,True,Set 3,GT
+104,manish-pandey,Manish Pandey,Rajasthan Royals,RR,Karthik,Batsman,240,2.4,50,0.5,23,IND,False,True,Set 3,KKR
+105,sandeep-sharma,Sandeep Sharma,Gujarat Titans,GT,KV,Bowler,160,1.6,50,0.5,17,IND,False,True,Set 3,RR
+106,jitesh-sharma,Jitesh Sharma,Lucknow Super Giants,LSG,Eswar,Wicket-Keeper,625,6.25,50,0.5,41,IND,False,True,Set 3,RCB
+107,vipraj-nigam,Vipraj Nigam,Gujarat Titans,GT,KV,All-Rounder,85,0.85,30,0.3,12,IND,False,False,Set 4,DC
+108,mukul-choudhary,Mukul Choudhary,Lucknow Super Giants,LSG,Eswar,Wicket-Keeper,130,1.3,30,0.3,18,IND,False,False,Set 4,LSG
+109,arjun-tendulkar,Arjun Tendulkar,Rajasthan Royals,RR,Karthik,All-Rounder,55,0.55,30,0.3,6,IND,False,False,Set 4,LSG
+110,vaibhav-arora,Vaibhav Arora,Lucknow Super Giants,LSG,Eswar,Bowler,90,0.9,30,0.3,13,IND,False,False,Set 4,KKR
+111,yash-thakur,Yash Thakur,Mumbai Indians,MI,Manas,Bowler,55,0.55,30,0.3,6,IND,False,False,Set 4,PBKS
+112,vaibhav-suryavanshi,Vaibhav Sooryavanshi,Lucknow Super Giants,LSG,Eswar,Batsman,1650,16.5,30,0.3,86,IND,False,False,Set 4,RR
+113,suryansh-shedge,Suryansh Shedge,Lucknow Super Giants,LSG,Eswar,All-Rounder,400,4.0,30,0.3,35,IND,False,False,Set 4,PBKS
+114,abdul-samad,Abdul Samad,Gujarat Titans,GT,KV,All-Rounder,30,0.3,30,0.3,1,IND,False,False,Set 4,LSG
+115,madhav-tiwari,Madhav Tiwari,Delhi Capitals,DC,HK,Batsman,30,0.3,30,0.3,1,IND,False,False,Set 4,DC
+116,ayush-mhatre,Ayush Mhatre,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Batsman,950,9.5,30,0.3,58,IND,False,False,Set 4,CSK
+117,shubham-dubey,Shubham Dubey,Lucknow Super Giants,LSG,Eswar,Batsman,75,0.75,30,0.3,10,IND,False,False,Set 4,RR
+118,tripurana-vijay,Tripurana Vijay,Sunrisers Hyderabad,SRH,Bro,Batsman,45,0.45,30,0.3,4,IND,False,False,Set 4,DC
+120,suyash-sharma,Suyash Sharma,Delhi Capitals,DC,HK,Bowler,130,1.3,30,0.3,18,IND,False,False,Set 4,RCB
+122,ashok-sharma,Ashok Sharma,Gujarat Titans,GT,KV,Bowler,60,0.6,30,0.3,7,IND,False,False,Set 4,GT
+123,shreyas-gopal,Shreyas Gopal,Lucknow Super Giants,LSG,Eswar,Bowler,45,0.45,30,0.3,4,IND,False,False,Set 4,CSK
+125,ashutosh-sharma,Ashutosh Sharma,Gujarat Titans,GT,KV,All-Rounder,500,5.0,30,0.3,40,IND,False,False,Set 4,DC
+126,eshan-malinga,Eshan Malinga,Lucknow Super Giants,LSG,Eswar,Bowler,30,0.3,30,0.3,1,SL,True,False,Set 4,SRH
+127,auqib-dar,Auqib Nabi,Chennai Super Kings,CSK,Srikanth,All-Rounder,80,0.8,30,0.3,11,IND,False,False,Set 4,DC
+128,lhuan-dre-pretorious,Lhuan-dre Pretorius,Mumbai Indians,MI,Manas,All-Rounder,95,0.95,30,0.3,14,SA,True,False,Set 4,RR
+129,zeeshan-ansari,Zeeshan Ansari,Chennai Super Kings,CSK,Srikanth,Bowler,95,0.95,30,0.3,14,IND,False,False,Set 4,DC
+132,akshat-raghuwanshi,Akshat Raghuwanshi,Gujarat Titans,GT,KV,Batsman,280,2.8,30,0.3,29,IND,False,False,Set 4,LSG
+133,priyansh-arya,Priyansh Arya,Mumbai Indians,MI,Manas,Batsman,575,5.75,30,0.3,43,IND,False,False,Set 4,PBKS
+134,praful-hinge,Praful Hinge,Sunrisers Hyderabad,SRH,Bro,Bowler,85,0.85,30,0.3,12,IND,False,False,Set 4,SRH
+135,salil-arora,Salil Arora,Lucknow Super Giants,LSG,Eswar,Wicket-Keeper,110,1.1,30,0.3,16,IND,False,False,Set 4,SRH
+136,donovan-ferreira,Donovan Ferreira,Mumbai Indians,MI,Manas,All-Rounder,35,0.35,30,0.3,2,SA,True,False,Set 4,RR
+138,angkrish-raghuvanshi,Angkrish Raghuvanshi,Delhi Capitals,DC,HK,Batsman,625,6.25,30,0.3,45,IND,False,False,Set 4,KKR
+139,ayush-badoni,Ayush Badoni,Mumbai Indians,MI,Manas,Batsman,300,3.0,30,0.3,30,IND,False,False,Set 4,LSG
+140,abhinandan-singh,Abhinandan Singh,Delhi Capitals,DC,HK,Bowler,40,0.4,30,0.3,3,IND,False,False,Set 4,RCB
+141,shashank-singh,Shashank Singh,Gujarat Titans,GT,KV,All-Rounder,400,4.0,30,0.3,35,IND,False,False,Set 4,PBKS
+142,kartik-tyagi,Kartik Tyagi,Punjab Kings,PBKS,Dinesh,Bowler,400,4.0,30,0.3,35,IND,False,False,Set 4,KKR
+143,arshad-khan,Arshad Khan,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Bowler,30,0.3,30,0.3,1,IND,False,False,Set 4,GT
+144,brijesh-sharma,Brijesh Sharma,Punjab Kings,PBKS,Dinesh,Bowler,90,0.9,30,0.3,13,IND,False,False,Set 4,RR
+145,urvil-patel,Urvil Patel,Rajasthan Royals,RR,Karthik,Wicket-Keeper,220,2.2,30,0.3,26,IND,False,False,Set 4,CSK
+146,naman-dhir,Naman Dhir,Gujarat Titans,GT,KV,Batsman,500,5.0,30,0.3,40,IND,False,False,Set 4,MI
+147,ramandeep-singh,Ramandeep Singh,Lucknow Super Giants,LSG,Eswar,All-Rounder,40,0.4,30,0.3,3,IND,False,False,Set 4,KKR
+148,sakib-hussain,Sakib Hussain,Punjab Kings,PBKS,Dinesh,Bowler,150,1.5,30,0.3,20,IND,False,False,Set 4,SRH
+149,digvesh-rathi,Digvesh Rathi,Gujarat Titans,GT,KV,Bowler,300,3.0,30,0.3,30,IND,False,False,Set 4,LSG
+150,gurnoor-brar,Gurnoor Brar,Chennai Super Kings,CSK,Srikanth,Bowler,75,0.75,30,0.3,10,IND,False,False,Set 4,GT
+151,vyshak-vijaykumar,Vijaykumar Vyshak,Royal Challengers Bengaluru,RCB,K.Siddharth,Bowler,30,0.3,30,0.3,1,IND,False,False,Set 4,PBKS
+153,sushant-mishra,Sushant Mishra,Royal Challengers Bengaluru,RCB,K.Siddharth,Bowler,35,0.35,30,0.3,2,IND,False,False,Set 4,RR
+154,sarthak-ranjan,Sarthak Ranjan,Royal Challengers Bengaluru,RCB,K.Siddharth,All-Rounder,30,0.3,30,0.3,1,IND,False,False,Set 4,KKR
+155,vishnu-vinod,Vishnu Vinod,Royal Challengers Bengaluru,RCB,K.Siddharth,Wicket-Keeper,30,0.3,30,0.3,1,IND,False,False,Set 4,PBKS
+156,sameer-rizvi,Sameer Rizvi,Mumbai Indians,MI,Manas,All-Rounder,400,4.0,30,0.3,35,IND,False,False,Set 4,DC
+157,yash-raj-punja,Yash Raj Punja,Royal Challengers Bengaluru,RCB,K.Siddharth,Bowler,45,0.45,30,0.3,4,IND,False,False,Set 4,RR
+158,rasikh-salam,Rasikh Salam Dar,Delhi Capitals,DC,HK,Bowler,110,1.1,30,0.3,16,IND,False,False,Set 4,RCB
+159,anukul-roy,Anukul Roy,Mumbai Indians,MI,Manas,All-Rounder,70,0.7,30,0.3,9,IND,False,False,Set 4,KKR
+160,ashwani-kumar,Ashwani Kumar,Lucknow Super Giants,LSG,Eswar,Bowler,30,0.3,30,0.3,1,IND,False,False,Set 4,MI
+161,kumar-kushagra,Kumar Kushagra,Mumbai Indians,MI,Manas,Wicket-Keeper,55,0.55,30,0.3,6,IND,False,False,Set 4,GT
+162,anuj-rawat,Anuj Rawat,Delhi Capitals,DC,HK,Wicket-Keeper,40,0.4,30,0.3,3,IND,False,False,Set 4,GT
+165,manav-suthar,Manav Suthar,Mumbai Indians,MI,Manas,Bowler,30,0.3,30,0.3,1,IND,False,False,Set 4,GT
+166,prashant-solanki,Prashant Solanki,Lucknow Super Giants,LSG,Eswar,Bowler,40,0.4,30,0.3,3,IND,False,False,Set 4,KKR
+167,kartik-sharma,Kartik Sharma,Delhi Capitals,DC,HK,Wicket-Keeper,160,1.6,30,0.3,21,IND,False,False,Set 4,CSK
+168,prince-yadav,Prince Yadav,Punjab Kings,PBKS,Dinesh,Bowler,400,4.0,30,0.3,35,IND,False,False,Set 4,LSG
+169,saurabh-dubey,Saurabh Dubey,Chennai Super Kings,CSK,Srikanth,Bowler,30,0.3,30,0.3,1,IND,False,False,Set 4,KKR
+170,prabhsimran-singh,Prabhsimran Singh,Delhi Capitals,DC,HK,Wicket-Keeper,340,3.4,30,0.3,32,IND,False,False,Set 4,PBKS
+171,nishant-sindhu,Nishant Sindhu,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,30,0.3,30,0.3,1,IND,False,False,Set 4,GT
+172,harnoor-pannu,Harnoor Singh,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Batsman,30,0.3,30,0.3,1,IND,False,False,Set 4,PBKS
+173,aniket-verma,Aniket Verma,Sunrisers Hyderabad,SRH,Bro,Batsman,220,2.2,30,0.3,26,IND,False,False,Set 4,SRH
+174,arshin-kulkarni,Arshin Kulkarni,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,50,0.5,30,0.3,5,IND,False,False,Set 4,LSG
+175,ramakrishna-ghosh,Ramakrishna Ghosh,Gujarat Titans,GT,KV,Wicket-Keeper,55,0.55,30,0.3,6,IND,False,False,Set 4,CSK
+176,mohsin-khan,Mohsin Khan,Lucknow Super Giants,LSG,Eswar,Bowler,40,0.4,30,0.3,3,IND,False,False,Set 4,LSG
+177,harpreet-brar,Harpreet Brar,Chennai Super Kings,CSK,Srikanth,All-Rounder,100,1.0,30,0.3,15,IND,False,False,Set 4,PBKS
+178,shivang-kumar,Shivang Kumar,Lucknow Super Giants,LSG,Eswar,All-Rounder,55,0.55,30,0.3,6,IND,False,False,Set 4,SRH
+179,harsh-dubey,Harsh Dubey,Mumbai Indians,MI,Manas,Bowler,190,1.9,30,0.3,24,IND,False,False,Set 4,SRH
+180,anshul-kamboj,Anshul Kamboj,Mumbai Indians,MI,Manas,Bowler,240,2.4,30,0.3,27,IND,False,False,Set 4,CSK
+181,smaran-ravichandaran,R Smaran,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Batsman,55,0.55,30,0.3,6,IND,False,False,Set 4,SRH
+182,mukesh-choudhary,Mukesh Choudhary,Lucknow Super Giants,LSG,Eswar,Bowler,60,0.6,30,0.3,7,IND,False,False,Set 4,CSK
+183,gurjapneet-singh,Gurjapneet Singh,Lucknow Super Giants,LSG,Eswar,Bowler,35,0.35,30,0.3,2,IND,False,False,Set 4,CSK
+184,bevon-john-jacobs,Bevon Jacobs,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Batsman,360,3.6,200,2.0,9,NZ,True,True,BA1,
+185,pathum-nissanka,Pathum Nissanka,Rajasthan Royals,RR,Karthik,Batsman,110,1.1,75,0.75,7,SL,True,True,BA1,DC
+186,karun-nair,Karun Nair,Rajasthan Royals,RR,Karthik,Batsman,95,0.95,75,0.75,5,IND,False,True,BA1,DC
+187,jake-fraser-mcgurk,Jake Fraser-McGurk,Mumbai Indians,MI,Manas,Batsman,480,4.8,200,2.0,15,AUS,True,True,BA1,
+188,shimron-hetmyer,Shimron Hetmyer,Delhi Capitals,DC,HK,Batsman,320,3.2,200,2.0,7,WI,True,True,BA1,RR
+189,sineth-jayawardena,Sineth Jayawardena,Sunrisers Hyderabad,SRH,Bro,Batsman,75,0.75,75,0.75,1,SL,True,True,BA1,
+190,daryl-mitchell,Daryl Mitchell,Sunrisers Hyderabad,SRH,Bro,Batsman,440,4.4,200,2.0,13,NZ,True,True,BA1,
+191,wanindu-hasaranga,Wanindu Hasaranga,Lucknow Super Giants,LSG,Eswar,All-Rounder,240,2.4,200,2.0,3,SL,True,True,AL1,LSG
+192,dian-forrester,Dian Forrester,Lucknow Super Giants,LSG,Eswar,All-Rounder,75,0.75,75,0.75,1,SA,True,True,AL1,CSK
+193,nathan-smith,Nathan Smith,Rajasthan Royals,RR,Karthik,All-Rounder,100,1.0,100,1.0,1,NZ,True,True,AL1,
+195,ben-stokes,Ben Stokes,Punjab Kings,PBKS,Dinesh,All-Rounder,525,5.25,200,2.0,17,ENG,True,True,AL1,
+196,duan-jansen,Duan Jansen,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,100,1.0,100,1.0,1,SA,True,True,AL1,
+197,deepak-hooda,Deepak Hooda,Lucknow Super Giants,LSG,Eswar,All-Rounder,110,1.1,75,0.75,7,IND,False,True,AL1,
+198,rachin-ravindra,Rachin Ravindra,Delhi Capitals,DC,HK,All-Rounder,340,3.4,200,2.0,8,NZ,True,True,AL1,KKR
+199,rahul-tripathi,Rahul Tripathi,Delhi Capitals,DC,HK,Wicket-Keeper,140,1.4,75,0.75,10,IND,False,True,WK1,KKR
+200,shai-hope,Shai Hope,Lucknow Super Giants,LSG,Eswar,Wicket-Keeper,240,2.4,200,2.0,3,WI,True,True,WK1,
+202,kusal-mendis,Kusal Mendis,Chennai Super Kings,CSK,Srikanth,Wicket-Keeper,100,1.0,100,1.0,1,SL,True,True,WK1,
+204,matheesha-pathirana,Matheesha Pathirana,Lucknow Super Giants,LSG,Eswar,Bowler,220,2.2,200,2.0,2,SL,True,True,FA1,KKR
+205,jaydev-unadkat,Jaydev Unadkat,Delhi Capitals,DC,HK,Bowler,120,1.2,100,1.0,3,IND,False,True,FA1,SRH
+206,tushar-deshpande,Tushar Deshpande,Sunrisers Hyderabad,SRH,Bro,Bowler,100,1.0,100,1.0,1,IND,False,True,FA1,RR
+208,deepak-chahar,Deepak Chahar,Mumbai Indians,MI,Manas,Bowler,340,3.4,200,2.0,8,IND,False,True,FA1,MI
+210,trent-boult,Trent Boult,Lucknow Super Giants,LSG,Eswar,Bowler,380,3.8,200,2.0,10,NZ,True,True,FA1,MI
+215,nitish-rana,Nitish Rana,Mumbai Indians,MI,Manas,Batsman,280,2.8,50,0.5,25,IND,False,False,UBA1,DC
+216,mahipal-lomror,Mahipal Lomror,Rajasthan Royals,RR,Karthik,Batsman,40,0.4,40,0.4,1,IND,False,False,UBA1,MI
+217,shahrukh-khan,Shahrukh Khan,Punjab Kings,PBKS,Dinesh,Batsman,80,0.8,30,0.3,11,IND,False,False,UBA1,GT
+222,yash-dhull,Yash Dhull,Mumbai Indians,MI,Manas,Batsman,150,1.5,30,0.3,20,IND,False,False,UBA1,
+223,prashant-veer,Prashant Veer,Chennai Super Kings,CSK,Srikanth,All-Rounder,320,3.2,30,0.3,31,IND,False,False,UAL1,CSK
+224,krish-bhagat,Krish Bhagat,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,30,0.3,30,0.3,1,IND,False,False,UAL1,MI
+226,nehal-wadhera,Nehal Wadhera,Punjab Kings,PBKS,Dinesh,All-Rounder,340,3.4,30,0.3,32,IND,False,False,UAL1,PBKS
+227,sukhdeep-singh-bajwa,Sukhdeep Singh Bajwa,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,30,0.3,30,0.3,1,IND,False,False,UAL1,
+228,khilan-patel,Khilan Patel,Delhi Capitals,DC,HK,All-Rounder,30,0.3,30,0.3,1,IND,False,False,UAL1,
+231,ravi-singh,Ravi Singh,Punjab Kings,PBKS,Dinesh,Wicket-Keeper,35,0.35,30,0.3,2,IND,False,False,UWK1,RR
+232,abhishek-porel,Abishek Porel,Chennai Super Kings,CSK,Srikanth,Wicket-Keeper,100,1.0,40,0.4,13,IND,False,False,UWK1,DC
+237,sdnv-prasad,SDNV Prasad,Sunrisers Hyderabad,SRH,Bro,Wicket-Keeper,110,1.1,30,0.3,16,IND,False,False,UWK1,
+242,pv-satyanarayana-raju,Satyanarayana Raju,Lucknow Super Giants,LSG,Eswar,Bowler,70,0.7,30,0.3,9,IND,False,False,UFA1,
+243,naman-tiwari,Naman Tiwari,Sunrisers Hyderabad,SRH,Bro,Bowler,30,0.3,30,0.3,1,IND,False,False,UFA1,LSG
+248,bailapudi-yeswanth,Bailapudi Yeswanth,Mumbai Indians,MI,Manas,Bowler,30,0.3,30,0.3,1,IND,False,False,USP1,
+249,satvik-deswal,Satvik Deswal,Sunrisers Hyderabad,SRH,Bro,Bowler,40,0.4,30,0.3,3,IND,False,False,USP1,RCB
+250,kartik-chadha,Kartik Chadha,Sunrisers Hyderabad,SRH,Bro,Bowler,30,0.3,30,0.3,1,IND,False,False,USP1,
+251,kumar-kartikeya-singh,Kumar Kartikeya,Rajasthan Royals,RR,Karthik,Bowler,30,0.3,30,0.3,1,IND,False,False,USP1,
+252,shivam-shukla,Shivam Shukla,Rajasthan Royals,RR,Karthik,Bowler,30,0.3,30,0.3,1,IND,False,False,USP1,
+254,gurdeep-singh-sodhi,Gurdeep Singh Sodhi,Chennai Super Kings,CSK,Srikanth,Bowler,30,0.3,30,0.3,1,IND,False,False,USP1,
+255,michael-bracewell,Michael Bracewell,Punjab Kings,PBKS,Dinesh,All-Rounder,260,2.6,200,2.0,4,NZ,True,True,AL2,
+256,william-sutherland,Will Sutherland,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,All-Rounder,75,0.75,75,0.75,1,AUS,True,True,AL2,
+259,nikhil-chaudhary,Nikhil Chaudhary,Sunrisers Hyderabad,SRH,Bro,All-Rounder,100,1.0,100,1.0,1,AUS,True,True,AL2,
+265,spencer-johnson,Spencer Johnson,Lucknow Super Giants,LSG,Eswar,Bowler,200,2.0,200,2.0,1,AUS,True,True,FA2,CSK
+267,umran-malik,Umran Malik,Chennai Super Kings,CSK,Srikanth,Bowler,75,0.75,75,0.75,1,IND,False,True,FA2,KKR
+268,shivam-mavi,Shivam Mavi,Rajasthan Royals,RR,Karthik,Bowler,75,0.75,75,0.75,1,IND,False,True,FA2,SRH
+271,ashwin-hebbar,Ashwin Hebbar,Kolkata Knight Riders,KKR,Surya LISAN AL GAIB,Batsman,110,1.1,30,0.3,16,IND,False,False,UBA2,
+272,shikhar-mohan,Shikhar Mohan,Sunrisers Hyderabad,SRH,Bro,Batsman,30,0.3,30,0.3,1,IND,False,False,UBA2,
+273,kodimela-himateja,Kodimela Himateja,Chennai Super Kings,CSK,Srikanth,Batsman,30,0.3,30,0.3,1,IND,False,False,UBA2,
+275,abhinav-manohar,Abhinav Manohar,Rajasthan Royals,RR,Karthik,Batsman,85,0.85,30,0.3,12,IND,False,False,UBA2,
+276,vihaan-malhotra,Vihaan Malhotra,Sunrisers Hyderabad,SRH,Bro,Batsman,30,0.3,30,0.3,1,IND,False,False,UBA2,RCB
+277,atharva-taide,Atharva Taide,Rajasthan Royals,RR,Karthik,Batsman,30,0.3,30,0.3,1,IND,False,False,UBA2,
+278,aaryavir-sehwag,Aaryavir Sehwag,Lucknow Super Giants,LSG,Eswar,Batsman,110,1.1,30,0.3,16,IND,False,False,UBA2,
+279,samant-jakhar,Samant Jakhar,Sunrisers Hyderabad,SRH,Bro,All-Rounder,30,0.3,30,0.3,1,IND,False,False,UAL2,
+280,yudhvir-charak,Yudhvir Singh,Sunrisers Hyderabad,SRH,Bro,All-Rounder,30,0.3,30,0.3,1,IND,False,False,UAL2,RR
+281,emanjot-chahal,Emanjot Singh Chahal,Sunrisers Hyderabad,SRH,Bro,All-Rounder,30,0.3,30,0.3,1,IND,False,False,UAL2,RR
+283,md-kounain-quraishi,Md Kounain Quraishi,Rajasthan Royals,RR,Karthik,All-Rounder,30,0.3,30,0.3,1,IND,False,False,UAL2,

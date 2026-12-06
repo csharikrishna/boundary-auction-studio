@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomStatus {
+  WAITING
+  ACTIVE
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum AuctionEventType {
+  ROOM_CREATED
+  MEMBER_JOINED
+  TEAM_SELECTED
+  PLAYER_ANNOUNCED
+  BID_PLACED
+  PLAYER_SOLD
+  PLAYER_UNSOLD
+  HOST_CHANGED
+  AUCTION_COMPLETED
+}
+
+model Player {
+  id           String      @id
+  name         String
+  role         String
+  country      String
+  basePriceLakh Int
+  isCapped     Boolean     @default(false)
+  isOverseas   Boolean     @default(false)
+  auctionSet   String
+  previousTeam String?
+  purchases    Purchase[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+}
+
+model Room {
+  id              String          @id
+  status          RoomStatus      @default(WAITING)
+  hostMemberId    String?
+  startingPurseLakh Int           @default(12000)
+  bidTimerSeconds Int             @default(10)
+  bidIncrementLakh Int            @default(20)
+  maxSquadSize    Int             @default(25)
+  maxOverseas     Int             @default(8)
+  queuePosition   Int             @default(-1)
+  members         RoomMember[]
+  teams           RoomTeam[]
+  events          AuctionEvent[]
+  bids            Bid[]
+  purchases       Purchase[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+model RoomMember {
+  id          String   @id @default(cuid())
+  roomId      String
+  displayName String
+  teamCode    String?
+  isHost      Boolean  @default(false)
+  isOnline    Boolean  @default(false)
+  room        Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  @@index([roomId, teamCode])
+}
+
+model Franchise {
+  code      String     @id
+  name      String
+  teams     RoomTeam[]
+}
+
+model RoomTeam {
+  id                  String     @id @default(cuid())
+  roomId              String
+  franchiseCode       String
+  purseLakh           Int
+  spentLakh           Int        @default(0)
+  room                Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  franchise           Franchise  @relation(fields: [franchiseCode], references: [code])
+  purchases           Purchase[]
+  @@unique([roomId, franchiseCode])
+}
+
+model Bid {
+  id          String   @id @default(cuid())
+  roomId      String
+  playerId    String
+  teamCode    String
+  amountLakh  Int
+  sequence    Int
+  room        Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  @@index([roomId, playerId, sequence])
+}
+
+model Purchase {
+  id            String    @id @default(cuid())
+  roomId        String
+  roomTeamId    String
+  playerId      String
+  priceLakh     Int
+  bidCount      Int
+  playerIndex   Int?
+  room          Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  roomTeam      RoomTeam  @relation(fields: [roomTeamId], references: [id])
+  player        Player    @relation(fields: [playerId], references: [id])
+  createdAt     DateTime  @default(now())
+  @@unique([roomId, playerId])
+  @@index([roomTeamId, priceLakh])
+}
+
+model AuctionEvent {
+  id        String            @id @default(cuid())
+  roomId    String
+  type      AuctionEventType
+  message   String
+  payload   Json?
+  room      Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  createdAt DateTime          @default(now())
+  @@index([roomId, createdAt])
+}

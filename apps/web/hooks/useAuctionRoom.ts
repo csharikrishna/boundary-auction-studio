@@ -1,0 +1,486 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, resolvePlayerImageSrc } from "../lib/api";
+import { attachAudioUnlockListeners, playAuctionSound, unlockAuctionAudio } from "../lib/sound";
+import {
+  buildTeamLookup,
+  getManagerInitials,
+  getTeamSafeMaxLakh,
+  type DesktopSection,
+  type QueueCategoryFilter,
+  type RoomTab,
+} from "../lib/squadUtils";
+import { formatMoney, getTeamMeta } from "../lib/teams";
+import type { Franchise, Player, RoomPoolResponse, RoomState } from "../lib/types";
+import { useAuctionSocket } from "./useAuctionSocket";
+
+export function useAuctionRoom(roomId: string) {
+  const normalizedRoomId = roomId.trim().toUpperCase();
+  const [theme, setTheme] = useState<"dark" | "light">("light");
+  const [muted, setMuted] = useState(false);
+  const [room, setRoom] = useState<RoomState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [participantId, setParticipantId] = useState("");
+  const [joinName, setJoinName] = useState("");
+  const [joinTeam, setJoinTeam] = useState("PBKS");
+  const [joinBusy, setJoinBusy] = useState(false);
+  const [newTeamCode, setNewTeamCode] = useState("");
+  const [newTeamName, setNewTeamName] = useState("");
+  const [newTeamColor, setNewTeamColor] = useState("#16a34a");
+
+  const [activeTab, setActiveTab] = useState<RoomTab>("activity");
+  const [desktopSection, setDesktopSectionState] = useState<DesktopSection>("live");
+  const [inspectedTeamCode, setInspectedTeamCodeState] = useState<string>("");
+  const [chatText, setChatText] = useState("");
+  const [expandedTeams, setExpandedTeams] = useState<Record<string, boolean>>({});
+  const [squadFilter, setSquadFilter] = useState<"all" | "mine" | "opponents">("all");
+  const [poolStatus, setPoolStatus] = useState<"pending" | "sold" | "unsold" | "all">("pending");
+  const [poolCategory, setPoolCategory] = useState<QueueCategoryFilter>("all");
+  const [poolSearch, setPoolSearch] = useState("");
+  const [poolData, setPoolData] = useState<RoomPoolResponse | null>(null);
+  const [poolLoading, setPoolLoading] = useState(false);
+  const [tradeDraftPlayerId, setTradeDraftPlayerId] = useState("");
+
+  const [insightTeamCode, setInsightTeamCode] = useState<string | null>(null);
+  const [dossierPlayer, setDossierPlayer] = useState<Player | null>(null);
+  const [mediaModalQuery, setMediaModalQuery] = useState<string | null>(null);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [toast, setToast] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const prevStateRef = useRef<{ bidCount: number; auctionStatus?: string; lastEventId?: string } | null>(null);
+  const lastMyBidAtRef = useRef(0);
+  const prefsReadyRef = useRef(false);
+  const poolCacheRef = useRef<Map<string, { version: number; data: RoomPoolResponse }>>(new Map());
+  const preloadedImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
+
+  const showToast = useCallback((msg: string) => setToast(msg), []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(""), 3000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  useEffect(() => {
+    const savedTheme = window.localStorage.getItem("boundary-theme");
+    if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme);
+    const savedMuted = window.localStorage.getItem("boundary-muted");
+    if (savedMuted === "true") setMuted(true);
+    const savedName = window.localStorage.getItem("boundary-manager-name");
+    if (savedName) setJoinName(savedName);
+
+    const pidKey = `boundary-pid-${normalizedRoomId}`;
+    let pid = window.localStorage.getItem(pidKey);
+    if (!pid) {
+      pid = window.crypto?.randomUUID?.() || `mgr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      window.localStorage.setItem(pidKey, pid);
+    }
+    setParticipantId(pid);
+    prefsReadyRef.current = true;
+    return attachAudioUnlockListeners();
+  }, [normalizedRoomId]);
+
+  useEffect(() => {
+    if (!prefsReadyRef.current) return;
+    window.localStorage.setItem("boundary-theme", theme);
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (!prefsReadyRef.current) return;
+    window.localStorage.setItem("boundary-muted", String(muted));
+    if (!muted) unlockAuctionAudio();
+  }, [muted]);
+
+  const applyRoomState = useCallback((state: RoomState) => {
+    setRoom((prev) => {
+      if (prev?.version && state.version && state.version < prev.version) return prev;
+      return state;
+    });
+    if (state.serverNow) setClockOffsetMs(state.serverNow - Date.now());
+    if (state.status === "complete") {
+      setActiveTab((prev) => (prev === "squads" || prev === "activity" ? prev : "leaderboard"));
+      setDesktopSectionState((prev) => (prev === "squads" || prev === "teams" || prev === "pool" ? prev : "leaderboard"));
+    }
+  }, []);
+
+  const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
+    normalizedRoomId,
+    participantId,
+    applyRoomState,
+    setRoom,
+    showToast,
+  });
+
+  const fetchRoomSnapshot = useCallback(async () => {
+    setLoading(true);
+    setNotFound(false);
+    try {
+      const state = await api.room(normalizedRoomId);
+      applyRoomState(state);
+      const firstOpen = state.teams.find((t) => !t.ownerParticipantId);
+      if (firstOpen) setJoinTeam(firstOpen.code);
+    } catch {
+      setNotFound(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [normalizedRoomId, applyRoomState]);
+
+  useEffect(() => {
+    void fetchRoomSnapshot();
+  }, [fetchRoomSnapshot]);
+
+  const loadRoomPool = useCallback(async () => {
+    const cacheKey = `${poolStatus}:${poolCategory}:${poolSearch.trim().toLowerCase()}`;
+    const roomVer = room?.version || 0;
+    const hit = poolCacheRef.current.get(cacheKey);
+    if (hit && hit.version === roomVer && roomVer > 0) {
+      setPoolData(hit.data);
+      return;
+    }
+    setPoolLoading(true);
+    try {
+      const res = await api.roomPool(normalizedRoomId, {
+        status: poolStatus,
+        category: poolCategory,
+        q: poolSearch.trim(),
+        limit: 500,
+        offset: 0,
+      });
+      if (poolCacheRef.current.size > 40) poolCacheRef.current.clear();
+      poolCacheRef.current.set(cacheKey, { version: roomVer, data: res });
+      setPoolData(res);
+    } catch {
+      /* ignore transient fetch failure */
+    } finally {
+      setPoolLoading(false);
+    }
+  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, room?.version]);
+
+  const setDesktopSection = useCallback(
+    (section: DesktopSection) => {
+      playAuctionSound("select", muted);
+      setDesktopSectionState(section);
+    },
+    [muted],
+  );
+
+  const setInspectedTeamCode = useCallback(
+    (code: string) => {
+      if (code && code !== inspectedTeamCode) playAuctionSound("select", muted);
+      setInspectedTeamCodeState(code);
+    },
+    [inspectedTeamCode, muted],
+  );
+
+  const openFullPool = useCallback(
+    (status: "pending" | "sold" | "unsold" | "all" = "pending") => {
+      playAuctionSound("select", muted);
+      setActiveTab("pool");
+      setDesktopSectionState("pool");
+      setPoolStatus(status);
+      document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    [muted],
+  );
+
+  const openSellPlayerInTradeDesk = useCallback(
+    (playerId = "") => {
+      playAuctionSound("select", muted);
+      if (playerId) setTradeDraftPlayerId(playerId);
+      setActiveTab("trades");
+      setDesktopSectionState("trades");
+      document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    [muted],
+  );
+
+  const poolActive = activeTab === "pool" || desktopSection === "pool";
+  useEffect(() => {
+    if (!poolActive) return;
+    const t = window.setTimeout(() => void loadRoomPool(), poolSearch ? 180 : 0);
+    return () => window.clearTimeout(t);
+  }, [poolActive, loadRoomPool, poolSearch, room?.currentPlayerIndex, room?.stats?.soldCount, room?.stats?.unsoldCount]);
+
+  const upcomingPreloadKey = useMemo(
+    () =>
+      (room?.upcomingPlayers || [])
+        .slice(0, 4)
+        .map((p) => `${p.id}:${p.primaryImage?.url || ""}`)
+        .join("|"),
+    [room?.upcomingPlayers],
+  );
+
+  useEffect(() => {
+    const upcoming = room?.upcomingPlayers?.slice(0, 4) || [];
+    for (const player of upcoming) {
+      const src = resolvePlayerImageSrc(player.primaryImage?.url);
+      if (!src || preloadedImagesRef.current.has(src)) continue;
+      const img = new window.Image();
+      img.decoding = "async";
+      img.src = src;
+      preloadedImagesRef.current.set(src, img);
+    }
+    if (preloadedImagesRef.current.size > 40) {
+      const oldestKey = preloadedImagesRef.current.keys().next().value;
+      if (oldestKey) preloadedImagesRef.current.delete(oldestKey);
+    }
+  }, [upcomingPreloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const auction = room?.currentAuction;
+    const topEvent = room?.events?.[0];
+    const prev = prevStateRef.current;
+    if (prev && topEvent && topEvent.id !== prev.lastEventId) {
+      if (topEvent.type === "TRADE_COMPLETED") playAuctionSound("sold", muted);
+      else if (topEvent.type === "TRADE_LISTED" || topEvent.type === "TRADE_OFFER" || topEvent.type === "TRADE_COUNTER") {
+        playAuctionSound("bid", muted);
+      }
+    }
+    if (!auction) {
+      prevStateRef.current = { bidCount: 0, lastEventId: topEvent?.id };
+      return;
+    }
+    if (prev) {
+      if (auction.status === "sold" && prev.auctionStatus !== "sold") {
+        playAuctionSound("sold", muted);
+        try { window.navigator?.vibrate?.([22, 36, 30]); } catch { /* ignore unsupported */ }
+      } else if (auction.status === "unsold" && prev.auctionStatus !== "unsold") playAuctionSound("unsold", muted);
+      else if (auction.bidCount > prev.bidCount) {
+        const justClickedOwnBid = Date.now() - lastMyBidAtRef.current < 450;
+        if (!justClickedOwnBid) playAuctionSound("bid", muted);
+      }
+    }
+    prevStateRef.current = { bidCount: auction.bidCount, auctionStatus: auction.status, lastEventId: topEvent?.id };
+  }, [room?.currentAuction, room?.events, muted]);
+
+  const myParticipant = useMemo(
+    () => (room?.participants || []).find((p) => p.id === participantId) || null,
+    [room?.participants, participantId],
+  );
+  const myTeam: Franchise | null = useMemo(
+    () => (myParticipant ? room?.teams.find((t) => t.code === myParticipant.teamCode) || null : null),
+    [room?.teams, myParticipant],
+  );
+  const isHost = Boolean(myParticipant && room?.hostParticipantId === myParticipant.id);
+  const teamLookup = useMemo(() => buildTeamLookup(room?.teams), [room?.teams]);
+
+  useEffect(() => {
+    if (!room) return;
+    if (inspectedTeamCode && teamLookup.has(inspectedTeamCode)) return;
+    setInspectedTeamCodeState(myTeam?.code || room.teams[0]?.code || "");
+  }, [room, inspectedTeamCode, teamLookup, myTeam?.code]);
+
+  const inspectedTeam: Franchise | null = useMemo(
+    () => teamLookup.get(inspectedTeamCode) || myTeam || room?.teams[0] || null,
+    [teamLookup, inspectedTeamCode, myTeam, room?.teams],
+  );
+
+  const shareUrl = useMemo(() => {
+    if (typeof window === "undefined") return `/room/${normalizedRoomId}`;
+    return `${window.location.origin}/room/${normalizedRoomId}`;
+  }, [normalizedRoomId]);
+
+  const copyText = useCallback(
+    async (value: string, label: string) => {
+      try {
+        await navigator.clipboard.writeText(value);
+        setCopied(true);
+        showToast(label);
+        window.setTimeout(() => setCopied(false), 1800);
+      } catch {
+        showToast(value);
+      }
+    },
+    [showToast],
+  );
+
+  const shareWhatsApp = useCallback(() => {
+    const text = `Join my Cricket Auction War Room (${normalizedRoomId})! Pick your franchise & bid live: ${shareUrl}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+  }, [normalizedRoomId, shareUrl]);
+
+  const handleJoinTeam = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const clean = joinName.trim();
+    if (clean.length < 2) {
+      showToast("Enter your unique manager name (at least 2 characters).");
+      return;
+    }
+    setJoinBusy(true);
+    try {
+      window.localStorage.setItem("boundary-manager-name", clean);
+      const updated = await api.joinRoom(normalizedRoomId, {
+        participantId,
+        managerName: clean,
+        teamCode: joinTeam,
+      });
+      applyRoomState(updated);
+      setInspectedTeamCodeState(joinTeam);
+      emitRoomJoin();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not join room.");
+    } finally {
+      setJoinBusy(false);
+    }
+  };
+
+  const handleAddTeamInRoom = async (code: string, name: string, color?: string) => {
+    const cleanCode = code.trim().toUpperCase();
+    const cleanName = name.trim();
+    if (!cleanCode || !cleanName) {
+      showToast("Enter both a team code (2–5 chars) and team name.");
+      return;
+    }
+    await emitWsOrRest(
+      "room:add_team",
+      { roomId: normalizedRoomId, code: cleanCode, name: cleanName, color },
+      () => api.addExpansionTeam(normalizedRoomId, { code: cleanCode, name: cleanName, color }),
+    );
+    setNewTeamCode("");
+    setNewTeamName("");
+  };
+
+  const handleBid = useCallback(() => {
+    if (!myTeam || busy) return;
+    unlockAuctionAudio();
+    lastMyBidAtRef.current = Date.now();
+    playAuctionSound("myBid", muted);
+    try { window.navigator?.vibrate?.(14); } catch { /* ignore unsupported */ }
+    void emitWsOrRest(
+      "auction:bid",
+      { roomId: normalizedRoomId, teamCode: myTeam.code },
+      () => api.bid(normalizedRoomId, myTeam.code),
+    );
+  }, [myTeam, busy, muted, emitWsOrRest, normalizedRoomId]);
+
+  const sendChat = async (messageOverride?: string) => {
+    const text = (messageOverride ?? chatText).trim();
+    if (!text) return;
+    if (!messageOverride) setChatText("");
+    await sendChatWsOrRest(text);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if ((e.key === " " || e.key.toLowerCase() === "b") && room?.status === "active" && !room.paused && myTeam) {
+        e.preventDefault();
+        handleBid();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [room?.status, room?.paused, myTeam, handleBid]);
+
+  const auction = room?.currentAuction || null;
+  const nextBidLakh =
+    auction && room
+      ? (auction.nextBidLakh ??
+        (auction.highestTeamCode ? auction.currentBidLakh + room.settings.bidIncrementLakh : auction.player.basePrice))
+      : 0;
+  const incrementLabel = auction?.highestTeamCode
+    ? `(+${formatMoney(nextBidLakh - auction.currentBidLakh).replace("₹", "")})`
+    : "";
+
+  const myOverseas = myTeam ? myTeam.squad.filter((p) => p.isOverseas).length : 0;
+  const maxSafeBidLakh = myTeam ? getTeamSafeMaxLakh(myTeam) : 0;
+  const fallbackSpentLakh = (room?.teams || []).reduce((sum, t) => sum + t.spentLakh, 0);
+  const fallbackSoldCount = (room?.teams || []).reduce((sum, t) => sum + t.squad.length, 0);
+  const liveStats = room?.stats || {
+    soldCount: fallbackSoldCount,
+    unsoldCount: room ? Math.max(0, (room.currentPlayerIndex >= 0 ? room.currentPlayerIndex : 0) - fallbackSoldCount) : 0,
+    processedCount: fallbackSoldCount,
+    remainingCount: room ? Math.max(0, room.queueLength - fallbackSoldCount) : 0,
+    totalSpentLakh: fallbackSpentLakh,
+    totalRemainingPurseLakh: (room?.teams || []).reduce((sum, t) => sum + t.purseLakh, 0),
+    totalBids: 0,
+    topSale: null,
+  };
+
+  const showMobileDock = Boolean(
+    room && (room.status === "active" || room.status === "ready") && auction?.status === "active" && myParticipant,
+  );
+  const isLeadingBid = Boolean(myTeam && auction?.highestTeamCode === myTeam.code);
+  const bidBlockReason = !myTeam
+    ? "Claim a team first"
+    : room?.paused
+      ? "Paused by host"
+      : !auction || auction.status !== "active"
+        ? "Waiting"
+        : isLeadingBid
+          ? "Leading bid!"
+          : myTeam.squad.length >= myTeam.maxSquadSize
+            ? "Squad full (25/25)"
+            : auction.player.isOverseas && myOverseas >= myTeam.maxOverseasPlayers
+              ? "Overseas cap (8/8)"
+              : myTeam.purseLakh < nextBidLakh
+                ? "Insufficient purse"
+                : "";
+
+  const claimedCount = (room?.teams || []).filter((t) => Boolean(t.ownerParticipantId)).length;
+  const leadingTeamObj = auction?.highestTeamCode ? teamLookup.get(auction.highestTeamCode) || null : null;
+  const leadingMeta = auction?.highestTeamCode ? getTeamMeta(auction.highestTeamCode, leadingTeamObj) : null;
+  const myMeta = myTeam ? getTeamMeta(myTeam.code, myTeam) : null;
+
+  const feedItems = useMemo(() => {
+    if (!room) return [];
+    return [
+      ...(room.events || []).map((e) => ({ kind: "event" as const, id: e.id, at: e.at, event: e })),
+      ...(room.chat || []).map((c) => ({ kind: "chat" as const, id: c.id, at: c.at, chat: c })),
+    ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+  }, [room]);
+
+  const activePlayer = auction?.player;
+  const nextUpPlayer = room?.upcomingPlayers?.[0] || null;
+  const nextUpImg = resolvePlayerImageSrc(nextUpPlayer?.primaryImage?.url);
+  const prevSaleLabel = activePlayer?.lastAuctionPriceLakh
+    ? `Est. ${formatMoney(activePlayer.lastAuctionPriceLakh)} (${activePlayer.lastAuctionBidCount || 0} bids)`
+    : activePlayer?.auctionStatus === "unsold"
+      ? "Prev: Unsold"
+      : "Fresh Pool";
+
+  const managerInitials = getManagerInitials(myParticipant?.name);
+  const openTradeCount = useMemo(
+    () => (room?.transfers || []).filter((item) => item.status === "open").length,
+    [room?.transfers],
+  );
+
+  const updateBidTimer = useCallback(
+    (nextSeconds: number) => {
+      if (!isHost) return;
+      void emitWsOrRest(
+        "room:update_settings",
+        { roomId: normalizedRoomId, bidTimerSeconds: nextSeconds, participantId },
+        () => api.updateSettings(normalizedRoomId, { bidTimerSeconds: nextSeconds, participantId }),
+      );
+    },
+    [isHost, emitWsOrRest, normalizedRoomId, participantId],
+  );
+
+  return {
+    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, connected,
+    clockOffsetMs, participantId, joinName, setJoinName, joinTeam, setJoinTeam, joinBusy,
+    newTeamCode, setNewTeamCode, newTeamName, setNewTeamName, newTeamColor, setNewTeamColor,
+    busy, setBusy, applyRoomState, activeTab, setActiveTab, desktopSection, setDesktopSection,
+    inspectedTeamCode, setInspectedTeamCode, inspectedTeam, chatText, setChatText,
+    expandedTeams, setExpandedTeams, squadFilter, setSquadFilter,
+    poolStatus, setPoolStatus, poolCategory, setPoolCategory, poolSearch, setPoolSearch,
+    poolData, poolLoading, tradeDraftPlayerId, setTradeDraftPlayerId, openSellPlayerInTradeDesk, openTradeCount,
+    insightTeamCode, setInsightTeamCode, dossierPlayer, setDossierPlayer,
+    mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, toast, showToast, copied,
+    fetchRoomSnapshot, loadRoomPool, openFullPool, myParticipant, myTeam, isHost, teamLookup,
+    shareUrl, copyText, shareWhatsApp, handleJoinTeam, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
+    handleBid, sendChat, auction, nextBidLakh, incrementLabel, myOverseas, maxSafeBidLakh,
+    liveStats, showMobileDock, isLeadingBid, bidBlockReason, claimedCount, leadingTeamObj,
+    leadingMeta, myMeta, feedItems, activePlayer, nextUpPlayer, nextUpImg, prevSaleLabel, managerInitials,
+  };
+}
+
+export type AuctionRoomController = ReturnType<typeof useAuctionRoom>;

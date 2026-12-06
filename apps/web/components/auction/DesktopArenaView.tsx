@@ -1,0 +1,151 @@
+"use client";
+
+import Link from "next/link";
+import { ChevronRight, List, Share2 } from "lucide-react";
+import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
+import { getPlayerSubline } from "../../lib/squadUtils";
+import { formatMoney } from "../../lib/teams";
+import { ActivityChatPanel } from "./ActivityChatPanel";
+import { OrbitalTableStage } from "./OrbitalTableStage";
+import { PlayerAvatar } from "./PlayerAvatar";
+import { PoolBrowserPanel } from "./PoolBrowserPanel";
+import { RoomHeader } from "./RoomHeader";
+import { LeaderboardPanel, SettingsPanel, SquadsPanel, TeamsOverviewPanel } from "./SquadsAndTeamsPanel";
+import { TeamInspectorPanel } from "./TeamInspectorPanel";
+import { TradeDeskPanel } from "./TradeDeskPanel";
+import { WaitingLobbySection } from "./WaitingLobbySection";
+
+export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
+  const {
+    room,
+    theme,
+    desktopSection,
+    setDesktopSection,
+    auction,
+    activePlayer,
+    nextUpPlayer,
+    liveStats,
+    shareUrl,
+    copyText,
+    myParticipant,
+  } = ctrl;
+
+  if (!room) return null;
+
+  const isLiveRunning = (room.status === "active" || room.status === "ready") && Boolean(auction && activePlayer);
+  const stackUpcoming = (room.upcomingPlayers || []).slice(0, 3);
+  const extraUpcoming = Math.max(0, liveStats.remainingCount - stackUpcoming.length);
+
+  return (
+    <main className="desk-arena-shell" data-theme={theme}>
+      <RoomHeader ctrl={ctrl} variant="desktop" />
+
+      {(!myParticipant || room.status === "waiting") && (
+        <div className="desk-subview-wrap">
+          <WaitingLobbySection ctrl={ctrl} />
+        </div>
+      )}
+
+      {room.status === "complete" && (
+        <div className="desk-subview-wrap" style={{ paddingBottom: 0 }}>
+          <section className="arena-card complete-banner">
+            <div className="complete-banner-top">
+              <div>
+                <span className="section-kicker">
+                  AUCTION COMPLETE · ROOM {room.roomId} · {room.teams.length} FRANCHISES
+                </span>
+                <h1>Final Franchise Rankings &amp; Squads</h1>
+              </div>
+              <div className="complete-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void copyText(shareUrl, "Shareable results link copied!")}
+                >
+                  <Share2 size={14} /> Share Results
+                </button>
+                <Link href="/" className="primary-cta">
+                  Play Another Auction
+                </Link>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {desktopSection === "live" && isLiveRunning ? (
+        <>
+          <div className="desk-workspace">
+            <OrbitalTableStage ctrl={ctrl} />
+            <TeamInspectorPanel ctrl={ctrl} />
+            <ActivityChatPanel ctrl={ctrl} variant="docked" />
+          </div>
+
+          <footer className="desk-footer-bar" aria-label="Upcoming lot and remaining pool footer">
+            {nextUpPlayer ? (
+              <button
+                type="button"
+                className="desk-next-btn"
+                onClick={() => setDesktopSection("pool")}
+                title="Open full pending players list"
+              >
+                <span className="desk-next-kicker">
+                  Next Up <ChevronRight size={14} />
+                </span>
+                <PlayerAvatar
+                  playerName={nextUpPlayer.name}
+                  imageUrl={nextUpPlayer.primaryImage?.url}
+                  className="desk-next-avatar"
+                />
+                <div className="desk-next-copy">
+                  <strong>{nextUpPlayer.name}</strong>
+                  <small>{getPlayerSubline(nextUpPlayer)}</small>
+                </div>
+              </button>
+            ) : (
+              <span className="desk-next-kicker">Final Lot of Auction Pool</span>
+            )}
+
+            {nextUpPlayer && (
+              <div className="desk-footer-base">Base: {formatMoney(nextUpPlayer.basePrice)}</div>
+            )}
+
+            <button
+              type="button"
+              className="desk-remaining-btn"
+              onClick={() => setDesktopSection("pool")}
+              title="Browse all pending, sold, and category-filtered players"
+            >
+              <List size={15} />
+              <span>Remaining Players ({liveStats.remainingCount})</span>
+              <ChevronRight size={14} />
+              <span className="desk-avatar-stack" aria-hidden="true">
+                {stackUpcoming.map((p) => (
+                  <PlayerAvatar
+                    key={p.id}
+                    playerName={p.name}
+                    imageUrl={p.primaryImage?.url}
+                    className="desk-stack-img"
+                    decorative
+                  />
+                ))}
+                {extraUpcoming > 0 && <span className="desk-stack-more">+{extraUpcoming}</span>}
+              </span>
+            </button>
+          </footer>
+        </>
+      ) : (
+        room.status !== "waiting" && (
+          <div className="desk-subview-wrap">
+            {desktopSection === "pool" && <PoolBrowserPanel ctrl={ctrl} />}
+            {desktopSection === "trades" && <TradeDeskPanel ctrl={ctrl} />}
+            {desktopSection === "squads" && <SquadsPanel ctrl={ctrl} />}
+            {desktopSection === "teams" && <TeamsOverviewPanel ctrl={ctrl} />}
+            {desktopSection === "settings" && <SettingsPanel ctrl={ctrl} />}
+            {desktopSection === "leaderboard" && <LeaderboardPanel ctrl={ctrl} />}
+          </div>
+        )
+      )}
+    </main>
+  );
+}

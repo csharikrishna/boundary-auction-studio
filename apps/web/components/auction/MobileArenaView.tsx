@@ -1,0 +1,270 @@
+"use client";
+
+import Link from "next/link";
+import { ArrowLeftRight, Award, Gavel, Globe, Layers, List, MessageSquare, Settings as SettingsIcon, Share2, SlidersHorizontal, TrendingUp, Trophy, Users, Wallet } from "lucide-react";
+import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
+import { formatMoney } from "../../lib/teams";
+import { ActivityChatPanel } from "./ActivityChatPanel";
+import { MobileStageCard } from "./MobileStageCard";
+import { PoolBrowserPanel } from "./PoolBrowserPanel";
+import { RoomHeader } from "./RoomHeader";
+import { LeaderboardPanel, SettingsPanel, SquadsPanel, TeamsOverviewPanel } from "./SquadsAndTeamsPanel";
+import { TradeDeskPanel } from "./TradeDeskPanel";
+import { WaitingLobbySection } from "./WaitingLobbySection";
+
+export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
+  const {
+    room,
+    theme,
+    activeTab,
+    setActiveTab,
+    auction,
+    activePlayer,
+    myParticipant,
+    myTeam,
+    myOverseas,
+    maxSafeBidLakh,
+    liveStats,
+    isLeadingBid,
+    bidBlockReason,
+    busy,
+    handleBid,
+    nextBidLakh,
+    incrementLabel,
+    showMobileDock,
+    setControlsOpen,
+    setInsightTeamCode,
+    copyText,
+    shareUrl,
+  } = ctrl;
+
+  if (!room) return null;
+
+  return (
+    <main className="arena-shell" data-theme={theme}>
+      <RoomHeader ctrl={ctrl} variant="mobile" />
+
+      <div className={`arena-container ${showMobileDock ? "with-mobile-dock" : ""}`}>
+        {(room.status === "active" || room.status === "ready") && (
+          <div className="mobile-quick-jump" aria-label="Quick section jump">
+            <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+              <Gavel size={12} /> Stage
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                ctrl.setActiveTab("trades");
+                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
+              <ArrowLeftRight size={12} /> Trades{ctrl.openTradeCount > 0 ? ` (${ctrl.openTradeCount})` : ""}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                ctrl.setActiveTab("pool");
+                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
+              <List size={12} /> Pool
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                ctrl.setActiveTab("squads");
+                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
+              <Award size={12} /> Squads
+            </button>
+          </div>
+        )}
+        <WaitingLobbySection ctrl={ctrl} />
+
+        <div className={room.status === "active" || room.status === "ready" ? "arena-workspace" : "arena-single-col"}>
+          {(room.status === "active" || room.status === "ready") && <MobileStageCard ctrl={ctrl} />}
+
+          {room.status !== "waiting" && (
+            <section className="live-totals-strip" aria-label="Live auction totals">
+              <div className="total-stat-cell">
+                <div className="total-stat-kicker">
+                  <Layers size={12} /> <span>Pool</span>
+                </div>
+                <strong>{liveStats.soldCount} Sold</strong>
+                <small>
+                  {liveStats.remainingCount} Left · {liveStats.unsoldCount} Un
+                </small>
+              </div>
+              <div className="total-stat-cell">
+                <div className="total-stat-kicker">
+                  <TrendingUp size={12} /> <span>Arena</span>
+                </div>
+                <strong>{formatMoney(liveStats.totalSpentLakh)}</strong>
+                <small>{liveStats.totalBids} bids</small>
+              </div>
+              {myTeam ? (
+                <>
+                  <button
+                    type="button"
+                    className="total-stat-cell total-stat-btn"
+                    onClick={() => setInsightTeamCode(myTeam.code)}
+                    title="Inspect squad roles (WK, Batsmen, Bowlers, All-Rounders)"
+                  >
+                    <div className="total-stat-kicker">
+                      <Users size={12} /> <span>{myTeam.code} Squad</span>
+                    </div>
+                    <strong>
+                      {myTeam.squad.length} / {myTeam.maxSquadSize}
+                    </strong>
+                    <small>Tap for WK · BAT · BOWL · AR</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="total-stat-cell total-stat-btn purse"
+                    onClick={() => setInsightTeamCode(myTeam.code)}
+                    title="8 Overseas player limit & Safe Max bid"
+                  >
+                    <div className="total-stat-kicker">
+                      <Globe size={12} /> <span>{myTeam.code} Overseas</span>
+                    </div>
+                    <strong>
+                      {myOverseas} / {myTeam.maxOverseasPlayers} OS
+                    </strong>
+                    <small>8 OS Limit · Safe {formatMoney(maxSafeBidLakh)}</small>
+                  </button>
+                </>
+              ) : (
+                <div className="total-stat-cell">
+                  <div className="total-stat-kicker">
+                    <Trophy size={12} /> <span>Top Sale</span>
+                  </div>
+                  <strong>{liveStats.topSale ? formatMoney(liveStats.topSale.priceLakh) : "—"}</strong>
+                  <small>{liveStats.topSale ? liveStats.topSale.playerName : "Awaiting bid"}</small>
+                </div>
+              )}
+            </section>
+          )}
+
+          {room.status === "complete" && (
+            <section className="arena-card complete-banner">
+              <div className="complete-banner-top">
+                <div>
+                  <span className="section-kicker">
+                    AUCTION COMPLETE · ROOM {room.roomId} · {room.teams.length} FRANCHISES
+                  </span>
+                  <h1>Final Franchise Rankings &amp; Squads</h1>
+                </div>
+                <div className="complete-actions">
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => void copyText(shareUrl, "Shareable results link copied!")}
+                  >
+                    <Share2 size={14} /> Share Results
+                  </button>
+                  <Link href="/" className="primary-cta">
+                    Play Another Auction
+                  </Link>
+                </div>
+              </div>
+            </section>
+          )}
+
+          <div id="room-tabs-anchor" className={room.status === "active" || room.status === "ready" ? "arena-side-col" : ""}>
+            <nav className="arena-tabs" aria-label="Room views">
+              {room.status === "complete" && (
+                <button
+                  type="button"
+                  className={`arena-tab ${activeTab === "leaderboard" ? "active" : ""}`}
+                  onClick={() => setActiveTab("leaderboard")}
+                >
+                  <Trophy size={14} /> Leaderboard
+                </button>
+              )}
+              <button
+                type="button"
+                className={`arena-tab ${activeTab === "activity" ? "active" : ""}`}
+                onClick={() => setActiveTab("activity")}
+              >
+                <MessageSquare size={14} /> Activity ({ctrl.feedItems.length})
+              </button>
+              <button
+                type="button"
+                className={`arena-tab ${activeTab === "pool" ? "active" : ""}`}
+                onClick={() => setActiveTab("pool")}
+              >
+                <List size={14} /> Pool ({liveStats.remainingCount})
+              </button>
+              <button
+                type="button"
+                className={`arena-tab ${activeTab === "trades" ? "active" : ""}`}
+                onClick={() => setActiveTab("trades")}
+              >
+                <ArrowLeftRight size={14} /> Trades{ctrl.openTradeCount > 0 ? ` (${ctrl.openTradeCount})` : ""}
+              </button>
+              <button
+                type="button"
+                className={`arena-tab ${activeTab === "squads" ? "active" : ""}`}
+                onClick={() => setActiveTab("squads")}
+              >
+                <Award size={14} /> Squads
+              </button>
+              <button
+                type="button"
+                className={`arena-tab ${activeTab === "teams" ? "active" : ""}`}
+                onClick={() => setActiveTab("teams")}
+              >
+                <Users size={14} /> Opponents
+              </button>
+              <button
+                type="button"
+                className={`arena-tab ${activeTab === "settings" ? "active" : ""}`}
+                onClick={() => setActiveTab("settings")}
+              >
+                <SettingsIcon size={14} /> Settings
+              </button>
+            </nav>
+
+            {activeTab === "leaderboard" && <LeaderboardPanel ctrl={ctrl} />}
+            {activeTab === "activity" && <ActivityChatPanel ctrl={ctrl} variant="card" />}
+            {activeTab === "pool" && <PoolBrowserPanel ctrl={ctrl} />}
+            {activeTab === "trades" && <TradeDeskPanel ctrl={ctrl} />}
+            {activeTab === "squads" && <SquadsPanel ctrl={ctrl} />}
+            {activeTab === "teams" && <TeamsOverviewPanel ctrl={ctrl} />}
+            {activeTab === "settings" && <SettingsPanel ctrl={ctrl} />}
+          </div>
+        </div>
+      </div>
+
+      {showMobileDock && auction && activePlayer && myTeam && (
+        <div className="mobile-sticky-bid-dock" role="region" aria-label="Quick mobile bid bar">
+          <div className="mobile-dock-purse-box">
+            <Wallet size={15} />
+            <div>
+              <small>{myTeam.code} Purse</small>
+              <strong>{formatMoney(myTeam.purseLakh)}</strong>
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`bid-primary-btn mobile-dock-cta ${isLeadingBid ? "is-leading" : auction.highestTeamCode ? "increment" : "opening"}`}
+            disabled={Boolean(bidBlockReason) || busy}
+            onClick={handleBid}
+          >
+            <Gavel size={14} />
+            <span>{bidBlockReason ? bidBlockReason : `Raise Paddle · ${formatMoney(nextBidLakh)} ${incrementLabel}`}</span>
+          </button>
+          <button
+            type="button"
+            className="mobile-dock-menu-btn"
+            onClick={() => setControlsOpen((o) => !o)}
+            aria-label="Open auction controls and settings"
+            title="Controls & Host Menu"
+          >
+            <SlidersHorizontal size={17} />
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}

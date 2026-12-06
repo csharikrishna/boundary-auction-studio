@@ -1,0 +1,30 @@
+# Cloud Architecture & Deployment Wiring
+
+Boundary Auction Studio is structured for clean separation across **Vercel**, **Render**, **Cloudflare**, **Redis**, and **Supabase**:
+
+1. **Frontend (Vercel — `apps/web`)**
+   - Uses `vercel.json` and `apps/web/next.config.ts` with immutable edge cache headers on `/player-images/*`.
+   - Set environment variables in Vercel:
+     - `NEXT_PUBLIC_API_URL=https://your-api.onrender.com`
+     - `NEXT_PUBLIC_SOCKET_URL=https://your-api.onrender.com`
+     - `NEXT_PUBLIC_CDN_URL=https://cdn.your-domain.com` (optional Cloudflare image proxy / R2 custom domain)
+
+2. **Backend & WebSocket Engine + Redis (Render — `apps/server`)**
+   - Deploy using `render.yaml` (`healthCheckPath: /health`), which provisions **both** `boundary-auction-api` (`@boundary/server`) and `boundary-redis` (`type: keyvalue`, wired automatically into `REDIS_URL`).
+   - Set environment variables:
+     - `NODE_ENV=production`
+     - `FRONTEND_ORIGIN=https://your-app.vercel.app`
+     - `CORS_ALLOW_VERCEL_PREVIEWS=true`
+     - `IMPORT_ADMIN_KEY=<strong-random-secret>`
+
+3. **Cloudflare Image Cache (`wrangler.jsonc`)**
+   - Deploy the edge media CDN directly with `npx wrangler deploy` (uses `wrangler.jsonc` + `scripts/cloudflare-cdn-worker.mjs` to serve `apps/web/public/player-images/*` globally with CORS & immutable cache headers), then set `NEXT_PUBLIC_CDN_URL` on Vercel to your Worker URL or custom domain.
+   - All portraits are compressed to `<= 320x384` WebP (`~3.45 MB` total across 340 assets + `4.8 KB` stock placeholder) with content-hashed filenames and `Cache-Control: public, max-age=31536000, immutable` + `CDN-Cache-Control: public, max-age=31536000, immutable`.
+
+4. **Redis Hot Cache (`REDIS_URL`)**
+   - Set `REDIS_URL` (Upstash / Render Key-Value / Docker Redis) on `@boundary/server`.
+   - Caches serialized live room snapshots (`boundary:room:<ROOM_ID>`, 6h TTL) and compact image manifest (`boundary:images:compact`). Automatically degrades to in-memory TTL caching when unset.
+
+5. **Supabase Persistent Storage (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`)**
+   - Run `supabase/migrations/001_auction_studio.sql` once in the Supabase SQL Editor.
+   - Non-blocking background sync saves live room states (`auction_rooms`), sold lots (`auction_purchases`), and admin portrait overrides (`player_image_overrides`). Rooms are automatically restored on demand if the Render backend restarts.
