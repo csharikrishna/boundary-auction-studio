@@ -6,7 +6,8 @@
   "workers_dev": true,
   "assets": {
     "directory": "./apps/web/public",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": ["/player-images/*"]
   },
   "observability": {
     "enabled": true
