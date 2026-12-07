@@ -100,15 +100,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   throw lastError instanceof Error ? lastError : new Error("Network request failed.");
 }
 
+async function edgeRequest<T>(path: string): Promise<T> {
+  if (ENV_CDN_URL && path.startsWith("/api/")) {
+    try {
+      const edgePath = path.replace(/^\/api/, "/edge-api");
+      const response = await fetch(`${ENV_CDN_URL}${edgePath}`, {
+        headers: { Accept: "application/json" },
+      });
+      if (response.ok) return (await response.json()) as T;
+    } catch {
+      /* Fall back to origin API when edge cache is unreachable. */
+    }
+  }
+  return request<T>(path);
+}
+
 export const api = {
   health: () => request<{ ok: boolean; service: string; status: string }>("/health"),
-  summary: () => request<DashboardSummary>("/api/dashboard"),
-  playerImageStatus: () => request<PlayerImageStatus>("/api/player-images/status"),
-  adminPlayerImages: (query = "", filter = "with-images", limit = 12, offset = 0, adminKey = "", role = "all") =>
-    request<AdminPlayerImagesResponse>(
-      `/api/admin/player-images?q=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}&role=${encodeURIComponent(role)}&limit=${limit}&offset=${offset}`,
-      adminKey ? { headers: { "x-admin-key": adminKey } } : undefined,
-    ),
+  summary: () => edgeRequest<DashboardSummary>("/api/dashboard"),
+  playerImageStatus: () => edgeRequest<PlayerImageStatus>("/api/player-images/status"),
+  adminPlayerImages: (query = "", filter = "with-images", limit = 12, offset = 0, adminKey = "", role = "all") => {
+    const path = `/api/admin/player-images?q=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}&role=${encodeURIComponent(role)}&limit=${limit}&offset=${offset}`;
+    return adminKey
+      ? request<AdminPlayerImagesResponse>(path, { headers: { "x-admin-key": adminKey } })
+      : edgeRequest<AdminPlayerImagesResponse>(path);
+  },
   createPlayer: (payload: PlayerUpsertPayload, adminKey = "") =>
     request<{ player: Player; record: PlayerImageCollection; totals: PlayerImageStatus["totals"] }>(
       "/api/admin/players",
@@ -159,9 +175,9 @@ export const api = {
         headers: adminKey ? { "x-admin-key": adminKey } : undefined,
       },
     ),
-  teams: () => request<TeamSummary[]>("/api/teams"),
-  players: (query = "", limit = 30, offset = 0) => request<{ total: number; items: Player[] }>(`/api/players?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`),
-  purchases: () => request<Purchase[]>("/api/purchases?limit=12"),
+  teams: () => edgeRequest<TeamSummary[]>("/api/teams"),
+  players: (query = "", limit = 30, offset = 0) => edgeRequest<{ total: number; items: Player[] }>(`/api/players?q=${encodeURIComponent(query)}&limit=${limit}&offset=${offset}`),
+  purchases: () => edgeRequest<Purchase[]>("/api/purchases?limit=12"),
   room: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}`),
   roomPool: (
     roomId: string,

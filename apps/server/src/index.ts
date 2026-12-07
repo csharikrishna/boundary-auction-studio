@@ -140,9 +140,9 @@ const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: { origin: corsOrigin, methods: ["GET", "POST"] },
   transports: ["websocket", "polling"],
-  perMessageDeflate: { threshold: 512 },
-  pingInterval: 10000,
-  pingTimeout: 5000,
+  perMessageDeflate: { threshold: 2048 },
+  pingInterval: 15000,
+  pingTimeout: 8000,
 });
 
 registerSocketGateway(io, engine, restoreRoom);
