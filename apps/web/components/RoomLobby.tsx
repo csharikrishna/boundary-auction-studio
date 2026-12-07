@@ -629,7 +629,7 @@ export default function RoomLobby() {
                       type="text"
                       value={joinCode}
                       onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                      placeholder="Enter room code (e.g. R6Y88C)"
+                      placeholder="Room code (e.g. R6Y88C)"
                       maxLength={64}
                       aria-label="Room code"
                     />
