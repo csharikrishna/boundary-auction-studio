@@ -85,7 +85,13 @@ def read_data(root):
     field["run_outs"] = field.dismissal_kind.eq("run out").astype(int)
     field["stumpings"] = field.dismissal_kind.eq("stumped").astype(int)
     field["field_impact"] = 6*field.catches+8*field.run_outs+8*field.stumpings
-    stats = roster.groupby(KEY).match_id.nunique().rename("matches").to_frame()
+    # Some historical substitute fielders and recorded performers are absent
+    # from the published XI. Union observed participation, never invent games.
+    appearance_key = ["player_id","year","match_id"]
+    original = roster[appearance_key].drop_duplicates()
+    observed = pd.concat([original,bat[appearance_key],bowl[appearance_key],field[appearance_key]],ignore_index=True).drop_duplicates()
+    counts["additional_observed_appearances"] = len(observed)-len(original)
+    stats = observed.groupby(KEY).match_id.nunique().rename("matches").to_frame()
     ba = bat.groupby(KEY).agg(runs=("total_runs","sum"),balls_faced=("total_balls_faced","sum"),outs=("outs","sum"),fours=("fours","sum"),sixes=("sixes","sum"),bat_impact=("bat_impact","sum"))
     bo = bowl.groupby(KEY).agg(wickets=("wickets","sum"),balls_bowled=("balls","sum"),runs_conceded=("runs","sum"),bowl_impact=("bowl_impact","sum"))
     fi = field.groupby(KEY)[["catches","run_outs","stumpings","field_impact"]].sum()
@@ -202,11 +208,44 @@ def train(s, career, out):
     x.loc[~x.prediction_eligible,"predicted_impact_2027"]=np.nan
     x["forecast_rating"]=x.predicted_impact_2027.rank(pct=True)*100
     career=career.merge(x[["player_id","predicted_impact_2027","forecast_rating","prediction_eligible"]],on="player_id",validate="one_to_one")
-    return career.sort_values(["career_rank","player_id"]), report
+    # Historical ML ratings: strictly walk-forward predictions, weighted by
+    # actual appearances. Players without sufficient prior observations
+    # retain the observed career rating, with zero ML coverage.
+    retrospective=[]
+    for year in range(2012,2027):
+        past=dataset[dataset.target_year.lt(year)]
+        yr=dataset[dataset.target_year.eq(year)]
+        if len(past)<100 or yr.empty: continue
+        # Fixed ridge specification avoids tuning on future years.
+        historical_model=make_pipeline(StandardScaler(),Ridge(alpha=10))
+        historical_model.fit(past[FEATURES],past.impact_per_match)
+        z=yr[["player_id","target_year"]].copy()
+        z["prediction"]=historical_model.predict(yr[FEATURES])
+        z=z.merge(s[["player_id","year","matches"]],left_on=["player_id","target_year"],right_on=["player_id","year"],validate="one_to_one")
+        z["weighted"]=z.prediction*z.matches
+        retrospective.append(z)
+    if retrospective:
+        h=pd.concat(retrospective).groupby("player_id").agg(ml_covered_matches=("matches","sum"),ml_weighted=("weighted","sum"))
+        h["ml_historical_impact"]=h.ml_weighted/h.ml_covered_matches
+        h["ml_historical_rating"]=h.ml_historical_impact.rank(pct=True)*100
+        career=career.merge(h[["ml_covered_matches","ml_historical_impact","ml_historical_rating"]],on="player_id",how="left",validate="one_to_one")
+    else:
+        career["ml_covered_matches"]=0
+        career["ml_historical_impact"]=np.nan
+        career["ml_historical_rating"]=np.nan
+    career["ml_covered_matches"]=career.ml_covered_matches.fillna(0).astype(int)
+    career["ml_coverage"]=career.ml_covered_matches/career.matches
+    weight=.25*career.ml_coverage.clip(0,1)
+    # Overall historical ranking is a hybrid, not the future forecast.
+    career["overall_rating"]=(1-weight)*career.career_rating+weight*career.ml_historical_rating.fillna(career.career_rating)
+    career["overall_rank"]=career.overall_rating.rank(method="min",ascending=False).astype(int)
+    report["historical_ml_covered_players"]=int(career.ml_covered_matches.gt(0).sum())
+    report["historical_blend"]="observed career percentile + up to 25% walk-forward ML percentile, scaled by coverage; fixed design weight"
+    return career.sort_values(["overall_rank","player_id"]), report
 
 def export(s,c,counts,report,out):
     out.mkdir(parents=True,exist_ok=True)
-    cols=["career_rank","player_id","name","career_rating","forecast_rating","predicted_impact_2027","prediction_eligible","matches","seasons","first_year","last_year","role_2026","team_2026"]
+    cols=["overall_rank","player_id","name","overall_rating","career_rank","career_rating","ml_historical_rating","ml_coverage","forecast_rating","predicted_impact_2027","prediction_eligible","matches","seasons","first_year","last_year","role_2026","team_2026"]
     c=c[cols+[x for x in c.columns if x not in cols]]
     c.to_csv(out/"player_master.csv",index=False)
     s.to_csv(out/"player_seasons.csv",index=False)
@@ -227,9 +266,9 @@ def export(s,c,counts,report,out):
                 width=42 if col in ("repository","value","notes","source","commit") else 25 if col in ("name","team_2026","metric") else min(24,max(12,len(col)+2))
                 sh.set_column(i,i,width)
     # Static data only, safe for Node runtime; missing forecasts remain null.
-    payload=c[["player_id","name","career_rank","career_rating","forecast_rating","matches","last_year","role_2026"]].copy()
+    payload=c[["player_id","name","overall_rank","overall_rating","career_rank","career_rating","forecast_rating","matches","last_year","role_2026"]].copy()
     payload.to_json(out/"player_ratings.json",orient="records",indent=2)
-    print(json.dumps({"quality":counts,"evaluation":report,"top10":c[["name","career_rank","career_rating","matches"]].head(10).to_dict("records")},indent=2),flush=True)
+    print(json.dumps({"quality":counts,"evaluation":report,"top10":c[["name","overall_rank","overall_rating","career_rank","career_rating","matches"]].head(10).to_dict("records")},indent=2),flush=True)
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument("--sources",type=Path,default=Path("ipl-sources")); p.add_argument("--out",type=Path,default=Path("ipl-output")); p.add_argument("--no-download",action="store_true"); a=p.parse_args()
