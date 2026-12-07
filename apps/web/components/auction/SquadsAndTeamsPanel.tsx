@@ -54,7 +54,7 @@ export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           ))}
       </div>
       {viewMode === "xi" ? (
-        <PlayingXIBuilder teams={room.teams} defaultTeamCode={myTeam?.code || ctrl.inspectedTeamCode} />
+        <PlayingXIBuilder teams={room.teams} defaultTeamCode={myTeam?.code || ctrl.inspectedTeamCode} canEdit={room.status!=="complete"?myTeam?.code:undefined} onSave={async(code,ids)=>{ctrl.applyRoomState(await api.saveLineup(room.roomId,code,ids));}} />
       ) : (
         <>
       {room.teams

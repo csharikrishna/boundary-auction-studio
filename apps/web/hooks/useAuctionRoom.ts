@@ -123,6 +123,7 @@ export function useAuctionRoom(roomId: string) {
     });
     if (state.serverNow) setClockOffsetMs(state.serverNow - Date.now());
     if (state.status === "complete") {
+      try{const old=JSON.parse(localStorage.getItem("boundary-recent-rooms")||"[]");localStorage.setItem("boundary-recent-rooms",JSON.stringify([state.roomId,...(Array.isArray(old)?old.filter(x=>x!==state.roomId):[])].slice(0,30)));}catch{}
       setActiveTab((prev) => (prev === "squads" || prev === "activity" ? prev : "leaderboard"));
       setDesktopSectionState((prev) => (prev === "squads" || prev === "teams" || prev === "pool" ? prev : "leaderboard"));
     }
@@ -140,7 +141,7 @@ export function useAuctionRoom(roomId: string) {
   const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,
     participantId,
-    enabled: identityReadyRoom === normalizedRoomId,
+    enabled: identityReadyRoom === normalizedRoomId && room?.status!=="complete",
     applyRoomState,
     onViewerSeatId: setViewerSeatId,
     onSessionRevoked: handleSessionRevoked,
@@ -189,14 +190,14 @@ export function useAuctionRoom(roomId: string) {
   }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot]);
 
   useEffect(() => {
-    if (connected || !room) return;
+    if (connected || !room || room.status==="complete") return;
     let stopped=false;let running=false;
     const timer=window.setInterval(async()=>{
       if(stopped||running)return;running=true;
       try{const state=await api.room(normalizedRoomId);if(!stopped)applyRoomState(state);}catch{/* keep last known state while reconnecting */}finally{running=false;}
     },3000);
     return()=>{stopped=true;window.clearInterval(timer);};
-  },[connected,normalizedRoomId,Boolean(room),applyRoomState]);
+  },[connected,normalizedRoomId,Boolean(room),room?.status,applyRoomState]);
 
   const toggleWatchlist = useCallback(
     (playerId: string) => {

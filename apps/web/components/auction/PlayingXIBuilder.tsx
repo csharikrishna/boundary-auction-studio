@@ -64,9 +64,13 @@ function deterministicBestXI(squad: Purchase[]): string[] {
 export function PlayingXIBuilder({
   teams,
   defaultTeamCode,
+  canEdit,
+  onSave,
 }: {
   teams: Franchise[];
   defaultTeamCode?: string;
+  canEdit?: string;
+  onSave: (code:string,ids:string[])=>Promise<void>;
 }) {
   const initialCode = useMemo(() => {
     if (defaultTeamCode && teams.some((t) => t.code === defaultTeamCode)) return defaultTeamCode;
@@ -75,6 +79,8 @@ export function PlayingXIBuilder({
 
   const [selectedTeamCode, setSelectedTeamCode] = useState(initialCode);
   const [xiByTeam, setXiByTeam] = useState<Record<string, string[]>>({});
+  const [saving,setSaving]=useState(false);
+  const [message,setMessage]=useState("");
 
   useEffect(() => {
     if (!selectedTeamCode && initialCode) setSelectedTeamCode(initialCode);
@@ -84,7 +90,8 @@ export function PlayingXIBuilder({
   const squad = team?.squad || [];
   const squadMap = useMemo(() => new Map(squad.map((p) => [p.playerId, p])), [squad]);
 
-  const rawIds = xiByTeam[team?.code || ""] ?? deterministicBestXI(squad);
+  const editable=Boolean(team&&team.code===canEdit);
+  const rawIds = xiByTeam[team?.code || ""] ?? team?.playingXI ?? deterministicBestXI(squad);
   const xiPlayers = rawIds.map((id) => squadMap.get(id)).filter((p): p is Purchase => Boolean(p)).slice(0, 11);
   const xiIdSet = new Set(xiPlayers.map((p) => p.playerId));
   const benchPlayers = squad.filter((p) => !xiIdSet.has(p.playerId));
@@ -99,7 +106,8 @@ export function PlayingXIBuilder({
   if (roles.bowl + roles.ar < 5) warnings.push("Light on bowling options (<5 bowlers/all-rounders)");
 
   const updateTeamXI = (nextIds: string[]) => {
-    if (!team) return;
+    if (!team||!editable||saving) return;
+    setMessage("");
     setXiByTeam((prev) => ({ ...prev, [team.code]: nextIds }));
   };
 
@@ -158,12 +166,14 @@ export function PlayingXIBuilder({
             type="button"
             className="secondary-button"
             onClick={() => updateTeamXI(deterministicBestXI(squad))}
-            disabled={!squad.length}
+            disabled={!squad.length||!editable||saving}
           >
             <Sparkles size={14} /> Auto-Select XI
           </button>
+          {editable&&<button type="button" className="primary-cta" disabled={saving} onClick={async()=>{setSaving(true);setMessage("");try{await onSave(team.code,xiPlayers.map(p=>p.playerId));setXiByTeam(prev=>{const next={...prev};delete next[team.code];return next;});setMessage("Lineup saved.");}catch(e){setMessage(e instanceof Error?e.message:"Save failed.");}finally{setSaving(false);}}}>{saving?"Saving…":"Save lineup"}</button>}
         </div>
       </div>
+      <p role="status">{message || (editable?"Save before ending the auction.":team.playingXI?"Read-only saved lineup":"Suggested lineup · not saved")}</p>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
         <span className="pool-pill active">
@@ -236,7 +246,7 @@ export function PlayingXIBuilder({
                       type="button"
                       className="arena-icon-btn"
                       onClick={() => movePlayer(idx, -1)}
-                      disabled={idx === 0}
+                      disabled={!editable||saving||idx === 0}
                       aria-label={`Move ${player.playerName} up`}
                       title="Move up"
                     >
@@ -246,7 +256,7 @@ export function PlayingXIBuilder({
                       type="button"
                       className="arena-icon-btn"
                       onClick={() => movePlayer(idx, 1)}
-                      disabled={idx === xiPlayers.length - 1}
+                      disabled={!editable||saving||idx === xiPlayers.length - 1}
                       aria-label={`Move ${player.playerName} down`}
                       title="Move down"
                     >
@@ -255,6 +265,7 @@ export function PlayingXIBuilder({
                     <button
                       type="button"
                       className="arena-icon-btn"
+                      disabled={!editable||saving}
                       onClick={() => removePlayer(player.playerId)}
                       aria-label={`Move ${player.playerName} to bench`}
                       title="Move to bench"
@@ -295,7 +306,7 @@ export function PlayingXIBuilder({
                       <button
                         type="button"
                         className="secondary-button"
-                        disabled={blockedByOs || blockedByFull}
+                        disabled={!editable||saving||blockedByOs || blockedByFull}
                         onClick={() => addPlayer(player)}
                         title={
                           blockedByFull

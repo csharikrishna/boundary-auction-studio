@@ -306,3 +306,10 @@ h1 em { font-style: normal; color: var(--accent); }
 .toast-message svg { color: var(--accent); flex: 0 0 auto; }
 .corner-connection { display: none; }
 
+
+.archive-page {max-width:1200px;margin:auto;padding:clamp(12px,3vw,36px);min-height:100vh;display:flex;flex-direction:column;gap:16px;}
+.archive-section {padding:20px;display:flex;flex-direction:column;gap:10px;min-width:0;overflow-wrap:anywhere;}
+.archive-actions {display:flex;flex-wrap:wrap;gap:8px;}
+.archive-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;}
+.archive-rank {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);}
+.archive-section summary {cursor:pointer;padding:8px 0;font-weight:700;}

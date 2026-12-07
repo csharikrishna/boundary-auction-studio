@@ -135,7 +135,18 @@ async function edgeRequest<T>(path: string): Promise<T> {
   return request<T>(path);
 }
 
+export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;manager:string;purseLakh:number;spentLakh:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number}>;lineup:Array<{id:string;name:string;role:string}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{player:string;from:string;to:string;priceLakh:number;at:string}>};
 export const api = {
+  archive: (id:string)=>request<ArchiveResult>(`/api/rooms/${encodeURIComponent(id)}/archive`),
+  saveLineup: (id:string,code:string,playerIds:string[])=>request<RoomState>(`/api/rooms/${encodeURIComponent(id)}/teams/${encodeURIComponent(code)}/playing-xi`,{method:"PUT",body:JSON.stringify({playerIds})}),
+  exportArchive: async(id:string,format:"pdf"|"xlsx")=>{
+    const key=id.toUpperCase(), headers:Record<string,string>={};
+    const pid=localStorage.getItem("boundary-pid-"+key),access=sessionStorage.getItem("boundary-access-"+key);
+    if(pid)headers["x-participant-id"]=pid;if(access)headers["x-room-access"]=access;
+    const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",signal:AbortSignal.timeout(20000)});
+    if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Export failed.");}
+    const url=URL.createObjectURL(await response.blob());const link=document.createElement("a");link.href=url;link.download=`Boundary-${key}.${format}`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },
   health: () => request<{ ok: boolean; service: string; status: string }>("/health"),
   summary: () => edgeRequest<DashboardSummary>("/api/dashboard"),
   playerImageStatus: () => edgeRequest<PlayerImageStatus>("/api/player-images/status"),

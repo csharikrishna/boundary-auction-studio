@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useAuctionRoom } from "../hooks/useAuctionRoom";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { ArenaModals } from "./auction/ArenaModals";
+import { ArchivedRoomView } from "./archive/ArchivedRoomView";
 
 const DesktopArenaView = dynamic(
   () => import("./auction/DesktopArenaView").then((m) => m.DesktopArenaView),
@@ -80,6 +81,7 @@ export default function AuctionRoom({ roomId }: { roomId: string }) {
     );
   }
 
+  if(ctrl.room.status==="complete")return <ArchivedRoomView roomId={ctrl.normalizedRoomId}/>;
   return (
     <>
       {isDesktop ? <DesktopArenaView ctrl={ctrl} /> : <MobileArenaView ctrl={ctrl} />}

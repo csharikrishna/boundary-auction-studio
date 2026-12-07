@@ -644,6 +644,7 @@ export default function RoomLobby() {
                   </button>
                 </div>
                 <div className="join-card-links">
+                  <Link href="/archive" className="join-link-btn">My auctions</Link>
                   <button type="button" className="join-link-btn" onClick={handlePasteRoomLink}>
                     <Link2 size={12} />
                     <span>Or paste a room link</span>
