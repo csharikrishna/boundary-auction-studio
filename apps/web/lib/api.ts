@@ -62,6 +62,11 @@ export function resolveStockPlayerImageSrc(): string {
   return ENV_CDN_URL ? `${ENV_CDN_URL}${STOCK_PLAYER_IMAGE_PATH}` : STOCK_PLAYER_IMAGE_PATH;
 }
 
+/** Returns the Cloudflare CDN URL for the canonical players Excel workbook. */
+export function resolvePlayerExcelUrl(): string {
+  return ENV_CDN_URL ? `${ENV_CDN_URL}/player-data/players.xlsx` : "/player-data/players.xlsx";
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

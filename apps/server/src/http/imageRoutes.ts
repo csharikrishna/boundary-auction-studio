@@ -90,12 +90,20 @@ export function registerImageRoutes(
   }));
 
   app.get("/api/admin/player-images", asyncRoute(async (req, res) => {
-    if (!isAuthorizedAdmin(req, res, env)) return;
     const query = String(req.query.q || "").trim().toLowerCase();
     const filter = String(req.query.filter || "with-images").trim().toLowerCase();
     const roleFilter = String(req.query.role || "all").trim().toLowerCase();
     const limit = Math.min(60, Math.max(1, Number(req.query.limit || 18)));
     const offset = Math.max(0, Number(req.query.offset || 0));
+
+    const galleryVer = (await cache.getJson<number>("boundary:images:gallery:ver")) ?? 1;
+    const cacheKey = `boundary:images:gallery:v${galleryVer}:${query}:${filter}:${roleFilter}:${limit}:${offset}`;
+    const cached = await cache.getJson<Record<string, unknown>>(cacheKey);
+    res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
+    if (cached) {
+      res.json(cached);
+      return;
+    }
 
     const manifest = await loadImageManifest(manifestPath);
     const players = repository.get().players;
@@ -154,12 +162,14 @@ export function registerImageRoutes(
       return true;
     });
 
-    res.json({
+    const payload = {
       total: filtered.length,
       totals: manifest.totals,
       counts: summaryCounts,
       items: filtered.slice(offset, offset + limit),
-    });
+    };
+    void cache.setJson(cacheKey, payload, 120);
+    res.json(payload);
   }));
 
   app.patch("/api/admin/player-images/:playerId", asyncRoute(async (req, res) => {
@@ -179,6 +189,7 @@ export function registerImageRoutes(
       const nextMap = await getCompactImageMap(manifestPath);
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
+      await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
       void supabase.saveImageOverride(playerId, record.playerName, record);
       engine.refreshPlayerImage(playerId);
       resultRecord = record;
@@ -220,6 +231,7 @@ export function registerImageRoutes(
       const nextMap = await getCompactImageMap(manifestPath);
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
+      await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
       void supabase.saveImageOverride(player.id, player.name, record);
       engine.refreshPlayerImage(player.id);
       resultRecord = record;
@@ -262,6 +274,7 @@ export function registerImageRoutes(
       const nextMap = await getCompactImageMap(manifestPath);
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
+      await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
       void supabase.saveImageOverride(player.id, player.name, record);
       engine.refreshPlayerImage(player.id);
       resultRecord = record;

@@ -70,6 +70,7 @@ export function registerPlayerAdminRoutes(
       const { record, totals } = await syncManifestRecord(player.id, player.name);
       engine.syncUpsertedPlayer(player, isNew);
       await cache.del("boundary:api:dashboard");
+      await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
       res.status(201).json({ player, record, totals });
     } catch (error) {
       res.status(400).json({ error: getErrorMessage(error) });
@@ -90,6 +91,7 @@ export function registerPlayerAdminRoutes(
       const { record, totals } = await syncManifestRecord(player.id, player.name);
       engine.syncUpsertedPlayer(player, isNew);
       await cache.del("boundary:api:dashboard");
+      await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
       res.json({ player, record, totals });
     } catch (error) {
       res.status(404).json({ error: getErrorMessage(error) });

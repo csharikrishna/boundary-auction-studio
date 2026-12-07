@@ -60,6 +60,7 @@ $renderHealth = curl.exe -sS https://boundary-auction-api.onrender.com/health
 Write-Host "Render /health -> $renderHealth"
 $vercelStatus = curl.exe -sS -o NUL -w "%{http_code}" https://boundary-auction-studio.vercel.app
 Write-Host "Vercel / -> HTTP $vercelStatus"
-node -e "fetch('https://boundary-media-cdn.boundary-auction-studio.workers.dev/player-images/virat-kohli/01-3b25af3925.webp').then(r => console.log('Cloudflare CDN -> HTTP', r.status, r.headers.get('cache-control')))"
+node -e "fetch('https://boundary-media-cdn.boundary-auction-studio.workers.dev/player-images/virat-kohli/01-3b25af3925.webp').then(r => console.log('Cloudflare Image -> HTTP', r.status, r.headers.get('cache-control')))"
+node -e "fetch('https://boundary-media-cdn.boundary-auction-studio.workers.dev/player-data/players.xlsx').then(r => console.log('Cloudflare Excel -> HTTP', r.status, r.headers.get('cache-control'), r.headers.get('content-type')))"
 
 Write-Host "`nAll deployments and production checks completed!" -ForegroundColor Green
