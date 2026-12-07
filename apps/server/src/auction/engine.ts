@@ -40,6 +40,10 @@ export interface PersistedRoomSnapshot {
   totalBids: number;
 }
 
+export const IDLE_ROOM_TTL_MS = 10 * 60 * 1000;
+export const EMPTY_AI_PAUSE_MS = 30 * 1000;
+export const MAX_ACTIVE_ROOMS = 250;
+
 export class AuctionEngine extends EventEmitter {
   private rooms = new Map<string, RoomState>();
   private queues = new Map<string, Player[]>();
@@ -50,6 +54,9 @@ export class AuctionEngine extends EventEmitter {
   private aiNextActionAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
   private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
+  private lastActivityAt = new Map<string, number>();
+  private lastDisconnectAt = new Map<string, number>();
+  private lastSweepAt = 0;
 
   constructor(
     private readonly snapshot: AuctionSnapshot,
@@ -73,6 +80,12 @@ export class AuctionEngine extends EventEmitter {
     const normalizedId = roomId.trim().toUpperCase();
     if (!/^[A-Z0-9-]{4,16}$/.test(normalizedId)) throw new Error("Room ID must be 4–16 letters, numbers or hyphens.");
     if (this.rooms.has(normalizedId)) throw new Error("That room ID is already in use.");
+    if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
+      this.sweepIdleRooms(Date.now(), { idleTtlMs: 60_000, aiPauseMs: EMPTY_AI_PAUSE_MS });
+      if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
+        throw new Error("Server room capacity reached. Please try again shortly.");
+      }
+    }
 
     const normalizedSettings: RoomSettings = {
       bidTimerSeconds: settings.bidTimerSeconds,
@@ -153,7 +166,78 @@ export class AuctionEngine extends EventEmitter {
     this.totalBidsByRoom.set(normalizedId, 0);
     this.addEvent(normalizedId, "ROOM_CREATED", `Room ${normalizedId} is ready for franchises.`);
     this.emit("persist", normalizedId, this.exportRoomSnapshot(normalizedId));
+    this.touchRoom(normalizedId);
     return this.getState(normalizedId);
+  }
+
+  getRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  private touchRoom(roomId: string, now = Date.now()): void {
+    this.lastActivityAt.set(roomId.toUpperCase(), now);
+  }
+
+  evictRoom(roomId: string): boolean {
+    const id = roomId.trim().toUpperCase();
+    if (id === "STARTER" || !this.rooms.has(id)) return false;
+    this.rooms.delete(id);
+    this.queues.delete(id);
+    this.purchases.delete(id);
+    this.unsold.delete(id);
+    this.totalBidsByRoom.delete(id);
+    this.aiValuations.delete(id);
+    this.aiNextActionAt.delete(id);
+    this.pendingPublishRooms.delete(id);
+    this.lastActivityAt.delete(id);
+    this.lastDisconnectAt.delete(id);
+    this.invalidatePoolCache(id);
+    this.emit("evict", id);
+    return true;
+  }
+
+  /**
+   * Auto-pauses active AI rooms with zero connected humans and evicts rooms
+   * that have had zero connected users and zero activity for 10+ minutes.
+   */
+  sweepIdleRooms(
+    now = Date.now(),
+    opts?: { idleTtlMs?: number; aiPauseMs?: number },
+  ): string[] {
+    const idleTtlMs = opts?.idleTtlMs ?? IDLE_ROOM_TTL_MS;
+    const aiPauseMs = opts?.aiPauseMs ?? EMPTY_AI_PAUSE_MS;
+    const evicted: string[] = [];
+
+    for (const [roomId, state] of [...this.rooms.entries()]) {
+      if (roomId === "STARTER") continue;
+      const participants = state.participants || [];
+      const connectedCount = participants.filter((p) => p.connected).length;
+      if (connectedCount > 0) {
+        this.lastDisconnectAt.delete(roomId);
+        continue;
+      }
+
+      const lastActive = this.lastActivityAt.get(roomId) ?? 0;
+      const emptySince = this.lastDisconnectAt.get(roomId) ?? lastActive;
+
+      if (
+        state.status === "active" &&
+        !state.paused &&
+        state.currentAuction &&
+        participants.length > 0 &&
+        now - emptySince >= aiPauseMs
+      ) {
+        state.paused = true;
+        state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
+        this.addEvent(roomId, "AUCTION_PAUSED", "Auto-paused — all managers disconnected.");
+        this.publish(roomId);
+      }
+
+      if (now - Math.max(lastActive, emptySince) >= idleTtlMs) {
+        if (this.evictRoom(roomId)) evicted.push(roomId);
+      }
+    }
+    return evicted;
   }
 
   hasRoom(roomId: string): boolean {
@@ -190,6 +274,7 @@ export class AuctionEngine extends EventEmitter {
     this.purchases.set(id, snapshotData.purchases || []);
     this.unsold.set(id, snapshotData.unsoldIndices || []);
     this.totalBidsByRoom.set(id, snapshotData.totalBids || 0);
+    this.touchRoom(id);
   }
 
   getState(roomId: string): RoomState {
@@ -353,6 +438,12 @@ export class AuctionEngine extends EventEmitter {
     if (!participant || participant.connected === connected) return;
 
     participant.connected = connected;
+    if (connected) {
+      this.lastDisconnectAt.delete(state.roomId);
+      this.touchRoom(state.roomId);
+    } else if (state.participants.every((item) => !item.connected)) {
+      this.lastDisconnectAt.set(state.roomId, Date.now());
+    }
     if (!connected && state.hostParticipantId === participantId) {
       const nextHost = state.participants.find((item) => item.id !== participantId && item.connected);
       if (nextHost) {
@@ -595,6 +686,10 @@ export class AuctionEngine extends EventEmitter {
         try { this.next(roomId); }
         catch { /* Ignore if already transitioned */ }
       }
+    }
+    if (now - this.lastSweepAt >= 5000) {
+      this.lastSweepAt = now;
+      this.sweepIdleRooms(now);
     }
   }
 
@@ -943,12 +1038,14 @@ export class AuctionEngine extends EventEmitter {
       totalBids: this.totalBidsByRoom.get(state.roomId) || 0,
       topEvent: state.events[0],
     };
+    this.touchRoom(state.roomId);
     this.emit("bidTick", state.roomId, delta);
     this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
   }
 
   private publish(roomId: string): void {
     const state = this.requireRoom(roomId);
+    this.touchRoom(state.roomId);
     state.version = (state.version || 0) + 1;
     this.invalidatePoolCache(state.roomId);
     if (this.pendingPublishRooms.has(state.roomId)) return;

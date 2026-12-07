@@ -39,6 +39,13 @@ const persistTimers = new Map<string, NodeJS.Timeout>();
 const lastSnapshots = new Map<string, PersistedRoomSnapshot>();
 engine.on("persist", (roomId: string, roomSnapshot: PersistedRoomSnapshot | null) => {
   if (!roomSnapshot) return;
+  const hasActivity =
+    (roomSnapshot.state.participants?.length || 0) > 0 ||
+    roomSnapshot.totalBids > 0 ||
+    roomSnapshot.purchases.length > 0 ||
+    roomSnapshot.state.status !== "waiting";
+  if (!hasActivity) return;
+
   lastSnapshots.set(roomId, roomSnapshot);
   void cache.setJson(`boundary:room:${roomId}`, roomSnapshot, 6 * 3600);
   if (supabase.enabled) {
@@ -53,6 +60,15 @@ engine.on("persist", (roomId: string, roomSnapshot: PersistedRoomSnapshot | null
       }, delayMs),
     );
   }
+});
+
+engine.on("evict", (roomId: string) => {
+  const existing = persistTimers.get(roomId);
+  if (existing) {
+    clearTimeout(existing);
+    persistTimers.delete(roomId);
+  }
+  lastSnapshots.delete(roomId);
 });
 
 engine.on("purchase", (roomId: string, purchase: Purchase) => {

@@ -169,7 +169,15 @@ export function registerRoomRoutes(
     }
   }));
 
+  const roomCreateWindows = new Map<string, number[]>();
+
   app.post("/api/rooms", (req, res) => {
+    const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
+    const now = Date.now();
+    const recent = (roomCreateWindows.get(clientIp) || []).filter((ts) => now - ts < 10 * 60 * 1000);
+    if (recent.length >= 8) {
+      return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
+    }
     const parsed = roomCreateSchema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Invalid room settings.", details: parsed.error.flatten() });
     let roomId = parsed.data.roomId || generateRoomCode();
@@ -191,6 +199,8 @@ export function registerRoomRoutes(
         webhookUrl: parsed.data.webhookUrl || undefined,
         extraTeams: parsed.data.extraTeams,
       });
+      recent.push(now);
+      roomCreateWindows.set(clientIp, recent);
       res.status(201).json(state);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   });

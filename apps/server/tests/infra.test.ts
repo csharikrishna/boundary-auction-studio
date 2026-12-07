@@ -83,3 +83,46 @@ test("Supabase store disables cleanly when credentials are unset and engine rest
   assert.equal(restored.currentAuction?.highestTeamCode, "CSK");
   assert.equal(restored.teams.find((t) => t.code === "CSK")?.ownerName, "Host");
 });
+
+test("idle rooms with no movement evict after 10 minutes and empty active rooms auto-pause", () => {
+  const engine = new AuctionEngine(snapshot);
+
+  engine.createRoom("GHOST1", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 25,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: false,
+  });
+  engine.createRoom("AWAY01", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 25,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: true,
+  });
+  engine.joinRoom("AWAY01", { participantId: "p1", managerName: "Host", teamCode: "CSK" });
+  engine.start("AWAY01");
+  engine.setParticipantConnection("AWAY01", "p1", false);
+
+  const tPlus40s = Date.now() + 40_000;
+  engine.sweepIdleRooms(tPlus40s);
+  assert.equal(engine.getState("AWAY01").paused, true);
+  assert.equal(engine.hasRoom("GHOST1"), true);
+
+  const tPlus11m = Date.now() + 11 * 60_000;
+  const evicted = engine.sweepIdleRooms(tPlus11m);
+  assert.equal(evicted.includes("GHOST1"), true);
+  assert.equal(evicted.includes("AWAY01"), true);
+  assert.equal(engine.hasRoom("GHOST1"), false);
+  assert.equal(engine.hasRoom("AWAY01"), false);
+  assert.equal(engine.hasRoom("STARTER"), true);
+});

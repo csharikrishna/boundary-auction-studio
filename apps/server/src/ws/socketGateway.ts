@@ -9,21 +9,33 @@ export function registerSocketGateway(
   engine: AuctionEngine,
   restoreRoom?: (roomId: string) => Promise<void>,
 ): void {
+  const hasListeners = (roomId: string) => (io.sockets.adapter.rooms.get(roomId)?.size || 0) > 0;
+
   engine.on("update", (roomId: string, state: unknown) => {
-    io.to(roomId).emit("room:state", state);
+    if (hasListeners(roomId)) io.to(roomId).emit("room:state", state);
   });
 
   engine.on("bidTick", (roomId: string, delta: unknown) => {
-    io.to(roomId).emit("room:bid_tick", delta);
+    if (hasListeners(roomId)) io.to(roomId).emit("room:bid_tick", delta);
   });
 
   engine.on("chat", (roomId: string, message: unknown) => {
-    io.to(roomId).emit("room:chat", message);
+    if (hasListeners(roomId)) io.to(roomId).emit("room:chat", message);
   });
 
   io.on("connection", (socket) => {
     let boundRoomId = "";
     let boundParticipantId = "";
+    const bidTimestamps: number[] = [];
+    const chatTimestamps: number[] = [];
+
+    const allowBurst = (bucket: number[], maxCount: number, windowMs: number) => {
+      const now = Date.now();
+      while (bucket.length && now - bucket[0] > windowMs) bucket.shift();
+      if (bucket.length >= maxCount) return false;
+      bucket.push(now);
+      return true;
+    };
 
     socket.on("room:join", async (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
       const roomId = String(payload?.roomId || "STARTER").toUpperCase();
@@ -58,12 +70,20 @@ export function registerSocketGateway(
     };
 
     socket.on("auction:bid", (payload: { roomId?: string; teamCode?: string }, ack?: SocketAck) => {
+      if (!allowBurst(bidTimestamps, 12, 2000)) {
+        ack?.({ ok: false, error: "Slow down — too many rapid bids." });
+        return;
+      }
       runWsAction(() => {
         engine.bid(String(payload?.roomId || boundRoomId || "STARTER"), String(payload?.teamCode || ""));
       }, ack);
     });
 
     socket.on("room:chat", (payload: { roomId?: string; participantId?: string; message?: string }, ack?: SocketAck) => {
+      if (!allowBurst(chatTimestamps, 5, 5000)) {
+        ack?.({ ok: false, error: "Slow down — chat rate limit reached." });
+        return;
+      }
       runWsAction(() => {
         engine.postChat(
           String(payload?.roomId || boundRoomId || "STARTER"),
