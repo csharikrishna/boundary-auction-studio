@@ -4,6 +4,9 @@ This branch addresses the security, realtime, persistence, performance and aucti
 
 ## Changes
 
+- Multi-instance coordination (`RoomCoordinator`): Redis per-room distributed locks (`boundary:lock:<roomId>`) with Redis snapshot version barriers before mutations and write-through before unlock, short-TTL tick leases (`boundary:ticklease:<roomId>`) so only one node advances timers/AI bids, and Redis Pub/Sub WebSocket fan-out across instances.
+- Durable append-only event log (`public.auction_room_events`, immutable `BEFORE UPDATE` trigger) with automatic trailing-event crash recovery replay in `restoreRoom` and `GET /api/rooms/:roomId/events`.
+- Per-session revocation (`public.revoked_participant_sessions` + Redis + WebSocket immediate disconnect on `POST /sessions/logout` and `POST /participants/:seatId/revoke`), optional private passcode-protected rooms (`scrypt1` salted hashes, `POST /unlock`, HMAC `r1` access tokens), and nonce-based Content Security Policy (`apps/web/proxy.ts` + strict API CSP).
 - Signed, server-issued, room-bound participant credentials; REST and Socket.IO enforce ownership and room binding. Internal engine calls require explicit system actors. Creator enrollment is atomic for clients supplying creator details.
 - Webhooks are restricted to supported Discord/Slack HTTPS endpoints, with DNS validation, pinned TLS connections, no redirects, bounded timeouts and payloads. Public room state omits webhook URLs.
 - Admin authorization precedes multipart buffering. Upload concurrency, archive expansion, image dimensions and pixel count are bounded. Sharp is mandatory. Image approval is not proof of license.

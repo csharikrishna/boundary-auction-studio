@@ -12,6 +12,7 @@ interface UseAuctionSocketArgs {
   participantId: string;
   applyRoomState: (state: RoomState, reset?: boolean) => void;
   onViewerSeatId?: (seatId: string) => void;
+  onSessionRevoked?: (message: string) => void;
   setRoom: React.Dispatch<React.SetStateAction<RoomState | null>>;
   showToast: (msg: string) => void;
 }
@@ -21,6 +22,7 @@ export function useAuctionSocket({
   participantId,
   applyRoomState,
   onViewerSeatId,
+  onSessionRevoked,
   setRoom,
   showToast,
 }: UseAuctionSocketArgs) {
@@ -30,6 +32,9 @@ export function useAuctionSocket({
   const versionRef = useRef(0);
 
   useEffect(() => {
+    const readAccessToken = () =>
+      typeof window !== "undefined" ? window.sessionStorage.getItem(`boundary-access-${normalizedRoomId}`) || "" : "";
+
     const socket = io(resolveSocketUrl(), {
       transports: ["websocket", "polling"],
       reconnectionAttempts: 20,
@@ -42,7 +47,7 @@ export function useAuctionSocket({
 
     socket.on("connect", () => {
       versionRef.current = 0;
-      socket.emit("room:join", { roomId: normalizedRoomId, participantId }, (ack?: WsAck) => {
+      socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() }, (ack?: WsAck) => {
         setConnected(Boolean(ack?.ok));
         if (ack?.viewerSeatId) onViewerSeatId?.(ack.viewerSeatId);
         if (!ack?.ok) showToast(ack?.error || "Could not join live room.");
@@ -101,7 +106,11 @@ export function useAuctionSocket({
         return { ...prev, chat: [...existing, msg].slice(-60) };
       });
     });
-    socket.on("room:error", (err: { message?: string }) => {
+    socket.on("room:error", (err: { message?: string; revoked?: boolean }) => {
+      if (err?.revoked) {
+        onSessionRevoked?.(err.message || "Your session was revoked.");
+        return;
+      }
       if (err?.message) showToast(err.message);
     });
 
@@ -110,7 +119,7 @@ export function useAuctionSocket({
       socketRef.current = null;
       setConnected(false);
     };
-  }, [normalizedRoomId, participantId, applyRoomState, onViewerSeatId, setRoom, showToast]);
+  }, [normalizedRoomId, participantId, applyRoomState, onViewerSeatId, onSessionRevoked, setRoom, showToast]);
 
   const emitWsOrRest = useCallback(
     async (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<RoomState>) => {

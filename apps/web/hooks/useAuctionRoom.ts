@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, resolvePlayerImageSrc } from "../lib/api";
+import { ApiError, api, resolvePlayerImageSrc } from "../lib/api";
 import { attachAudioUnlockListeners, playAuctionSound, unlockAuctionAudio } from "../lib/sound";
 import {
   buildTeamLookup,
@@ -22,6 +22,10 @@ export function useAuctionRoom(roomId: string) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [requiresPasscode, setRequiresPasscode] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState("");
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockError, setUnlockError] = useState("");
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [participantId, setParticipantId] = useState("");
   const [joinName, setJoinName] = useState("");
@@ -109,11 +113,21 @@ export function useAuctionRoom(roomId: string) {
     }
   }, []);
 
-  const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest } = useAuctionSocket({
+  const handleSessionRevoked = useCallback((message: string) => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(`boundary-pid-${normalizedRoomId}`);
+    }
+    setParticipantId("");
+    setViewerSeatId("");
+    showToast(message || "Your session was revoked.");
+  }, [normalizedRoomId, showToast]);
+
+  const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,
     participantId,
     applyRoomState,
     onViewerSeatId: setViewerSeatId,
+    onSessionRevoked: handleSessionRevoked,
     setRoom,
     showToast,
   });
@@ -121,13 +135,18 @@ export function useAuctionRoom(roomId: string) {
   const fetchRoomSnapshot = useCallback(async () => {
     setLoading(true);
     setNotFound(false);
+    setRequiresPasscode(false);
     try {
       const state = await api.room(normalizedRoomId);
       applyRoomState(state);
       const firstOpen = state.teams.find((t) => !t.ownerParticipantId);
       if (firstOpen) setJoinTeam(firstOpen.code);
-    } catch {
-      setNotFound(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.requiresPasscode) {
+        setRequiresPasscode(true);
+      } else {
+        setNotFound(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -350,6 +369,56 @@ export function useAuctionRoom(roomId: string) {
     }
   };
 
+  const handleUnlockRoom = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const clean = passcodeInput.trim();
+    if (!clean) {
+      setUnlockError("Enter the room passcode.");
+      return;
+    }
+    setUnlockBusy(true);
+    setUnlockError("");
+    try {
+      await api.unlockRoom(normalizedRoomId, clean);
+      setPasscodeInput("");
+      await fetchRoomSnapshot();
+      emitRoomJoin();
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : "Incorrect passcode.");
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
+
+  const handleSignOutSession = async () => {
+    setBusy(true);
+    try {
+      const res = await api.logoutSession(normalizedRoomId);
+      setParticipantId("");
+      setViewerSeatId("");
+      setControlsOpen(false);
+      applyRoomState(res.state, true);
+      showToast("Signed out of your franchise session.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not sign out.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeParticipant = async (seatId: string, name: string) => {
+    setBusy(true);
+    try {
+      const res = await api.revokeParticipantSession(normalizedRoomId, seatId);
+      applyRoomState(res.state, true);
+      showToast(`Revoked ${name}'s session.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not revoke session.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAddTeamInRoom = async (code: string, name: string, color?: string) => {
     const cleanCode = code.trim().toUpperCase();
     const cleanName = name.trim();
@@ -482,7 +551,7 @@ export function useAuctionRoom(roomId: string) {
   );
 
   return {
-    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, connected,
+    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected,
     clockOffsetMs, participantId, joinName, setJoinName, joinTeam, setJoinTeam, joinBusy,
     newTeamCode, setNewTeamCode, newTeamName, setNewTeamName, newTeamColor, setNewTeamColor,
     busy, setBusy, applyRoomState, activeTab, setActiveTab, desktopSection, setDesktopSection,
@@ -493,7 +562,7 @@ export function useAuctionRoom(roomId: string) {
     insightTeamCode, setInsightTeamCode, dossierPlayer, setDossierPlayer,
     mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, toast, showToast, copied,
     fetchRoomSnapshot, loadRoomPool, openFullPool, myParticipant, myTeam, isHost, teamLookup,
-    shareUrl, copyText, shareWhatsApp, handleJoinTeam, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
+    shareUrl, copyText, shareWhatsApp, handleJoinTeam, handleSignOutSession, handleRevokeParticipant, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
     handleBid, sendChat, auction, nextBidLakh, incrementLabel, myOverseas, maxSafeBidLakh,
     liveStats, showMobileDock, isLeadingBid, bidBlockReason, claimedCount, leadingTeamObj,
     leadingMeta, myMeta, feedItems, activePlayer, nextUpPlayer, nextUpImg, managerInitials,

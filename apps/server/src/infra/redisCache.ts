@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { Redis } from "ioredis";
 
 export interface CacheClient {
@@ -8,6 +9,13 @@ export interface CacheClient {
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
   del(key: string): Promise<void>;
   consumeRateLimit(key: string, max: number, windowMs: number): Promise<boolean>;
+  acquireLock(key: string, ownerToken: string, ttlMs: number): Promise<boolean>;
+  releaseLock(key: string, ownerToken: string): Promise<void>;
+  acquireOrRenewLease(key: string, ownerToken: string, ttlMs: number): Promise<boolean>;
+  publish(channel: string, payload: string): Promise<void>;
+  subscribe(channel: string, handler: (payload: string) => void): Promise<() => Promise<void>>;
+  markRevoked(tokenId: string, ttlSeconds: number): Promise<void>;
+  isRevoked(tokenId: string): Promise<boolean>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -16,6 +24,42 @@ export interface CacheClient {
 export async function createCacheClient(redisUrl: string): Promise<CacheClient> {
   const memoryFallback = new Map<string, { raw: string; expiresAt: number }>();
   const windows = new Map<string, {count:number; until:number}>();
+  const localLocks = new Map<string, { owner: string; until: number }>();
+  const localRevoked = new Map<string, number>();
+  const localBus = new EventEmitter();
+  localBus.setMaxListeners(100);
+
+  function localAcquire(key: string, owner: string, ttlMs: number, allowRenew: boolean): boolean {
+    const now = Date.now();
+    const cur = localLocks.get(key);
+    if (!cur || cur.until <= now || (allowRenew && cur.owner === owner)) {
+      localLocks.set(key, { owner, until: now + ttlMs });
+      return true;
+    }
+    return false;
+  }
+
+  function localRelease(key: string, owner: string): void {
+    const cur = localLocks.get(key);
+    if (cur && cur.owner === owner) localLocks.delete(key);
+  }
+
+  function localMarkRevoked(tokenId: string, ttlSeconds: number): void {
+    if (!tokenId) return;
+    if (localRevoked.size > 5000) {
+      const now = Date.now();
+      for (const [k, exp] of localRevoked) if (exp <= now) localRevoked.delete(k);
+    }
+    localRevoked.set(tokenId, Date.now() + Math.max(60, ttlSeconds) * 1000);
+  }
+
+  function localIsRevoked(tokenId: string): boolean {
+    if (!tokenId) return false;
+    const exp = localRevoked.get(tokenId);
+    if (!exp) return false;
+    if (exp <= Date.now()) { localRevoked.delete(tokenId); return false; }
+    return true;
+  }
   function localLimit(key:string,max:number,windowMs:number):boolean {
     const now=Date.now();
     let value=windows.get(key);
@@ -67,12 +111,25 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         memoryFallback.delete(key);
       },
       async consumeRateLimit(key,max,windowMs) { return localLimit(key,max,windowMs); },
+      async acquireLock(key, ownerToken, ttlMs) { return localAcquire(key, ownerToken, ttlMs, false); },
+      async releaseLock(key, ownerToken) { localRelease(key, ownerToken); },
+      async acquireOrRenewLease(key, ownerToken, ttlMs) { return localAcquire(key, ownerToken, ttlMs, true); },
+      async publish(channel, payload) { queueMicrotask(() => localBus.emit(channel, payload)); },
+      async subscribe(channel, handler) {
+        localBus.on(channel, handler);
+        return async () => { localBus.off(channel, handler); };
+      },
+      async markRevoked(tokenId, ttlSeconds) { localMarkRevoked(tokenId, ttlSeconds); },
+      async isRevoked(tokenId) { return localIsRevoked(tokenId); },
       async ping() {
         return true;
       },
       async close() {
         memoryFallback.clear();
         windows.clear();
+        localLocks.clear();
+        localRevoked.clear();
+        localBus.removeAllListeners();
       },
     };
   }
@@ -152,6 +209,88 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       }
       return true;
     },
+    async acquireLock(key, ownerToken, ttlMs) {
+      if (ready && client.status === "ready") {
+        try {
+          const res = await client.set(key, ownerToken, "PX", ttlMs, "NX");
+          return res === "OK";
+        } catch { /* fall back to local lock */ }
+      }
+      return localAcquire(key, ownerToken, ttlMs, false);
+    },
+    async releaseLock(key, ownerToken) {
+      localRelease(key, ownerToken);
+      if (ready && client.status === "ready") {
+        try {
+          await client.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end", 1, key, ownerToken);
+        } catch { /* lock expires via TTL */ }
+      }
+    },
+    async acquireOrRenewLease(key, ownerToken, ttlMs) {
+      if (ready && client.status === "ready") {
+        try {
+          const ok = await client.eval(
+            "local v=redis.call('GET',KEYS[1]); if (not v) or v==ARGV[1] then redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2]); return 1 end; return 0",
+            1,
+            key,
+            ownerToken,
+            ttlMs,
+          );
+          return Number(ok) === 1;
+        } catch { /* fall back to local lease */ }
+      }
+      return localAcquire(key, ownerToken, ttlMs, true);
+    },
+    async publish(channel, payload) {
+      if (ready && client.status === "ready") {
+        try {
+          await client.publish(channel, payload);
+          return;
+        } catch { /* fallback to local bus */ }
+      }
+      queueMicrotask(() => localBus.emit(channel, payload));
+    },
+    async subscribe(channel, handler) {
+      if (ready && client.status === "ready") {
+        try {
+          const sub = client.duplicate({ lazyConnect: true, maxRetriesPerRequest: 1 });
+          sub.on("error", () => {});
+          await sub.connect();
+          const onMsg = (ch: string, msg: string) => { if (ch === channel) handler(msg); };
+          sub.on("message", onMsg);
+          await sub.subscribe(channel);
+          return async () => {
+            sub.off("message", onMsg);
+            try { await sub.unsubscribe(channel); } catch {}
+            try { await sub.quit(); } catch { sub.disconnect(); }
+          };
+        } catch { /* fallback to local bus */ }
+      }
+      localBus.on(channel, handler);
+      return async () => { localBus.off(channel, handler); };
+    },
+    async markRevoked(tokenId, ttlSeconds) {
+      localMarkRevoked(tokenId, ttlSeconds);
+      if (ready && client.status === "ready" && tokenId) {
+        try {
+          await client.set("boundary:revoked:" + tokenId, "1", "EX", Math.max(60, ttlSeconds));
+        } catch { /* durable DB + local fallback active */ }
+      }
+    },
+    async isRevoked(tokenId) {
+      if (!tokenId) return false;
+      if (localIsRevoked(tokenId)) return true;
+      if (ready && client.status === "ready") {
+        try {
+          const hit = await client.get("boundary:revoked:" + tokenId);
+          if (hit) {
+            localMarkRevoked(tokenId, 3600);
+            return true;
+          }
+        } catch { /* fallback */ }
+      }
+      return false;
+    },
     async ping() {
       if (!ready || client.status !== "ready") return false;
       try {
@@ -164,6 +303,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async close() {
       memoryFallback.clear();
       windows.clear();
+      localLocks.clear();
+      localRevoked.clear();
+      localBus.removeAllListeners();
       try {
         await client.quit();
       } catch {

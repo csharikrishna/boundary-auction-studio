@@ -8,6 +8,7 @@ import {
   Copy,
   Flag,
   Home,
+  LogOut,
   Moon,
   Pause,
   Play,
@@ -41,6 +42,8 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
     copyText,
     shareWhatsApp,
     isHost,
+    myParticipant,
+    handleSignOutSession,
     activePlayer,
     auction,
     busy,
@@ -173,6 +176,16 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
               <Link href="/" className="secondary-button" onClick={() => setControlsOpen(false)}>
                 <Home size={14} /> Back to Lobby
               </Link>
+              {myParticipant && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => void handleSignOutSession()}
+                >
+                  <LogOut size={14} /> Sign Out Session
+                </button>
+              )}
             </div>
             {isHost && room.status !== "complete" && (
               <div

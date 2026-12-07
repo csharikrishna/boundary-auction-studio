@@ -3,7 +3,7 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
-import { Check, Copy, Link2, Play, Plus, Share2 } from "lucide-react";
+import { Check, Copy, Link2, Play, Plus, Share2, UserX } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
 import { EXPANSION_TEAM_PRESETS, formatMoney, getTeamMeta } from "../../lib/teams";
@@ -36,6 +36,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
     newTeamColor,
     setNewTeamColor,
     handleAddTeamInRoom,
+    handleRevokeParticipant,
     showToast,
   } = ctrl;
 
@@ -132,6 +133,9 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                 <span className={`waiting-meta-pill ${room.settings.aiBotsEnabled ? "is-ai" : "is-friends"}`}>
                   {room.settings.aiBotsEnabled ? "AI Rivals Optional" : "Friends Only"}
                 </span>
+                {room.settings.isPrivate && (
+                  <span className="waiting-meta-pill">Private Passcode</span>
+                )}
               </div>
             </div>
             {isHost && (
@@ -246,6 +250,18 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                       {owner ? `${owner.name}${owner.isHost ? " · HOST" : ""}` : team.isAiControlled ? "AI Rival" : "Open Slot"}
                     </small>
                   </div>
+                  {isHost && owner && !owner.isHost && (
+                    <button
+                      type="button"
+                      className="switch-team-btn"
+                      disabled={busy}
+                      title={`Revoke ${owner.name}'s session`}
+                      onClick={() => void handleRevokeParticipant(owner.id, owner.name)}
+                    >
+                      <UserX size={11} style={{ display: "inline", verticalAlign: "-1px", marginRight: 3 }} />
+                      Revoke
+                    </button>
+                  )}
                   {myParticipant && !team.ownerParticipantId && (
                     <button
                       type="button"

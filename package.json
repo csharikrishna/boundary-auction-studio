@@ -20,6 +20,7 @@
     "images:scrape": "node scripts/scrape-player-images.mjs",
     "images:optimize": "node scripts/optimize-player-images.mjs",
     "test:images": "node --test scripts/tests/*.test.mjs",
+    "test:load": "tsx scripts/load-test.mjs",
     "test": "npm run test --workspace @boundary/server && npm run test:images && npm run verify:images",
     "verify:images": "node scripts/verify-player-images.mjs",
     "deploy:all": "powershell -ExecutionPolicy Bypass -File scripts/deploy-all.ps1"

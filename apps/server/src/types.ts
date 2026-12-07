@@ -250,6 +250,7 @@ export type RoomSettings = {
   bidIncrementMode?: "fixed" | "ipl";
   autoAdvanceSeconds?: number;
   aiBotsEnabled?: boolean;
+  isPrivate?: boolean;
   webhookUrl?: string;
   extraTeams?: CustomTeamConfig[];
 };

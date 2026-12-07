@@ -203,6 +203,7 @@ export type RoomSettings = {
   bidIncrementMode?: "fixed" | "ipl";
   autoAdvanceSeconds?: number;
   aiBotsEnabled?: boolean;
+  isPrivate?: boolean;
   webhookUrl?: string;
   extraTeams?: CustomTeamConfig[];
 };
@@ -275,6 +276,8 @@ export type RoomState = {
   viewerSeatId?: string | null;
   /** Returned only to the joining client; never broadcast. */
   participantCredential?: string;
+  /** Returned only on private room creation/unlock; never broadcast. */
+  roomAccessToken?: string;
   events: AuctionEvent[];
   chat?: ChatMessage[];
   transfers?: TransferListing[];

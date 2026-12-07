@@ -6,7 +6,15 @@ import type { AuctionEngine } from "../auction/engine.js";
 import { DEFAULT_TEAMS, isAllowedWebhookDestination } from "../auction/rules.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
-import { issueParticipantCredential, verifyParticipantCredential } from "../infra/participantSession.js";
+import {
+  hashRoomPasscode,
+  issueParticipantCredential,
+  issueRoomAccessToken,
+  verifyParticipantCredential,
+  verifyRoomAccessToken,
+  verifyRoomPasscode,
+} from "../infra/participantSession.js";
+import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
 import type { SupabaseStore } from "../infra/supabaseStore.js";
 import type { CompactPlayerImage } from "../media/imageManifest.js";
@@ -27,6 +35,8 @@ const roomCreateSchema = z.object({
   bidIncrementMode: z.enum(["fixed", "ipl"]).default("ipl"),
   autoAdvanceSeconds: z.number().int().min(0).max(15).default(3),
   aiBotsEnabled: z.boolean().default(false),
+  isPrivate: z.boolean().default(false),
+  roomPasscode: z.string().trim().min(4).max(32).optional().or(z.literal("")),
   webhookUrl: z
     .string()
     .url()
@@ -56,10 +66,13 @@ export function registerRoomRoutes(
     supabase: SupabaseStore;
     resolvePrimary: (playerId: string, playerName?: string) => CompactPlayerImage | null;
     restoreRoom: (roomId: string) => Promise<void>;
-    persistenceStatus?: () => {pending:number; failed:number};
+    coordinator?: RoomCoordinator;
+    persistenceStatus?: () => { pending: number; failed: number; pendingEvents?: number; failedEvents?: number };
   },
 ): void {
-  const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom } = deps;
+  const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator } = deps;
+  const runMutate = async <T>(roomId: string, fn: () => T): Promise<T> =>
+    coordinator ? coordinator.withRoomMutation(roomId, fn) : fn();
 
   app.get("/health", asyncRoute(async (_req, res) => {
     const cacheAlive = cache.mode === "redis" ? await cache.ping() : true;
@@ -160,25 +173,46 @@ export function registerRoomRoutes(
   const readParticipantId = (req: { headers?: Record<string, unknown>; params: Record<string, unknown> }) =>
     verifyParticipantCredential(String(req.params.roomId || ""), req.headers?.["x-participant-id"]);
 
+  const readValidParticipantId = async (req: { headers?: Record<string, unknown>; params: Record<string, unknown> }) => {
+    const pid = readParticipantId(req);
+    if (!pid) return "";
+    if (coordinator && (await coordinator.isTokenRevoked(pid))) return "";
+    return pid;
+  };
+
+  const hasRoomAccess = (roomId: string, req: { headers?: Record<string, unknown> }, validPid: string) => {
+    if (!engine.hasRoom(roomId) || !engine.isPrivateRoom(roomId)) return true;
+    if (validPid) return true;
+    return verifyRoomAccessToken(roomId, req.headers?.["x-room-access"]);
+  };
+
   app.get("/api/rooms/:roomId", asyncRoute(async (req, res) => {
     const roomId = String(req.params.roomId || "");
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
-    if (!(await cache.consumeRateLimit("read:"+clientIp,180,60000))) return res.status(429).json({error:"Room read rate limit reached."});
+    if (!(await cache.consumeRateLimit("read:" + clientIp, 180, 60000))) return res.status(429).json({ error: "Room read rate limit reached." });
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     res.setHeader("Cache-Control", "no-store");
-    try { res.json(engine.getState(roomId, readParticipantId(req))); }
+    const validPid = await readValidParticipantId(req);
+    if (engine.hasRoom(roomId) && !hasRoomAccess(roomId, req, validPid)) {
+      return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
+    }
+    try { res.json(engine.getState(roomId, validPid)); }
     catch (error) { res.status(404).json({ error: getErrorMessage(error) }); }
   }));
 
   app.get("/api/rooms/:roomId/pool", asyncRoute(async (req, res) => {
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
-    if (!(await cache.consumeRateLimit("pool:"+clientIp,180,60_000)) || !(await cache.consumeRateLimit("pool-seat:"+(readParticipantId(req)||clientIp),60,60_000))) {
+    const validPid = await readValidParticipantId(req);
+    if (!(await cache.consumeRateLimit("pool:" + clientIp, 180, 60_000)) || !(await cache.consumeRateLimit("pool-seat:" + (validPid || clientIp), 60, 60_000))) {
       res.setHeader("Cache-Control", "no-store");
       return res.status(429).json({ error: "Pool search rate limit reached. Wait a moment before paging further." });
     }
     const roomId = String(req.params.roomId || "");
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     res.setHeader("Cache-Control", "no-store");
+    if (engine.hasRoom(roomId) && !hasRoomAccess(roomId, req, validPid)) {
+      return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
+    }
     try {
       res.json(
         engine.getPool(roomId, {
@@ -194,13 +228,56 @@ export function registerRoomRoutes(
     }
   }));
 
+  app.get("/api/rooms/:roomId/events", asyncRoute(async (req, res) => {
+    const roomId = String(req.params.roomId || "").trim().toUpperCase();
+    const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!(await cache.consumeRateLimit("events:" + clientIp, 60, 60_000))) {
+      return res.status(429).json({ error: "Audit event rate limit reached." });
+    }
+    if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+    if (!engine.hasRoom(roomId)) return res.status(404).json({ error: "Room not found." });
+    res.setHeader("Cache-Control", "no-store");
+    const validPid = await readValidParticipantId(req);
+    const hasAdmin = Boolean(env.importAdminKey && req.header("x-admin-key")) ? isAuthorizedAdmin(req, res, env) : false;
+    if (req.header("x-admin-key") && !hasAdmin) return;
+    if (!validPid && !hasAdmin) return res.status(401).json({ error: "Join the room to inspect its audit log." });
+    if (supabase.enabled) {
+      try {
+        const rows = await supabase.loadRoomEvents(roomId, Number(req.query.afterVersion || 0), 100);
+        return res.json({ roomId, source: "supabase", items: rows.map((r) => ({ id: r.id, version: r.version, eventType: r.event_type, actorSeat: r.actor_seat, payload: r.payload_json, createdAt: r.created_at })) });
+      } catch { /* fallback to recent in-memory events */ }
+    }
+    const state = engine.getState(roomId, validPid);
+    res.json({ roomId, source: "memory", items: state.events });
+  }));
+
+  app.post("/api/rooms/:roomId/unlock", asyncRoute(async (req, res) => {
+    const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!(await cache.consumeRateLimit("unlock:" + clientIp, 10, 5 * 60_000))) {
+      return res.status(429).json({ error: "Too many passcode attempts. Please wait a few minutes." });
+    }
+    const schema = z.object({ passcode: z.string().trim().min(1).max(64) });
+    const parsed = schema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Enter the room passcode." });
+    const roomId = String(req.params.roomId || "").trim().toUpperCase();
+    if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+    if (!engine.hasRoom(roomId)) return res.status(404).json({ error: "Room not found." });
+    res.setHeader("Cache-Control", "no-store");
+    if (!engine.isPrivateRoom(roomId)) return res.json({ ok: true });
+    if (!verifyRoomPasscode(roomId, parsed.data.passcode, engine.getRoomPasscodeHash(roomId))) {
+      return res.status(403).json({ error: "Incorrect room passcode." });
+    }
+    res.json({ ok: true, roomAccessToken: issueRoomAccessToken(roomId) });
+  }));
+
   app.use("/api/rooms/:roomId", async (req, res, next) => {
-    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" || req.path === "/unlock") {
       next();
       return;
     }
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
-    if (!(await cache.consumeRateLimit("write:"+clientIp,120,10_000)) || !(await cache.consumeRateLimit("write-seat:"+(readParticipantId(req)||clientIp),60,10_000))) {
+    const validPid = await readValidParticipantId(req);
+    if (!(await cache.consumeRateLimit("write:" + clientIp, 120, 10_000)) || !(await cache.consumeRateLimit("write-seat:" + (validPid || clientIp), 60, 10_000))) {
       res.status(429).json({ error: "Too many room actions from this IP. Slow down briefly." });
       return;
     }
@@ -208,22 +285,32 @@ export function registerRoomRoutes(
       const roomId = String(req.params.roomId || "");
       if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
       if (!engine.hasRoom(roomId)) { res.status(404).json({ error: "Room not found." }); return; }
-      if (req.path !== "/join" && !readParticipantId(req)) { res.status(401).json({ error: "Join the room before performing this action." }); return; }
+      if (req.path === "/join" && !hasRoomAccess(roomId, req, validPid)) {
+        res.status(403).json({ error: "This room is private. Enter the room passcode first.", requiresPasscode: true });
+        return;
+      }
+      if (req.path !== "/join" && !validPid) {
+        res.status(401).json({ error: readParticipantId(req) ? "Session revoked. Rejoin the room to continue." : "Join the room before performing this action." });
+        return;
+      }
       next();
     } catch (error) { next(error); }
   });
 
-  registerTradeRoutes(app, { engine, restoreRoom });
+  registerTradeRoutes(app, { engine, restoreRoom, coordinator });
 
   app.post("/api/rooms", asyncRoute(async (req, res) => {
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
-    if (!(await cache.consumeRateLimit("create:"+clientIp,8,10*60*1000))) {
+    if (!(await cache.consumeRateLimit("create:" + clientIp, 8, 10 * 60 * 1000))) {
       return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
     }
-    if ((deps.persistenceStatus?.().pending ?? 0) >= 500) return res.status(503).json({error:"Room creation paused while storage recovers."});
+    if ((deps.persistenceStatus?.().pending ?? 0) >= 500) return res.status(503).json({ error: "Room creation paused while storage recovers." });
     const parsed = roomCreateSchema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Invalid room settings.", details: parsed.error.flatten() });
-    if (parsed.data.creator && ![...DEFAULT_TEAMS,...(parsed.data.extraTeams||[])].some(t=>t.code.toUpperCase()===parsed.data.creator!.teamCode)) return res.status(400).json({error:"Select a valid creator franchise."});
+    if (parsed.data.isPrivate && (!parsed.data.roomPasscode || parsed.data.roomPasscode.length < 4)) {
+      return res.status(400).json({ error: "Private rooms require a 4–32 character passcode." });
+    }
+    if (parsed.data.creator && ![...DEFAULT_TEAMS, ...(parsed.data.extraTeams || [])].some((t) => t.code.toUpperCase() === parsed.data.creator!.teamCode)) return res.status(400).json({ error: "Select a valid creator franchise." });
     let roomId = parsed.data.roomId || generateRoomCode();
     for (let attempt = 0; attempt < 5 && !parsed.data.roomId; attempt += 1) {
       if (!engine.hasRoom(roomId)) break;
@@ -231,32 +318,40 @@ export function registerRoomRoutes(
     }
     try {
       if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
-      const state = engine.createRoom(roomId, {
-        bidTimerSeconds: parsed.data.bidTimerSeconds,
-        startingPurseLakh: parsed.data.startingPurseLakh,
-        bidIncrementLakh: parsed.data.bidIncrementLakh,
-        maxSquadSize: parsed.data.maxSquadSize,
-        maxOverseasPlayers: parsed.data.maxOverseasPlayers,
-        auctionMode: parsed.data.auctionMode,
-        bidIncrementMode: parsed.data.bidIncrementMode,
-        autoAdvanceSeconds: parsed.data.autoAdvanceSeconds,
-        aiBotsEnabled: parsed.data.aiBotsEnabled,
-        webhookUrl: parsed.data.webhookUrl || undefined,
-        extraTeams: parsed.data.extraTeams,
+      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? hashRoomPasscode(roomId, parsed.data.roomPasscode) : undefined;
+      const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
+      const out = await runMutate(roomId, () => {
+        const state = engine.createRoom(
+          roomId,
+          {
+            bidTimerSeconds: parsed.data.bidTimerSeconds,
+            startingPurseLakh: parsed.data.startingPurseLakh,
+            bidIncrementLakh: parsed.data.bidIncrementLakh,
+            maxSquadSize: parsed.data.maxSquadSize,
+            maxOverseasPlayers: parsed.data.maxOverseasPlayers,
+            auctionMode: parsed.data.auctionMode,
+            bidIncrementMode: parsed.data.bidIncrementMode,
+            autoAdvanceSeconds: parsed.data.autoAdvanceSeconds,
+            aiBotsEnabled: parsed.data.aiBotsEnabled,
+            isPrivate: parsed.data.isPrivate,
+            webhookUrl: parsed.data.webhookUrl || undefined,
+            extraTeams: parsed.data.extraTeams,
+          },
+          { passcodeHash },
+        );
+        if (parsed.data.creator) {
+          const participantId = issueParticipantCredential(state.roomId);
+          const joined = engine.joinRoom(state.roomId, { ...parsed.data.creator, participantId, connected: false });
+          return { ...joined, participantCredential: participantId, ...(roomAccessToken ? { roomAccessToken } : {}) };
+        }
+        return { ...state, ...(roomAccessToken ? { roomAccessToken } : {}) };
       });
-      if (parsed.data.creator) {
-        const participantId=issueParticipantCredential(state.roomId);
-        const joined=engine.joinRoom(state.roomId,{...parsed.data.creator,participantId,connected:false});
-        res.setHeader("Cache-Control","no-store");
-        return res.status(201).json({...joined,participantCredential:participantId});
-      }
-      res.status(201).json(state);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(201).json(out);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
 
-
-
-  app.post("/api/rooms/:roomId/teams", (req, res) => {
+  app.post("/api/rooms/:roomId/teams", asyncRoute(async (req, res) => {
     const schema = z.object({
       code: z.string().min(2).max(5),
       name: z.string().min(2).max(32),
@@ -264,9 +359,10 @@ export function registerRoomRoutes(
     });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Provide a 2–5 char team code and 2–32 char team name." });
-    try { res.status(201).json(engine.addExpansionTeam(req.params.roomId, { ...parsed.data, participantId: readParticipantId(req) })); }
+    const pid = await readValidParticipantId(req);
+    try { res.status(201).json(await runMutate(String(req.params.roomId), () => engine.addExpansionTeam(String(req.params.roomId), { ...parsed.data, participantId: pid }))); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
-  });
+  }));
 
   app.post("/api/rooms/:roomId/join", asyncRoute(async (req, res) => {
     const schema = z.object({
@@ -279,56 +375,95 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "");
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     try {
-      const participantId = readParticipantId(req) || issueParticipantCredential(roomId);
-      const state = engine.joinRoom(roomId, { ...parsed.data, participantId, connected:false });
+      const existingPid = await readValidParticipantId(req);
+      const participantId = existingPid || issueParticipantCredential(roomId);
+      const state = await runMutate(roomId, () => engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false }));
       res.setHeader("Cache-Control", "no-store");
       res.json({ ...state, participantCredential: participantId });
     }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
 
-  app.post("/api/rooms/:roomId/chat", (req, res) => {
+  app.post("/api/rooms/:roomId/sessions/logout", asyncRoute(async (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const pid = await readValidParticipantId(req);
+    try {
+      const { revokedRawParticipantId, revokedSeatId, state } = await runMutate(roomId, () =>
+        engine.revokeParticipant(roomId, { actorParticipantId: pid, selfSignOut: true }),
+      );
+      await coordinator?.revokeToken(revokedRawParticipantId, roomId, revokedSeatId, "Signed out");
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ok: true, state });
+    } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
+  }));
+
+  app.post("/api/rooms/:roomId/participants/:seatId/revoke", asyncRoute(async (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const seatId = String(req.params.seatId || "");
+    const pid = await readValidParticipantId(req);
+    try {
+      const { revokedRawParticipantId, revokedSeatId, state } = await runMutate(roomId, () =>
+        engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false }),
+      );
+      await coordinator?.revokeToken(revokedRawParticipantId, roomId, revokedSeatId, "Revoked by room host");
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ok: true, state });
+    } catch (error) {
+      const msg = getErrorMessage(error);
+      res.status(msg.includes("host") ? 403 : 409).json({ error: msg });
+    }
+  }));
+
+  app.post("/api/rooms/:roomId/chat", asyncRoute(async (req, res) => {
     const schema = z.object({
       participantId: z.string().max(80).optional(),
       message: z.string().min(1).max(280),
     });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Message must be 1–280 characters." });
-    try { res.json(engine.postChat(req.params.roomId, readParticipantId(req), parsed.data.message)); }
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.postChat(String(req.params.roomId), pid, parsed.data.message))); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
-  });
+  }));
 
-  app.post("/api/rooms/:roomId/start", (req, res) => {
-    try { res.json(engine.start(req.params.roomId, readParticipantId(req))); }
+  app.post("/api/rooms/:roomId/start", asyncRoute(async (req, res) => {
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.start(String(req.params.roomId), pid))); }
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
-  });
-  app.post("/api/rooms/:roomId/pause", (req, res) => {
-    try { res.json(engine.pause(req.params.roomId, readParticipantId(req))); }
+  }));
+  app.post("/api/rooms/:roomId/pause", asyncRoute(async (req, res) => {
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.pause(String(req.params.roomId), pid))); }
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
-  });
-  app.post("/api/rooms/:roomId/resume", (req, res) => {
-    try { res.json(engine.resume(req.params.roomId, readParticipantId(req))); }
+  }));
+  app.post("/api/rooms/:roomId/resume", asyncRoute(async (req, res) => {
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.resume(String(req.params.roomId), pid))); }
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
-  });
-  app.post("/api/rooms/:roomId/end", (req, res) => {
-    try { res.json(engine.endAuction(req.params.roomId, readParticipantId(req))); }
+  }));
+  app.post("/api/rooms/:roomId/end", asyncRoute(async (req, res) => {
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.endAuction(String(req.params.roomId), pid))); }
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
-  });
-  app.post("/api/rooms/:roomId/bid", (req, res) => {
+  }));
+  app.post("/api/rooms/:roomId/bid", asyncRoute(async (req, res) => {
     const schema = z.object({ teamCode: z.string().min(2).max(5).toUpperCase(), playerId: z.string().min(1).max(120), amountLakh: z.number().int().positive() });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "teamCode is required." });
-    try { res.json(engine.bid(req.params.roomId, parsed.data.teamCode, readParticipantId(req), {playerId:parsed.data.playerId,amountLakh:parsed.data.amountLakh})); }
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.bid(String(req.params.roomId), parsed.data.teamCode, pid, { playerId: parsed.data.playerId, amountLakh: parsed.data.amountLakh }))); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
-  });
-  app.post("/api/rooms/:roomId/next", (req, res) => {
-    try { res.json(engine.next(req.params.roomId, readParticipantId(req))); }
+  }));
+  app.post("/api/rooms/:roomId/next", asyncRoute(async (req, res) => {
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.next(String(req.params.roomId), pid))); }
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
-  });
-  app.post("/api/rooms/:roomId/skip", (req, res) => {
-    try { res.json(engine.skip(req.params.roomId, readParticipantId(req))); }
+  }));
+  app.post("/api/rooms/:roomId/skip", asyncRoute(async (req, res) => {
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.skip(String(req.params.roomId), pid))); }
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
-  });
+  }));
 
   app.patch("/api/rooms/:roomId/settings", asyncRoute(async (req, res) => {
     const schema = z.object({
@@ -339,7 +474,8 @@ export function registerRoomRoutes(
     if (!parsed.success) return res.status(400).json({ error: "Bid timer must be between 5 and 60 seconds." });
     const roomId = String(req.params.roomId || "");
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
-    try { res.json(engine.updateSettings(roomId, { ...parsed.data, participantId: readParticipantId(req) })); }
+    const pid = await readValidParticipantId(req);
+    try { res.json(await runMutate(roomId, () => engine.updateSettings(roomId, { ...parsed.data, participantId: pid }))); }
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
   }));
 

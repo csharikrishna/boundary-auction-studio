@@ -12,6 +12,7 @@ import {
   Info,
   Layers,
   Link2,
+  Lock,
   Moon,
   Sun,
   Ticket,
@@ -57,6 +58,8 @@ export default function RoomLobby() {
   const [bidTimerSeconds, setBidTimerSeconds] = useState(10);
   const [bidIncrementMode, setBidIncrementMode] = useState<"ipl" | "fixed">("ipl");
   const [aiBotsEnabled, setAiBotsEnabled] = useState(false);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [roomPasscode, setRoomPasscode] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showCustomTeam, setShowCustomTeam] = useState(false);
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
@@ -149,6 +152,10 @@ export default function RoomLobby() {
       setError("Enter your manager name (at least 2 characters).");
       return;
     }
+    if (isPrivate && roomPasscode.trim().length < 4) {
+      setError("Private rooms require a passcode of at least 4 characters.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -164,6 +171,8 @@ export default function RoomLobby() {
         bidIncrementMode,
         autoAdvanceSeconds: 3,
         aiBotsEnabled,
+        isPrivate,
+        roomPasscode: isPrivate ? roomPasscode.trim() : undefined,
         webhookUrl: webhookUrl.trim() || undefined,
         extraTeams,
         creator: {managerName:cleanName,teamCode},
@@ -524,6 +533,17 @@ export default function RoomLobby() {
                   >
                     AI Rivals (Optional)
                   </button>
+                  <button
+                    type="button"
+                    className={`subopt-pill ${isPrivate ? "active" : ""}`}
+                    onClick={() => {
+                      setIsPrivate((v) => !v);
+                      if (!isPrivate) setShowAdvanced(true);
+                    }}
+                  >
+                    <Lock size={12} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }} />
+                    {isPrivate ? "Private Passcode On" : "Private Room"}
+                  </button>
                 </div>
                 <button
                   type="button"
@@ -536,6 +556,19 @@ export default function RoomLobby() {
 
               {showAdvanced && (
                 <div className="lobby-advanced-grid">
+                  {isPrivate && (
+                    <div className="lobby-field">
+                      <label htmlFor="room-passcode">ROOM PASSCODE (REQUIRED FOR PRIVATE)</label>
+                      <input
+                        id="room-passcode"
+                        type="password"
+                        maxLength={32}
+                        value={roomPasscode}
+                        onChange={(e) => setRoomPasscode(e.target.value)}
+                        placeholder="Min 4 characters..."
+                      />
+                    </div>
+                  )}
                   <div className="lobby-field">
                     <label htmlFor="custom-room-code">CUSTOM ROOM CODE (OPTIONAL)</label>
                     <input

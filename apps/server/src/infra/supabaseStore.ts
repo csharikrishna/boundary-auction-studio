@@ -1,10 +1,38 @@
 import type { ManifestPlayerRecord } from "../media/imageManifest.js";
 import type { Player, Purchase } from "../types.js";
 
+export interface RoomAuditEventRow<T = unknown> {
+  id: number;
+  version: number;
+  event_type: string;
+  actor_seat: string | null;
+  payload_json: Record<string, unknown>;
+  snapshot_json: T | null;
+  created_at: string;
+}
+
 export interface SupabaseStore {
   enabled: boolean;
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
   loadRoomSnapshot<T>(roomId: string): Promise<T | null>;
+  appendRoomEvent(entry: {
+    roomId: string;
+    version: number;
+    eventType: string;
+    actorSeat?: string | null;
+    payload: Record<string, unknown>;
+    snapshot?: unknown;
+  }): Promise<void>;
+  loadRoomEvents<T = unknown>(roomId: string, afterVersion?: number, limit?: number): Promise<RoomAuditEventRow<T>[]>;
+  revokeSession(record: {
+    tokenId: string;
+    roomId: string;
+    seatId?: string | null;
+    reason: string;
+    expiresAt: string;
+  }): Promise<void>;
+  loadActiveRevokedSessions(): Promise<Array<{ token_id: string; expires_at: string }>>;
+  isSessionRevoked(tokenId: string): Promise<boolean>;
   recordPurchase(roomId: string, purchase: Purchase): Promise<void>;
   saveImageOverride(playerId: string, playerName: string, manifestRecord: unknown, assets?: Record<string, string>): Promise<void>;
   loadImageOverrides(): Promise<Array<{record_json: ManifestPlayerRecord; assets_json: Record<string, string>}>>;
@@ -64,6 +92,11 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
       async loadRoomSnapshot() {
         return null;
       },
+      async appendRoomEvent() {},
+      async loadRoomEvents() { return []; },
+      async revokeSession() {},
+      async loadActiveRevokedSessions() { return []; },
+      async isSessionRevoked() { return false; },
       async recordPurchase() {},
       async saveImageOverride() {},
       async loadImageOverrides() { return []; },
@@ -100,6 +133,64 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
       } catch (error) {
         throw error;
       }
+    },
+
+    async appendRoomEvent(entry) {
+      const res = await checkedFetch(`${restRoot}/auction_room_events`, {
+        method: "POST",
+        headers: headers("return=minimal"),
+        body: JSON.stringify({
+          room_id: entry.roomId,
+          version: entry.version,
+          event_type: entry.eventType,
+          actor_seat: entry.actorSeat ?? null,
+          payload_json: entry.payload,
+          snapshot_json: entry.snapshot ?? null,
+        }),
+      });
+      await res.body?.cancel();
+    },
+
+    async loadRoomEvents<T = unknown>(roomId: string, afterVersion = 0, limit = 200): Promise<RoomAuditEventRow<T>[]> {
+      const cap = Math.min(500, Math.max(1, limit));
+      const res = await checkedFetch(
+        `${restRoot}/auction_room_events?room_id=eq.${encodeURIComponent(roomId)}&version=gt.${Math.max(0, Math.trunc(afterVersion))}&select=id,version,event_type,actor_seat,payload_json,snapshot_json,created_at&order=version.asc,id.asc&limit=${cap}`,
+        { method: "GET", headers: headers() },
+      );
+      return (await res.json()) as RoomAuditEventRow<T>[];
+    },
+
+    async revokeSession(record) {
+      const res = await checkedFetch(`${restRoot}/revoked_participant_sessions?on_conflict=token_id`, {
+        method: "POST",
+        headers: headers("resolution=merge-duplicates,return=minimal"),
+        body: JSON.stringify({
+          token_id: record.tokenId,
+          room_id: record.roomId,
+          seat_id: record.seatId ?? null,
+          reason: record.reason,
+          expires_at: record.expiresAt,
+        }),
+      });
+      await res.body?.cancel();
+    },
+
+    async loadActiveRevokedSessions() {
+      const nowIso = new Date().toISOString();
+      return readAll<{ token_id: string; expires_at: string }>(
+        `/revoked_participant_sessions?expires_at=gt.${encodeURIComponent(nowIso)}&select=token_id,expires_at&order=revoked_at.desc`,
+      );
+    },
+
+    async isSessionRevoked(tokenId) {
+      if (!tokenId) return false;
+      const nowIso = new Date().toISOString();
+      const res = await checkedFetch(
+        `${restRoot}/revoked_participant_sessions?token_id=eq.${encodeURIComponent(tokenId)}&expires_at=gt.${encodeURIComponent(nowIso)}&select=token_id&limit=1`,
+        { method: "GET", headers: headers() },
+      );
+      const rows = (await res.json()) as Array<{ token_id: string }>;
+      return rows.length > 0;
     },
 
     async recordPurchase(roomId, purchase) {

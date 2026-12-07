@@ -62,6 +62,18 @@ export function resolveStockPlayerImageSrc(): string {
   return ENV_CDN_URL ? `${ENV_CDN_URL}${STOCK_PLAYER_IMAGE_PATH}` : STOCK_PLAYER_IMAGE_PATH;
 }
 
+export class ApiError extends Error {
+  status: number;
+  requiresPasscode?: boolean;
+  revoked?: boolean;
+  constructor(message: string, status: number, extra?: { requiresPasscode?: boolean; revoked?: boolean }) {
+    super(message);
+    this.status = status;
+    this.requiresPasscode = extra?.requiresPasscode;
+    this.revoked = extra?.revoked;
+  }
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -72,10 +84,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
-      let pidHeaders: Record<string, string> = {};
+      const pidHeaders: Record<string, string> = {};
       if (roomMatch && typeof window !== "undefined") {
-        const pid = window.localStorage.getItem(`boundary-pid-${decodeURIComponent(roomMatch[1]).toUpperCase()}`);
-        if (pid) pidHeaders = { "x-participant-id": pid };
+        const roomKey = decodeURIComponent(roomMatch[1]).toUpperCase();
+        const pid = window.localStorage.getItem(`boundary-pid-${roomKey}`);
+        if (pid) pidHeaders["x-participant-id"] = pid;
+        const access = window.sessionStorage.getItem(`boundary-access-${roomKey}`);
+        if (access) pidHeaders["x-room-access"] = access;
       }
       const response = await fetch(`${resolveApiUrl()}${path}`, {
         ...init,
@@ -89,7 +104,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
           continue;
         }
         const body = await response.json().catch(() => ({}));
-        throw new Error(body.error || `Request failed (${response.status})`);
+        throw new ApiError(body.error || `Request failed (${response.status})`, response.status, {
+          requiresPasscode: Boolean(body.requiresPasscode),
+          revoked: Boolean(body.revoked),
+        });
       }
       return response.json() as Promise<T>;
     } catch (error) {
@@ -198,12 +216,28 @@ export const api = {
     bidIncrementMode: "fixed" | "ipl";
     autoAdvanceSeconds: number;
     aiBotsEnabled: boolean;
+    isPrivate?: boolean;
+    roomPasscode?: string;
     webhookUrl?: string;
     extraTeams?: CustomTeamConfig[];
   }) => {
-    const state=await request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) });
-    if(state.participantCredential&&typeof window!=="undefined")window.localStorage.setItem("boundary-pid-"+state.roomId,state.participantCredential);
+    const state = await request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) });
+    if (typeof window !== "undefined") {
+      if (state.participantCredential) window.localStorage.setItem("boundary-pid-" + state.roomId, state.participantCredential);
+      if (state.roomAccessToken) window.sessionStorage.setItem("boundary-access-" + state.roomId, state.roomAccessToken);
+    }
     return state;
+  },
+  unlockRoom: async (roomId: string, passcode: string) => {
+    const code = roomId.trim().toUpperCase();
+    const res = await request<{ ok: boolean; roomAccessToken?: string }>(`/api/rooms/${encodeURIComponent(code)}/unlock`, {
+      method: "POST",
+      body: JSON.stringify({ passcode }),
+    });
+    if (res.roomAccessToken && typeof window !== "undefined") {
+      window.sessionStorage.setItem(`boundary-access-${code}`, res.roomAccessToken);
+    }
+    return res;
   },
   addExpansionTeam: (roomId: string, payload: CustomTeamConfig) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/teams`, { method: "POST", body: JSON.stringify(payload) }),
@@ -212,6 +246,14 @@ export const api = {
     if (state.participantCredential && typeof window !== "undefined") window.localStorage.setItem(`boundary-pid-${roomId.toUpperCase()}`, state.participantCredential);
     return state;
   },
+  logoutSession: async (roomId: string) => {
+    const code = roomId.trim().toUpperCase();
+    const res = await request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/logout`, { method: "POST" });
+    if (typeof window !== "undefined") window.localStorage.removeItem(`boundary-pid-${code}`);
+    return res;
+  },
+  revokeParticipantSession: (roomId: string, seatId: string) =>
+    request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(seatId)}/revoke`, { method: "POST" }),
   postChat: (roomId: string, payload: { participantId: string; message: string }) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/chat`, { method: "POST", body: JSON.stringify(payload) }),
   start: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/start`, { method: "POST" }),

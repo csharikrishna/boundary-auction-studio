@@ -8,13 +8,14 @@ import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
 import multer from "multer";
 import { Server } from "socket.io";
-import { AuctionEngine, type PersistedRoomSnapshot } from "./auction/engine.js";
+import { AuctionEngine, type EngineAuditEvent, type PersistedRoomSnapshot } from "./auction/engine.js";
 import { DataRepository } from "./data/repository.js";
 import { registerImageRoutes } from "./http/imageRoutes.js";
 import { registerRoomRoutes } from "./http/roomRoutes.js";
 import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
+import { RoomCoordinator } from "./infra/roomCoordinator.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
 import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
 
@@ -90,11 +91,36 @@ engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
     if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
   }
 });
+// Durable append-only audit event queue with non-blocking retry.
+const pendingEvents: EngineAuditEvent[] = [];
+let eventFlushInFlight: Promise<void> | null = null;
+let failedEventWrites = 0;
+
+async function flushEvents(): Promise<void> {
+  if (eventFlushInFlight || !supabase.enabled || !pendingEvents.length) return eventFlushInFlight ?? undefined;
+  eventFlushInFlight = (async () => {
+    while (pendingEvents.length) {
+      const next = pendingEvents[0];
+      try {
+        await supabase.appendRoomEvent(next);
+        pendingEvents.shift();
+        failedEventWrites = 0;
+      } catch {
+        failedEventWrites += 1;
+        console.error("Audit event log write failed for room:", next.roomId);
+        break;
+      }
+    }
+  })().finally(() => { eventFlushInFlight = null; });
+  return eventFlushInFlight;
+}
+
 const persistenceInterval = setInterval(() => {
   for (const roomId of dirty.keys()) {
     if (inFlight.size >= 4) break;
     if (Date.now() - (lastPersistError.get(roomId) || 0) >= 5000) void flushRoom(roomId);
   }
+  if (pendingEvents.length) void flushEvents();
 }, 750).unref();
 
 const restoreInFlight = new Map<string, Promise<void>>();
@@ -116,12 +142,41 @@ async function restoreRoom(roomId: string): Promise<void> {
       engine.hydrateRoomSnapshot(latest);
       if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
     }
+    if (supabase.enabled) {
+      try {
+        const baseVer = engine.getRoomVersion(id);
+        const trailing = await supabase.loadRoomEvents<PersistedRoomSnapshot>(id, baseVer, 200);
+        if (trailing.length && !engine.hasRoom(id)) {
+          const firstWithSnap = trailing.find((e) => e.snapshot_json?.state);
+          if (firstWithSnap?.snapshot_json) engine.hydrateRoomSnapshot(firstWithSnap.snapshot_json);
+        }
+        if (trailing.length && engine.hasRoom(id) && engine.replayRecoveryEvents(id, trailing)) {
+          const repaired = engine.exportRoomSnapshot(id);
+          if (repaired) dirty.set(id, repaired);
+        }
+      } catch (err) {
+        console.warn("Could not replay trailing audit events for", id, err instanceof Error ? err.message : err);
+      }
+    }
   })().finally(() => {
     restoreInFlight.delete(id);
   });
   restoreInFlight.set(id, task);
   return task;
 }
+
+const coordinator = new RoomCoordinator({
+  engine,
+  cache,
+  supabase,
+  onAuditEvent: (event) => {
+    if (!supabase.enabled) return;
+    if (pendingEvents.length < 2000) pendingEvents.push(event);
+    if (!eventFlushInFlight && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
+      void flushEvents();
+    }
+  },
+});
 
 const app = express();
 app.disable("x-powered-by");
@@ -131,13 +186,14 @@ app.use((_req, res, next) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   if (env.nodeEnv === "production") res.setHeader("Strict-Transport-Security", "max-age=31536000");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   next();
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id"] }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",
@@ -178,7 +234,13 @@ registerRoomRoutes(app, {
   supabase,
   resolvePrimary,
   restoreRoom,
-  persistenceStatus: () => ({pending:dirty.size,failed:lastPersistError.size}),
+  coordinator,
+  persistenceStatus: () => ({
+    pending: dirty.size,
+    failed: lastPersistError.size,
+    pendingEvents: pendingEvents.length,
+    failedEvents: failedEventWrites,
+  }),
 });
 
 const httpServer = createServer(app);
@@ -196,7 +258,8 @@ const io = new Server(httpServer, {
   pingTimeout: 8000,
 });
 
-registerSocketGateway(io, engine, restoreRoom);
+await coordinator.init(io);
+registerSocketGateway(io, engine, restoreRoom, coordinator);
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const msg = getErrorMessage(error);
@@ -206,7 +269,7 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   res.status(500).json({ error: "Unexpected server error." });
 });
 
-const tickInterval = setInterval(() => engine.tick(), 250).unref();
+const tickInterval = setInterval(() => void coordinator.runTickCycle(), 250).unref();
 
 const shutdown = async () => {
   clearInterval(tickInterval);
@@ -215,11 +278,13 @@ const shutdown = async () => {
     (async () => {
       await Promise.allSettled(inFlight.values());
       await Promise.allSettled([...dirty.keys()].map(flushRoom));
+      await flushEvents();
     })(),
     new Promise(resolve => setTimeout(resolve, 8000))
   ]);
   if (dirty.size) console.error("Shutdown with unsaved rooms:", dirty.size);
   io.disconnectSockets(true);
+  await coordinator.close();
   await cache.close();
   httpServer.close(() => process.exit(0));
 };

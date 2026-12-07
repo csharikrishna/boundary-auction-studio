@@ -1,5 +1,6 @@
-import type { Server } from "socket.io";
-import { verifyParticipantCredential } from "../infra/participantSession.js";
+import type { Server, Socket } from "socket.io";
+import { getParticipantTokenId, verifyParticipantCredential, verifyRoomAccessToken } from "../infra/participantSession.js";
+import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
 
@@ -9,19 +10,34 @@ export function registerSocketGateway(
   io: Server,
   engine: AuctionEngine,
   restoreRoom?: (roomId: string) => Promise<void>,
+  coordinator?: RoomCoordinator,
 ): void {
   const hasListeners = (roomId: string) => (io.sockets.adapter.rooms.get(roomId)?.size || 0) > 0;
+  const socketsByTokenId = new Map<string, Set<Socket>>();
+
+  coordinator?.onTokenRevoked((tokenId, reason) => {
+    const victims = socketsByTokenId.get(tokenId);
+    if (!victims) return;
+    for (const victim of [...victims]) {
+      victim.emit("room:error", { message: reason || "Session revoked.", revoked: true });
+      victim.disconnect(true);
+    }
+    socketsByTokenId.delete(tokenId);
+  });
 
   engine.on("update", (roomId: string, state: unknown) => {
     if (hasListeners(roomId)) io.to(roomId).emit("room:state", state);
+    if (coordinator) void coordinator.publishFanout("update", roomId, state);
   });
 
   engine.on("bidTick", (roomId: string, delta: unknown) => {
     if (hasListeners(roomId)) io.to(roomId).emit("room:bid_tick", delta);
+    if (coordinator) void coordinator.publishFanout("bidTick", roomId, delta);
   });
 
   engine.on("chat", (roomId: string, message: unknown) => {
     if (hasListeners(roomId)) io.to(roomId).emit("room:chat", message);
+    if (coordinator) void coordinator.publishFanout("chat", roomId, message);
   });
 
   const presence = new Map<string, Set<string>>();
@@ -39,11 +55,20 @@ export function registerSocketGateway(
     if (io.engine.clientsCount > 1500) { socket.disconnect(true); return; }
     let boundRoomId = "";
     let boundParticipantId = "";
+    let boundTokenId = "";
     let joinGeneration = 0;
     const actionTimestamps: number[] = [];
     const joinTimestamps: number[] = [];
     const presenceKey = (room: string, pid: string) => JSON.stringify([room, pid]);
+    const untrackToken = () => {
+      if (!boundTokenId) return;
+      const set = socketsByTokenId.get(boundTokenId);
+      set?.delete(socket);
+      if (set && !set.size) socketsByTokenId.delete(boundTokenId);
+      boundTokenId = "";
+    };
     const detach = () => {
+      untrackToken();
       if (!boundRoomId) return;
       if (boundParticipantId) {
         const key = presenceKey(boundRoomId, boundParticipantId);
@@ -69,20 +94,39 @@ export function registerSocketGateway(
       return true;
     };
 
-    socket.on("room:join", async (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
+    socket.on("room:join", async (payload: { roomId?: string; participantId?: string; roomAccessToken?: string }, ack?: SocketAck) => {
       if (!allowBurst(joinTimestamps, 10, 10000)) { ack?.({ ok: false, error: "Too many room joins." }); return; }
       const roomId = String(payload?.roomId || "STARTER").trim().toUpperCase();
-      const participantId = verifyParticipantCredential(roomId, payload?.participantId);
+      const rawPid = verifyParticipantCredential(roomId, payload?.participantId);
       const generation = ++joinGeneration;
       try {
         if (restoreRoom && !engine.hasRoom(roomId)) {
           await restoreRoom(roomId);
+        }
+        const participantId = rawPid && coordinator && (await coordinator.isTokenRevoked(rawPid)) ? "" : rawPid;
+        if (rawPid && !participantId) {
+          const msg = "Your session has been revoked. Please rejoin the room.";
+          socket.emit("room:error", { message: msg, revoked: true });
+          ack?.({ ok: false, error: msg });
+          return;
+        }
+        if (engine.hasRoom(roomId) && engine.isPrivateRoom(roomId) && !participantId && !verifyRoomAccessToken(roomId, payload?.roomAccessToken)) {
+          const msg = "This room is private. Enter the room passcode first.";
+          socket.emit("room:error", { message: msg });
+          ack?.({ ok: false, error: msg });
+          return;
         }
         if (generation !== joinGeneration || !socket.connected) return;
         const state = engine.getState(roomId, participantId || undefined);
         if (boundRoomId !== roomId || boundParticipantId !== participantId) detach();
         boundRoomId = roomId;
         boundParticipantId = participantId;
+        if (participantId) {
+          boundTokenId = getParticipantTokenId(participantId);
+          const set = socketsByTokenId.get(boundTokenId) || new Set<Socket>();
+          set.add(socket);
+          socketsByTokenId.set(boundTokenId, set);
+        }
         await socket.join(roomId);
         if (generation !== joinGeneration || !socket.connected) return;
         if (participantId) {
@@ -102,16 +146,24 @@ export function registerSocketGateway(
     });
 
     const runWsAction = (fn: () => void, ack?: SocketAck) => {
-      try {
-        if (!boundRoomId || !boundParticipantId) throw new Error("Join a team before performing this action.");
-        if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId,boundParticipantId))) throw new Error("Too many room actions.");
-        fn();
-        ack?.({ ok: true });
-      } catch (error) {
-        const msg = getErrorMessage(error);
-        socket.emit("room:error", { message: msg });
-        ack?.({ ok: false, error: msg });
-      }
+      void (async () => {
+        try {
+          if (!boundRoomId || !boundParticipantId) throw new Error("Join a team before performing this action.");
+          if (coordinator && (await coordinator.isTokenRevoked(boundParticipantId))) {
+            socket.emit("room:error", { message: "Session revoked.", revoked: true });
+            socket.disconnect(true);
+            throw new Error("Session revoked.");
+          }
+          if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId, boundParticipantId))) throw new Error("Too many room actions.");
+          if (coordinator) await coordinator.withRoomMutation(boundRoomId, fn);
+          else fn();
+          ack?.({ ok: true });
+        } catch (error) {
+          const msg = getErrorMessage(error);
+          socket.emit("room:error", { message: msg });
+          ack?.({ ok: false, error: msg });
+        }
+      })();
     };
 
     socket.on("auction:bid", (payload: { roomId?: string; teamCode?: string; participantId?: string; playerId?: string; amountLakh?: number }, ack?: SocketAck) => {
