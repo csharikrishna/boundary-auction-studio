@@ -34,3 +34,7 @@ create table if not exists public.player_image_overrides (
   record_json jsonb not null,
   updated_at timestamptz not null default now()
 );
+
+grant usage on schema public to service_role;
+grant all privileges on table public.auction_rooms, public.auction_purchases, public.player_image_overrides to service_role;
+grant usage, select on all sequences in schema public to service_role;
