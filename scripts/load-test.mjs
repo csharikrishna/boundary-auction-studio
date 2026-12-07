@@ -57,11 +57,13 @@ const clients = [];
 
 try {
   const latencies = [];
+  const creationLatencies = [];
   const startedAt = Date.now();
 
   await Promise.all(
     Array.from({ length: ROOM_COUNT }, async (_, roomIdx) => {
       const roomId = `LOAD${roomIdx + 1}`;
+      const createStarted = performance.now();
       const createRes = await fetch(`${base}/api/rooms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -72,7 +74,7 @@ try {
           bidIncrementLakh: 20,
           maxSquadSize: 25,
           maxOverseasPlayers: 8,
-          auctionMode: "quick",
+          auctionMode: ["quick", "mini", "mega"][roomIdx % 3],
           bidIncrementMode: "ipl",
           autoAdvanceSeconds: 2,
           aiBotsEnabled: false,
@@ -81,6 +83,8 @@ try {
       });
       assert.equal(createRes.status, 201);
       const hostData = await createRes.json();
+      creationLatencies.push(performance.now() - createStarted);
+      assert.ok(createRes.headers.get('server-timing')?.includes('recovery;dur='));
 
       const roomClients = [];
       for (let tIdx = 0; tIdx < TEAMS.length; tIdx += 1) {
@@ -148,6 +152,8 @@ try {
     }),
   );
 
+  creationLatencies.sort((a,b)=>a-b);
+  console.log(`Local room creation (memory-only, mixed formats): n=${creationLatencies.length}, p50=${creationLatencies[Math.floor(creationLatencies.length*0.5)].toFixed(1)}ms, p95=${creationLatencies[Math.floor(creationLatencies.length*0.95)].toFixed(1)}ms`);
   latencies.sort((a, b) => a - b);
   const p50 = latencies[Math.floor(latencies.length * 0.5)] || 0;
   const p95 = latencies[Math.floor(latencies.length * 0.95)] || 0;

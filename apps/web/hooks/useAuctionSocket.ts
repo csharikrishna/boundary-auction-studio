@@ -32,12 +32,25 @@ export function useAuctionSocket({
   const [busy, setBusy] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const versionRef = useRef(0);
+  const participantIdRef = useRef(participantId);
+  const applyRoomStateRef = useRef(applyRoomState);
+  const onViewerSeatIdRef = useRef(onViewerSeatId);
+  const onSessionRevokedRef = useRef(onSessionRevoked);
+  const showToastRef = useRef(showToast);
+
+  participantIdRef.current = participantId;
+  applyRoomStateRef.current = applyRoomState;
+  onViewerSeatIdRef.current = onViewerSeatId;
+  onSessionRevokedRef.current = onSessionRevoked;
+  showToastRef.current = showToast;
+
+  const readAccessToken = useCallback(
+    () => (typeof window !== "undefined" ? window.sessionStorage.getItem(`boundary-access-${normalizedRoomId}`) || "" : ""),
+    [normalizedRoomId],
+  );
 
   useEffect(() => {
     if (!enabled) return;
-    const readAccessToken = () =>
-      typeof window !== "undefined" ? window.sessionStorage.getItem(`boundary-access-${normalizedRoomId}`) || "" : "";
-
     const socket = io(resolveSocketUrl(), {
       transports: ["websocket", "polling"],
       reconnectionAttempts: 20,
@@ -48,13 +61,21 @@ export function useAuctionSocket({
     });
     socketRef.current = socket;
 
+    const joinActiveRoom = () => {
+      socket.emit(
+        "room:join",
+        { roomId: normalizedRoomId, participantId: participantIdRef.current, roomAccessToken: readAccessToken() },
+        (ack?: WsAck) => {
+          setConnected(Boolean(ack?.ok));
+          if (ack?.viewerSeatId) onViewerSeatIdRef.current?.(ack.viewerSeatId);
+          if (!ack?.ok) showToastRef.current(ack?.error || "Could not join live room.");
+        },
+      );
+    };
+
     socket.on("connect", () => {
       versionRef.current = 0;
-      socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() }, (ack?: WsAck) => {
-        setConnected(Boolean(ack?.ok));
-        if (ack?.viewerSeatId) onViewerSeatId?.(ack.viewerSeatId);
-        if (!ack?.ok) showToast(ack?.error || "Could not join live room.");
-      });
+      joinActiveRoom();
     });
     socket.on("disconnect", () => setConnected(false));
     versionRef.current = 0;
@@ -62,12 +83,12 @@ export function useAuctionSocket({
       if (state.roomId !== normalizedRoomId || (state.version ?? 0) < versionRef.current) return;
       const initial=versionRef.current===0;
       versionRef.current = state.version ?? 0;
-      applyRoomState(state, initial);
+      applyRoomStateRef.current(state, initial);
     });
     socket.on("room:bid_tick", (delta: BidTickDelta) => {
       if (delta.roomId !== normalizedRoomId || delta.version <= versionRef.current) return;
       if (!versionRef.current || delta.version !== versionRef.current + 1) {
-        socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() });
+        joinActiveRoom();
         return;
       }
       versionRef.current = delta.version;
@@ -111,10 +132,10 @@ export function useAuctionSocket({
     });
     socket.on("room:error", (err: { message?: string; revoked?: boolean }) => {
       if (err?.revoked) {
-        onSessionRevoked?.(err.message || "Your session was revoked.");
+        onSessionRevokedRef.current?.(err.message || "Your session was revoked.");
         return;
       }
-      if (err?.message) showToast(err.message);
+      if (err?.message) showToastRef.current(err.message);
     });
 
     return () => {
@@ -122,7 +143,20 @@ export function useAuctionSocket({
       socketRef.current = null;
       setConnected(false);
     };
-  }, [enabled, normalizedRoomId, participantId, applyRoomState, onViewerSeatId, onSessionRevoked, setRoom, showToast]);
+  }, [enabled, normalizedRoomId, readAccessToken, setRoom]);
+
+  useEffect(() => {
+    const socket = socketRef.current;
+    if (!enabled || !socket || !socket.connected) return;
+    socket.emit(
+      "room:join",
+      { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() },
+      (ack?: WsAck) => {
+        setConnected(Boolean(ack?.ok));
+        if (ack?.viewerSeatId) onViewerSeatIdRef.current?.(ack.viewerSeatId);
+      },
+    );
+  }, [enabled, normalizedRoomId, participantId, readAccessToken]);
 
   const emitWsOrRest = useCallback(
     async (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<RoomState>) => {
@@ -142,7 +176,7 @@ export function useAuctionSocket({
         } catch (err) {
           if (err instanceof Error && err.message === "ws-timeout") {
             showToast("Action confirmation lost. Refreshing room; check the result before retrying.");
-            socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: window.sessionStorage.getItem(`boundary-access-${normalizedRoomId}`) || "" });
+            socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() });
           } else showToast(err instanceof Error ? err.message : "Action failed.");
           return;
         } finally {
@@ -159,7 +193,7 @@ export function useAuctionSocket({
         setBusy(false);
       }
     },
-    [applyRoomState, showToast, normalizedRoomId, participantId, connected],
+    [applyRoomState, showToast, normalizedRoomId, participantId, connected, readAccessToken],
   );
 
   const sendChatWsOrRest = useCallback(
@@ -182,10 +216,14 @@ export function useAuctionSocket({
   );
 
   const emitRoomJoin = useCallback(() => {
-    socketRef.current?.emit("room:join", { roomId: normalizedRoomId, participantId }, (ack?: WsAck) => {
-      if (ack?.viewerSeatId) onViewerSeatId?.(ack.viewerSeatId);
-    });
-  }, [normalizedRoomId, participantId, onViewerSeatId]);
+    socketRef.current?.emit(
+      "room:join",
+      { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() },
+      (ack?: WsAck) => {
+        if (ack?.viewerSeatId) onViewerSeatId?.(ack.viewerSeatId);
+      },
+    );
+  }, [normalizedRoomId, participantId, onViewerSeatId, readAccessToken]);
 
   return { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin };
 }
