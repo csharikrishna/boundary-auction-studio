@@ -293,9 +293,8 @@ export class AuctionEngine extends EventEmitter {
 
   private assertHost(state: RoomState, participantId?: string, message = "Only the room host can perform this action."): void {
     if (participantId === undefined) return;
-    if (!state.hostParticipantId) return;
     const clean = participantId.trim();
-    if (!clean || clean !== state.hostParticipantId) {
+    if (!state.hostParticipantId || !clean || clean !== state.hostParticipantId) {
       throw new Error(message);
     }
   }

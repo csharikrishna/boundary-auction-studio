@@ -182,9 +182,11 @@ const io = new Server(httpServer, {
 registerSocketGateway(io, engine, restoreRoom);
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  const msg = getErrorMessage(error);
+  if (msg.includes("CORS policy")) return res.status(403).json({ error: msg });
   console.error(error);
   if (error instanceof multer.MulterError) return res.status(400).json({ error: error.message });
-  res.status(500).json({ error: getErrorMessage(error) });
+  res.status(500).json({ error: msg });
 });
 
 const tickInterval = setInterval(() => engine.tick(), 250).unref();

@@ -3,6 +3,7 @@ import multer from "multer";
 import ExcelJS from "exceljs";
 import { z } from "zod";
 import type { AuctionEngine } from "../auction/engine.js";
+import { isSafeWebhookUrl } from "../auction/rules.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
 import type { CacheClient } from "../infra/redisCache.js";
@@ -24,7 +25,13 @@ const roomCreateSchema = z.object({
   bidIncrementMode: z.enum(["fixed", "ipl"]).default("ipl"),
   autoAdvanceSeconds: z.number().int().min(0).max(15).default(3),
   aiBotsEnabled: z.boolean().default(false),
-  webhookUrl: z.string().url().max(300).optional().or(z.literal("")),
+  webhookUrl: z
+    .string()
+    .url()
+    .max(300)
+    .refine((val) => isSafeWebhookUrl(val), "Webhook URL must be a public https:// endpoint.")
+    .optional()
+    .or(z.literal("")),
   extraTeams: z
     .array(
       z.object({
