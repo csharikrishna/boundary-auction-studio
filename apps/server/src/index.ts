@@ -141,9 +141,10 @@ async function restoreRoom(roomId: string): Promise<void> {
   const task = (async () => {
     // Independent reads: preserve newest-version selection and existing recovery
     // semantics, but do not make the DB wait for a cache round-trip.
-    const [redisRead, dbRead] = await Promise.allSettled([
+    const [redisRead, dbRead, trailingRead] = await Promise.allSettled([
       dirty.has(id) ? Promise.resolve(dirty.get(id)!) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
       supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id),
+      supabase.enabled ? supabase.loadRoomEvents<PersistedRoomSnapshot>(id, 0, 200) : Promise.resolve([]),
     ]);
     if (redisRead.status === "rejected") throw redisRead.reason;
     const fromRedis = dirty.get(id) ?? redisRead.value;
@@ -157,20 +158,18 @@ async function restoreRoom(roomId: string): Promise<void> {
       engine.hydrateRoomSnapshot(latest);
       if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
     }
-    if (supabase.enabled) {
-      try {
-        const baseVer = engine.getRoomVersion(id);
-        const trailing = await supabase.loadRoomEvents<PersistedRoomSnapshot>(id, baseVer, 200);
-        if (trailing.length && !engine.hasRoom(id)) {
-          const firstWithSnap = trailing.find((e) => e.snapshot_json?.state);
-          if (firstWithSnap?.snapshot_json) engine.hydrateRoomSnapshot(firstWithSnap.snapshot_json);
-        }
-        if (trailing.length && engine.hasRoom(id) && engine.replayRecoveryEvents(id, trailing)) {
-          const repaired = engine.exportRoomSnapshot(id);
-          if (repaired) dirty.set(id, repaired);
-        }
-      } catch (err) {
-        console.warn("Could not replay trailing audit events for", id, err instanceof Error ? err.message : err);
+    if (trailingRead.status === "fulfilled" && trailingRead.value.length) {
+      const baseVer = engine.getRoomVersion(id);
+      const trailing = trailingRead.value.filter((e) => e.version > baseVer);
+      if (trailing.length && !engine.hasRoom(id)) {
+        const firstWithSnap = trailing.find((e) => e.snapshot_json?.state);
+        if (firstWithSnap?.snapshot_json) engine.hydrateRoomSnapshot(firstWithSnap.snapshot_json);
+      }
+      const nextBaseVer = engine.getRoomVersion(id);
+      const toReplay = trailing.filter((e) => e.version > nextBaseVer);
+      if (toReplay.length && engine.hasRoom(id) && engine.replayRecoveryEvents(id, toReplay)) {
+        const repaired = engine.exportRoomSnapshot(id);
+        if (repaired) dirty.set(id, repaired);
       }
     }
   })().finally(() => {
@@ -208,7 +207,7 @@ app.use((_req, res, next) => {
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access"] }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",

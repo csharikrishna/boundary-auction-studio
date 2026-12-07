@@ -71,8 +71,9 @@ export function registerRoomRoutes(
   },
 ): void {
   const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator } = deps;
-  const runMutate = async <T>(roomId: string, fn: () => T): Promise<T> =>
-    coordinator ? coordinator.withRoomMutation(roomId, fn) : fn();
+  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean }): Promise<T> =>
+    coordinator ? coordinator.withRoomMutation(roomId, fn, opts) : fn();
+  const localIdempotency = new Map<string, { expiresAt: number; payload: Record<string, unknown> }>();
 
   app.get("/health", asyncRoute(async (_req, res) => {
     const cacheAlive = cache.mode === "redis" ? await cache.ping() : true;
@@ -219,6 +220,7 @@ export function registerRoomRoutes(
           status: String(req.query.status || "pending"),
           category: String(req.query.category || "all"),
           q: String(req.query.q || "").slice(0, 100),
+          sortBy: String(req.query.sortBy || "order"),
           limit: Math.min(24, Math.max(1, Number(req.query.limit || 24))),
           offset: Math.max(0, Number(req.query.offset || 0)),
         }),
@@ -302,10 +304,6 @@ export function registerRoomRoutes(
   app.post("/api/rooms", asyncRoute(async (req, res) => {
     const started = performance.now();
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
-    if (!(await cache.consumeRateLimit("create:" + clientIp, 8, 10 * 60 * 1000))) {
-      return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
-    }
-    const rateMs = performance.now() - started;
     if ((deps.persistenceStatus?.().pending ?? 0) >= 500) return res.status(503).json({ error: "Room creation paused while storage recovers." });
     const parsed = roomCreateSchema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Invalid room settings.", details: parsed.error.flatten() });
@@ -313,46 +311,90 @@ export function registerRoomRoutes(
       return res.status(400).json({ error: "Private rooms require a 4–32 character passcode." });
     }
     if (parsed.data.creator && ![...DEFAULT_TEAMS, ...(parsed.data.extraTeams || [])].some((t) => t.code.toUpperCase() === parsed.data.creator!.teamCode)) return res.status(400).json({ error: "Select a valid creator franchise." });
+
+    const rawIdemKey = String(req.header("x-idempotency-key") || "").trim().slice(0, 64);
+    const idemCacheKey = /^[a-zA-Z0-9_-]{8,64}$/.test(rawIdemKey) ? `boundary:create:idem:${clientIp}:${rawIdemKey}` : "";
+    if (idemCacheKey) {
+      const localHit = localIdempotency.get(idemCacheKey);
+      if (localHit && localHit.expiresAt > Date.now()) {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Idempotent-Replay", "true");
+        return res.status(201).json(localHit.payload);
+      }
+      const prior = await cache.getJson<Record<string, unknown>>(idemCacheKey);
+      if (prior) {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Idempotent-Replay", "true");
+        return res.status(201).json(prior);
+      }
+    }
+
     let roomId = parsed.data.roomId || generateRoomCode();
     for (let attempt = 0; attempt < 5 && !parsed.data.roomId; attempt += 1) {
       if (!engine.hasRoom(roomId)) break;
       roomId = generateRoomCode();
     }
+
     try {
-      const recoveryStarted = performance.now();
-      if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
-      const recoveryMs = performance.now() - recoveryStarted;
+      const precheckStarted = performance.now();
+      let rateMs = 0;
+      let recoveryMs = 0;
+      const [rateOk] = await Promise.all([
+        cache.consumeRateLimit("create:" + clientIp, 8, 10 * 60 * 1000).then((ok) => {
+          rateMs = performance.now() - precheckStarted;
+          return ok;
+        }),
+        (engine.hasRoom(roomId) ? Promise.resolve() : restoreRoom(roomId)).then(() => {
+          recoveryMs = performance.now() - precheckStarted;
+        }),
+      ]);
+      const precheckMs = performance.now() - precheckStarted;
+      if (!rateOk) {
+        return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
+      }
       const mutationStarted = performance.now();
       const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? hashRoomPasscode(roomId, parsed.data.roomPasscode) : undefined;
       const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
-      const out = await runMutate(roomId, () => {
-        const state = engine.createRoom(
-          roomId,
-          {
-            bidTimerSeconds: parsed.data.bidTimerSeconds,
-            startingPurseLakh: parsed.data.startingPurseLakh,
-            bidIncrementLakh: parsed.data.bidIncrementLakh,
-            maxSquadSize: parsed.data.maxSquadSize,
-            maxOverseasPlayers: parsed.data.maxOverseasPlayers,
-            auctionMode: parsed.data.auctionMode,
-            bidIncrementMode: parsed.data.bidIncrementMode,
-            autoAdvanceSeconds: parsed.data.autoAdvanceSeconds,
-            aiBotsEnabled: parsed.data.aiBotsEnabled,
-            isPrivate: parsed.data.isPrivate,
-            webhookUrl: parsed.data.webhookUrl || undefined,
-            extraTeams: parsed.data.extraTeams,
-          },
-          { passcodeHash },
-        );
-        if (parsed.data.creator) {
-          const participantId = issueParticipantCredential(state.roomId);
-          const joined = engine.joinRoom(state.roomId, { ...parsed.data.creator, participantId, connected: false });
-          return { ...joined, participantCredential: participantId, ...(roomAccessToken ? { roomAccessToken } : {}) };
-        }
-        return { ...state, ...(roomAccessToken ? { roomAccessToken } : {}) };
-      });
+      const out = await runMutate(
+        roomId,
+        () => {
+          const state = engine.createRoom(
+            roomId,
+            {
+              bidTimerSeconds: parsed.data.bidTimerSeconds,
+              startingPurseLakh: parsed.data.startingPurseLakh,
+              bidIncrementLakh: parsed.data.bidIncrementLakh,
+              maxSquadSize: parsed.data.maxSquadSize,
+              maxOverseasPlayers: parsed.data.maxOverseasPlayers,
+              auctionMode: parsed.data.auctionMode,
+              bidIncrementMode: parsed.data.bidIncrementMode,
+              autoAdvanceSeconds: parsed.data.autoAdvanceSeconds,
+              aiBotsEnabled: parsed.data.aiBotsEnabled,
+              isPrivate: parsed.data.isPrivate,
+              webhookUrl: parsed.data.webhookUrl || undefined,
+              extraTeams: parsed.data.extraTeams,
+            },
+            { passcodeHash },
+          );
+          if (parsed.data.creator) {
+            const participantId = issueParticipantCredential(state.roomId);
+            const joined = engine.joinRoom(state.roomId, { ...parsed.data.creator, participantId, connected: false });
+            return { ...joined, participantCredential: participantId, ...(roomAccessToken ? { roomAccessToken } : {}) };
+          }
+          return { ...state, ...(roomAccessToken ? { roomAccessToken } : {}) };
+        },
+        { skipPreRead: true },
+      );
+      if (idemCacheKey) {
+        if (localIdempotency.size >= 500) localIdempotency.clear();
+        localIdempotency.set(idemCacheKey, { expiresAt: Date.now() + 60_000, payload: out as Record<string, unknown> });
+        void cache.setJson(idemCacheKey, out, 60);
+      }
       const mutationMs = performance.now() - mutationStarted;
-      res.setHeader("Server-Timing", `rate;dur=${rateMs.toFixed(1)}, recovery;dur=${recoveryMs.toFixed(1)}, mutation;dur=${mutationMs.toFixed(1)}, total;dur=${(performance.now()-started).toFixed(1)}`);
+      res.setHeader(
+        "Server-Timing",
+        `rate;dur=${rateMs.toFixed(1)}, recovery;dur=${recoveryMs.toFixed(1)}, mutation;dur=${mutationMs.toFixed(1)}, total;dur=${(performance.now() - started).toFixed(1)}, precheck;dur=${precheckMs.toFixed(1)}`,
+      );
       res.setHeader("Cache-Control", "no-store");
       res.status(201).json(out);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }

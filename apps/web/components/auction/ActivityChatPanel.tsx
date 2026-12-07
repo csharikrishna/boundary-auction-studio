@@ -17,13 +17,24 @@ export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelP
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
   const [filter, setFilter] = useState<"all" | "auction" | "chat">("all");
   const [awayFromLive, setAwayFromLive] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const pinnedRef = useRef(true);
+  const lastSeenKeyRef = useRef("");
   const chronologicalFeed = feedItems.filter((item) => filter === "all" || (filter === "chat" ? item.kind === "chat" : item.kind === "event")).slice(0, 75).reverse();
   const latestItemKey = chronologicalFeed.length ? chronologicalFeed[chronologicalFeed.length - 1].id : "";
 
   useEffect(() => {
     const el = feedScrollRef.current;
-    if (!el || !pinnedRef.current) return;
+    if (!el) return;
+    if (!pinnedRef.current) {
+      if (latestItemKey && latestItemKey !== lastSeenKeyRef.current) {
+        setUnreadCount((c) => c + 1);
+        lastSeenKeyRef.current = latestItemKey;
+      }
+      return;
+    }
+    lastSeenKeyRef.current = latestItemKey;
+    setUnreadCount(0);
     const raf = window.requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
@@ -35,10 +46,10 @@ export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelP
   const content = (
     <>
       <div className="feed-filter-bar" aria-label="Activity filters">
-        {(["all","auction","chat"] as const).map((key) => <button key={key} type="button" aria-pressed={filter===key} onClick={() => { pinnedRef.current=true; setAwayFromLive(false); setFilter(key); }}>{key==="all"?"All":key==="auction"?"Auction":"Chat"}</button>)}
-        {awayFromLive && <button type="button" onClick={() => { const el=feedScrollRef.current; if(el)el.scrollTop=el.scrollHeight; pinnedRef.current=true;setAwayFromLive(false); }}>Jump to live ↓</button>}
+        {(["all","auction","chat"] as const).map((key) => <button key={key} type="button" aria-pressed={filter===key} onClick={() => { pinnedRef.current=true; setAwayFromLive(false); setUnreadCount(0); setFilter(key); }}>{key==="all"?"All":key==="auction"?"Auction":"Chat"}</button>)}
+        {awayFromLive && <button type="button" onClick={() => { const el=feedScrollRef.current; if(el)el.scrollTop=el.scrollHeight; pinnedRef.current=true; setAwayFromLive(false); setUnreadCount(0); }}>{unreadCount > 0 ? `Jump to live (${unreadCount}) ↓` : "Jump to live ↓"}</button>}
       </div>
-      <div className="feed-scroll" ref={feedScrollRef} onScroll={() => { const el=feedScrollRef.current; if(!el)return; const near=el.scrollHeight-el.scrollTop-el.clientHeight<48; pinnedRef.current=near;setAwayFromLive(!near); }}>
+      <div className="feed-scroll" ref={feedScrollRef} onScroll={() => { const el=feedScrollRef.current; if(!el)return; const near=el.scrollHeight-el.scrollTop-el.clientHeight<48; pinnedRef.current=near; setAwayFromLive(!near); if (near) setUnreadCount(0); }}>
         {chronologicalFeed.length === 0 ? (
           <div className="feed-empty">{filter === "all" ? "Activity and live manager chat will appear here." : filter === "chat" ? "No chat messages yet." : "No auction activity yet."}</div>
         ) : (

@@ -68,6 +68,7 @@ export class AuctionEngine extends EventEmitter {
   private aiNextActionAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
   private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
+  private lastPoolDigest = new Map<string, string>();
   private lastActivityAt = new Map<string, number>();
   private lastDisconnectAt = new Map<string, number>();
   private lastSweepAt = 0;
@@ -295,7 +296,7 @@ export class AuctionEngine extends EventEmitter {
       purchases: structuredClone(this.purchases.get(id) || []),
       unsoldIndices: [...(this.unsold.get(id) || [])],
       totalBids: this.totalBidsByRoom.get(id) || 0,
-      queue: structuredClone(this.queues.get(id) || []),
+      queue: [...(this.queues.get(id) || [])],
       aiValuation: this.aiValuations.get(id),
       ...(passcodeHash ? { passcodeHash } : {}),
     };
@@ -464,8 +465,7 @@ export class AuctionEngine extends EventEmitter {
         playerId,
       );
       if (changed) {
-        this.invalidatePoolCache(roomId);
-        this.publish(roomId);
+        this.publish(roomId, true);
       }
     }
   }
@@ -482,8 +482,7 @@ export class AuctionEngine extends EventEmitter {
         this.resolveImage,
       );
       if (changed) {
-        this.invalidatePoolCache(roomId);
-        this.publish(roomId);
+        this.publish(roomId, true);
       }
     }
   }
@@ -1104,17 +1103,18 @@ export class AuctionEngine extends EventEmitter {
 
   getPool(
     roomId: string,
-    opts: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
+    opts: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
   ): RoomPoolResponse {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const status = String(opts.status || "pending").toLowerCase();
     const category = String(opts.category || "all").toLowerCase();
     const query = String(opts.q || "").trim().toLowerCase().slice(0, 100);
+    const sortBy = String(opts.sortBy || "order").toLowerCase();
     const offset = Math.max(0, Math.min(10000, Math.trunc(Number(opts.offset) || 0)));
     const limit = Math.min(24, Math.max(1, Math.trunc(Number(opts.limit) || 24)));
     const version = state.poolVersion || 1;
-    const cacheKey = `${id}:${status}:${category}:${query}:${offset}:${limit}`;
+    const cacheKey = `${id}:${status}:${category}:${query}:${sortBy}:${offset}:${limit}`;
     const cached = this.poolResponseCache.get(cacheKey);
     if (cached && cached.version === version) return cached.data;
 
@@ -1123,7 +1123,7 @@ export class AuctionEngine extends EventEmitter {
       this.queues.get(id) || [],
       this.purchases.get(id) || [],
       this.unsold.get(id) || [],
-      { ...opts, q: query, offset, limit },
+      { ...opts, q: query, sortBy, offset, limit },
     );
     if (this.poolResponseCache.size >= 120) {
       const first = this.poolResponseCache.keys().next().value;
@@ -1383,12 +1383,16 @@ export class AuctionEngine extends EventEmitter {
     this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
   }
 
-  private publish(roomId: string): void {
+  private publish(roomId: string, forcePoolBump = false): void {
     const state = this.requireRoom(roomId);
     this.touchRoom(state.roomId);
     state.version = (state.version || 0) + 1;
-    state.poolVersion = (state.poolVersion || 1) + 1;
-    this.invalidatePoolCache(state.roomId);
+    const poolDigest = `${this.purchases.get(state.roomId)?.length || 0}:${this.unsold.get(state.roomId)?.length || 0}:${state.currentPlayerIndex}:${state.currentAuction?.status || ""}:${state.status}`;
+    if (forcePoolBump || this.lastPoolDigest.get(state.roomId) !== poolDigest) {
+      this.lastPoolDigest.set(state.roomId, poolDigest);
+      state.poolVersion = (state.poolVersion || 1) + 1;
+      this.invalidatePoolCache(state.roomId);
+    }
     if (this.pendingPublishRooms.has(state.roomId)) return;
     this.pendingPublishRooms.add(state.roomId);
     queueMicrotask(() => {

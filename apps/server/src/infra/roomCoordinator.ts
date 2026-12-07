@@ -137,10 +137,14 @@ export class RoomCoordinator {
   }
 
   /** Serializes a room mutation locally and across instances via Redis lock + version barrier. */
-  async withRoomMutation<T>(roomId: string, fn: () => Promise<T> | T): Promise<T> {
+  async withRoomMutation<T>(
+    roomId: string,
+    fn: () => Promise<T> | T,
+    opts?: { skipPreRead?: boolean },
+  ): Promise<T> {
     const id = roomId.trim().toUpperCase();
     const prev = this.localChains.get(id) || Promise.resolve();
-    const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn));
+    const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn, opts));
     this.localChains.set(id, task);
     try {
       return await task;
@@ -149,7 +153,11 @@ export class RoomCoordinator {
     }
   }
 
-  private async runLockedMutation<T>(id: string, fn: () => Promise<T> | T): Promise<T> {
+  private async runLockedMutation<T>(
+    id: string,
+    fn: () => Promise<T> | T,
+    opts?: { skipPreRead?: boolean },
+  ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
     let acquired = false;
@@ -169,9 +177,11 @@ export class RoomCoordinator {
     }
 
     try {
-      const sharedSnap = await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
-      if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
-        this.deps.engine.replaceRoomSnapshot(sharedSnap);
+      if (!opts?.skipPreRead) {
+        const sharedSnap = await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
+        if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
+          this.deps.engine.replaceRoomSnapshot(sharedSnap);
+        }
       }
       const result = await fn();
       const updated = this.deps.engine.exportRoomSnapshot(id);

@@ -35,6 +35,12 @@ export function TeamInspectorPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const squadPct = Math.min(100, (inspectedTeam.squad.length / Math.max(1, inspectedTeam.maxSquadSize)) * 100);
   const groups = groupSquadByRole(inspectedTeam.squad);
   const needs = getTeamNeeds(inspectedTeam);
+  const slotsLeft = Math.max(0, inspectedTeam.maxSquadSize - inspectedTeam.squad.length);
+  const avgSpendLakh = inspectedTeam.squad.length ? Math.round(inspectedTeam.spentLakh / inspectedTeam.squad.length) : 0;
+  const afterNextBidLakh =
+    myTeam?.code === inspectedTeam.code && ctrl.auction?.status === "active"
+      ? Math.max(0, inspectedTeam.purseLakh - ctrl.nextBidLakh)
+      : null;
   const teamEvents = (room.events || [])
     .filter((ev) => ev.teamCode === inspectedTeam.code || ev.message.includes(inspectedTeam.code))
     .slice(-12)
@@ -91,7 +97,25 @@ export function TeamInspectorPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 <small>Safe Max</small>
                 <strong>{formatMoney(safeMaxLakh)}</strong>
               </div>
+              <div className="desk-purse-box">
+                <small>Avg / Player</small>
+                <strong>{inspectedTeam.squad.length ? formatMoney(avgSpendLakh) : "—"}</strong>
+              </div>
+              <div className="desk-purse-box">
+                <small>{afterNextBidLakh !== null ? "After Next Bid" : "Slots Open"}</small>
+                <strong>{afterNextBidLakh !== null ? formatMoney(afterNextBidLakh) : `${slotsLeft} left`}</strong>
+              </div>
             </div>
+
+            {needs.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }} aria-label="Squad gaps">
+                {needs.slice(0, 3).map((need) => (
+                  <span key={need} className="pool-lo-tag" style={{ fontSize: 10 }}>
+                    {need}
+                  </span>
+                ))}
+              </div>
+            )}
 
             <div className="desk-progress-block">
               <small>

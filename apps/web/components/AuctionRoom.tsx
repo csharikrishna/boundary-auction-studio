@@ -1,11 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useAuctionRoom } from "../hooks/useAuctionRoom";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { ArenaModals } from "./auction/ArenaModals";
-import { DesktopArenaView } from "./auction/DesktopArenaView";
-import { MobileArenaView } from "./auction/MobileArenaView";
+
+const DesktopArenaView = dynamic(
+  () => import("./auction/DesktopArenaView").then((m) => m.DesktopArenaView),
+  { ssr: false },
+);
+const MobileArenaView = dynamic(
+  () => import("./auction/MobileArenaView").then((m) => m.MobileArenaView),
+  { ssr: false },
+);
 
 export default function AuctionRoom({ roomId }: { roomId: string }) {
   const ctrl = useAuctionRoom(roomId);

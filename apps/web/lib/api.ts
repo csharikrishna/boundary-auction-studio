@@ -199,10 +199,10 @@ export const api = {
   room: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}`),
   roomPool: (
     roomId: string,
-    params: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
+    params: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
   ) =>
     request<RoomPoolResponse>(
-      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
+      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&sortBy=${encodeURIComponent(params.sortBy || "order")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
     ),
   createRoom: async (payload: {
     creator?: {managerName:string;teamCode:string};
@@ -221,7 +221,15 @@ export const api = {
     webhookUrl?: string;
     extraTeams?: CustomTeamConfig[];
   }) => {
-    const state = await request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) });
+    const idempotencyKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const state = await request<RoomState>("/api/rooms", {
+      method: "POST",
+      headers: { "x-idempotency-key": idempotencyKey },
+      body: JSON.stringify(payload),
+    });
     if (typeof window !== "undefined") {
       if (state.participantCredential) window.localStorage.setItem("boundary-pid-" + state.roomId, state.participantCredential);
       if (state.roomAccessToken) window.sessionStorage.setItem("boundary-access-" + state.roomId, state.roomAccessToken);

@@ -9,32 +9,54 @@ import { downloadSquadCardPng } from "../../lib/squadCard";
 import { formatMoney, getTeamMeta } from "../../lib/teams";
 import { BidTimerControl } from "../BidTimerControl";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { PlayingXIBuilder } from "./PlayingXIBuilder";
 
 export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const { room, myTeam, squadFilter, setSquadFilter, expandedTeams, setExpandedTeams, shareWhatsApp, openSellPlayerInTradeDesk } = ctrl;
+  const [viewMode, setViewMode] = useState<"rosters" | "xi">("rosters");
   if (!room) return null;
 
   return (
     <section className="squads-accordion">
-      <div className="squads-filter-row">
+      <div className="squads-filter-row" style={{ flexWrap: "wrap", gap: 8 }}>
         {(
           [
-            ["all", `All Franchises (${room.teams.length})`],
-            ["mine", myTeam ? `My Squad (${myTeam.code})` : "My Squad"],
-            ["opponents", "Opponents Only"],
+            ["rosters", "Squad Rosters"],
+            ["xi", "Playing XI Builder"],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([mode, label]) => (
           <button
-            key={key}
+            key={mode}
             type="button"
-            disabled={key === "mine" && !myTeam}
-            className={`pool-pill ${squadFilter === key ? "active" : ""}`}
-            onClick={() => setSquadFilter(key)}
+            className={`pool-pill ${viewMode === mode ? "active" : ""}`}
+            onClick={() => setViewMode(mode)}
           >
             {label}
           </button>
         ))}
+        {viewMode === "rosters" &&
+          (
+            [
+              ["all", `All Franchises (${room.teams.length})`],
+              ["mine", myTeam ? `My Squad (${myTeam.code})` : "My Squad"],
+              ["opponents", "Opponents Only"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              disabled={key === "mine" && !myTeam}
+              className={`pool-pill ${squadFilter === key ? "active" : ""}`}
+              onClick={() => setSquadFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
       </div>
+      {viewMode === "xi" ? (
+        <PlayingXIBuilder teams={room.teams} defaultTeamCode={myTeam?.code || ctrl.inspectedTeamCode} />
+      ) : (
+        <>
       {room.teams
         .filter((team) => {
           if (squadFilter === "mine") return team.code === myTeam?.code;
@@ -155,6 +177,8 @@ export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             </article>
           );
         })}
+        </>
+      )}
     </section>
   );
 }
