@@ -549,7 +549,7 @@ export class AuctionEngine extends EventEmitter {
     if (state.status !== "waiting" && previousSeat && previousSeat.teamCode !== teamCode) {
       throw new Error("Cannot switch franchises after the auction starts.");
     }
-    if (state.status === "complete" && !previousSeat) throw new Error("Auction has completed.");
+    if (state.status === "complete") throw new Error("Auction has completed.");
     const targetTeam = state.teams.find((item) => item.code === teamCode);
     if (!targetTeam) throw new Error("Select a valid IPL franchise.");
 
@@ -979,6 +979,10 @@ export class AuctionEngine extends EventEmitter {
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
+  needsTick(roomId:string,now=Date.now()):boolean {
+    const s=this.rooms.get(roomId.toUpperCase());
+    return Boolean(s&&((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||s.settings.aiBotsEnabled))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)));
+  }
   tickRoom(roomId: string, now = Date.now()): void {
     const state = this.rooms.get(roomId.toUpperCase());
     if (!state) return;

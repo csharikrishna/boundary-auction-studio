@@ -189,8 +189,9 @@ export class RoomCoordinator {
           this.deps.engine.replaceRoomSnapshot(sharedSnap);
         }
       }
-      const result = await fn();
-      const updated = this.deps.engine.exportRoomSnapshot(id);
+      const before=this.deps.engine.getRoomVersion(id);
+      const result=await fn();
+      const updated=this.deps.engine.getRoomVersion(id)!==before?this.deps.engine.exportRoomSnapshot(id):null;
       if (updated) {
         await this.deps.cache.setJson(`boundary:room:${id}`, updated, updated.state.status==="complete"?1200:6 * 3600);
       }
@@ -205,7 +206,7 @@ export class RoomCoordinator {
     if(this.draining || (this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())) return;
     const ids = this.deps.engine.listRoomIds();
     for (const id of ids) {
-      if (this.tickBusyRooms.has(id)) continue;
+      if (this.tickBusyRooms.has(id)||!this.deps.engine.needsTick(id,now)) continue;
       const state = this.deps.engine.getRoomVersion(id);
       if (!state) continue;
       const cachedLeaseUntil = this.tickLeasesUntil.get(id) || 0;

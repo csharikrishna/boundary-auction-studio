@@ -1,3 +1,4 @@
+import {registerArchiveRoutes} from "./archiveRoutes.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Express } from "express";
 import multer from "multer";
@@ -300,6 +301,7 @@ export function registerRoomRoutes(
     } catch (error) { next(error); }
   });
 
+  registerArchiveRoutes(app,{engine,cache,supabase,coordinator});
   registerTradeRoutes(app, { engine, restoreRoom, coordinator });
 
   app.post("/api/rooms", asyncRoute(async (req, res) => {

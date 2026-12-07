@@ -159,6 +159,7 @@ async function restoreRoom(roomId: string): Promise<void> {
       if (!fromRedis) throw dbRead.reason;
       console.error("Using cached room while database is unavailable:", id);
     }
+    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; return; }
     const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
     if (latest) {
       engine.hydrateRoomSnapshot(latest);
