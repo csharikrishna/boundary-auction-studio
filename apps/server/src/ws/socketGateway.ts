@@ -25,6 +25,16 @@ export function registerSocketGateway(
   });
 
   const presence = new Map<string, Set<string>>();
+  const participantWindows = new Map<string,{count:number;until:number}>();
+  function allowParticipant(key:string):boolean {
+    const now=Date.now();let entry=participantWindows.get(key);
+    if(!entry||entry.until<=now){
+      if(participantWindows.size>=2000)for(const [k,v] of participantWindows)if(v.until<=now)participantWindows.delete(k);
+      if(!participantWindows.has(key)&&participantWindows.size>=2000)return false;
+      entry={count:0,until:now+5000};participantWindows.set(key,entry);
+    }
+    if(entry.count>=30)return false;entry.count++;return true;
+  }
   io.on("connection", (socket) => {
     if (io.engine.clientsCount > 1500) { socket.disconnect(true); return; }
     let boundRoomId = "";
@@ -94,7 +104,7 @@ export function registerSocketGateway(
     const runWsAction = (fn: () => void, ack?: SocketAck) => {
       try {
         if (!boundRoomId || !boundParticipantId) throw new Error("Join a team before performing this action.");
-        if (!allowBurst(actionTimestamps, 30, 5000)) throw new Error("Too many room actions.");
+        if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId,boundParticipantId))) throw new Error("Too many room actions.");
         fn();
         ack?.({ ok: true });
       } catch (error) {

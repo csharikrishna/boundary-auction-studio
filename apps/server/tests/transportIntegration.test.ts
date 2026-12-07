@@ -30,7 +30,7 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
   const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
   const post = (path:string,body:unknown={},token?:string)=>fetch(base+path,{method:"POST",headers:{"Content-Type":"application/json",...(token?{"x-participant-id":token}:{})},body:JSON.stringify(body)});
-  const a = await post("/api/rooms",{roomId:"ROOM-A"});
+  const a = await post("/api/rooms",{roomId:"ROOM-A",creator:{managerName:"Host",teamCode:"CSK"}});
   const b = await post("/api/rooms",{roomId:"ROOM-B"});
   assert.equal(a.status,201); assert.equal(b.status,201);
   const denied = await post("/api/rooms/ROOM-A/start",{},"forged-browser-id");
@@ -38,9 +38,9 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   const upload = new FormData(); upload.append("file",new Blob(["invalid"]), "invalid.xlsx");
   const uploadDenied = await fetch(base+"/api/admin/import-xlsx",{method:"POST",body:upload});
   assert.equal(uploadDenied.status,401);
-  const join = await post("/api/rooms/ROOM-A/join",{managerName:"Host",teamCode:"CSK",participantId:"attacker-chosen"});
-  assert.equal(join.status,200);
-  const joined = await join.json();
+  const joined = await a.json();
+  const hijack=await post("/api/rooms/ROOM-A/join",{managerName:"Other",teamCode:"CSK",participantId:"attacker-chosen"});
+  assert.equal(hijack.status,409);
   const token: string = joined.participantCredential;
   assert.match(token,/^p1\./);
   const publicState = await (await fetch(base+"/api/rooms/ROOM-A")).json();

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Redis } from "ioredis";
 
 export interface CacheClient {
@@ -6,6 +7,7 @@ export interface CacheClient {
   getJson<T>(key: string): Promise<T | null>;
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
   del(key: string): Promise<void>;
+  consumeRateLimit(key: string, max: number, windowMs: number): Promise<boolean>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -13,6 +15,18 @@ export interface CacheClient {
 /** Creates a Redis-backed JSON cache when REDIS_URL is configured, degrading safely to an in-memory TTL store. */
 export async function createCacheClient(redisUrl: string): Promise<CacheClient> {
   const memoryFallback = new Map<string, { raw: string; expiresAt: number }>();
+  const windows = new Map<string, {count:number; until:number}>();
+  function localLimit(key:string,max:number,windowMs:number):boolean {
+    const now=Date.now();
+    let value=windows.get(key);
+    if(!value||value.until<=now){
+      if(windows.size>=4000){for(const [k,v] of windows)if(v.until<=now)windows.delete(k);}
+      if(!windows.has(key)&&windows.size>=4000)return false;
+      value={count:0,until:now+windowMs};windows.set(key,value);
+    }
+    if(value.count>=max)return false;
+    value.count++;return true;
+  }
 
   const memGet = <T>(key: string): T | null => {
     const entry = memoryFallback.get(key);
@@ -52,11 +66,13 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       async del(key: string) {
         memoryFallback.delete(key);
       },
+      async consumeRateLimit(key,max,windowMs) { return localLimit(key,max,windowMs); },
       async ping() {
         return true;
       },
       async close() {
         memoryFallback.clear();
+        windows.clear();
       },
     };
   }
@@ -125,6 +141,17 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         } catch { /* ignore transient redis errors */ }
       }
     },
+    async consumeRateLimit(key,max,windowMs) {
+      if (!localLimit(key,max,windowMs)) return false;
+      if (ready && client.status === "ready") {
+        try {
+          const redisKey="boundary:limit:"+createHash("sha256").update(key).digest("hex");
+          const count=await client.eval("local n=redis.call(\'INCR\',KEYS[1]); if n==1 then redis.call(\'PEXPIRE\',KEYS[1],ARGV[1]) end; return n",1,redisKey,windowMs);
+          return Number(count)<=max;
+        } catch { /* bounded local fallback */ }
+      }
+      return true;
+    },
     async ping() {
       if (!ready || client.status !== "ready") return false;
       try {
@@ -136,6 +163,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     },
     async close() {
       memoryFallback.clear();
+      windows.clear();
       try {
         await client.quit();
       } catch {

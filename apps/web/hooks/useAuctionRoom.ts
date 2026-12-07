@@ -95,10 +95,11 @@ export function useAuctionRoom(roomId: string) {
     if (!muted) unlockAuctionAudio();
   }, [muted]);
 
-  const applyRoomState = useCallback((state: RoomState) => {
+  const applyRoomState = useCallback((state: RoomState, reset = false) => {
+    setNotFound(false);
     if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
     setRoom((prev) => {
-      if (prev?.roomId === state.roomId && prev.version && state.version && state.version < prev.version) return prev;
+      if (!reset && prev?.roomId === state.roomId && prev.version && state.version && state.version < prev.version) return prev;
       return state;
     });
     if (state.serverNow) setClockOffsetMs(state.serverNow - Date.now());
@@ -135,6 +136,16 @@ export function useAuctionRoom(roomId: string) {
   useEffect(() => {
     void fetchRoomSnapshot();
   }, [fetchRoomSnapshot]);
+
+  useEffect(() => {
+    if (connected || !room) return;
+    let stopped=false;let running=false;
+    const timer=window.setInterval(async()=>{
+      if(stopped||running)return;running=true;
+      try{const state=await api.room(normalizedRoomId);if(!stopped)applyRoomState(state);}catch{/* keep last known state while reconnecting */}finally{running=false;}
+    },3000);
+    return()=>{stopped=true;window.clearInterval(timer);};
+  },[connected,normalizedRoomId,Boolean(room),applyRoomState]);
 
   const poolRevision = room?.poolVersion ?? room?.version ?? 0;
   const loadRoomPool = useCallback(async () => {

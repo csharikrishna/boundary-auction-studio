@@ -427,7 +427,7 @@ export class AuctionEngine extends EventEmitter {
 
   joinRoom(
     roomId: string,
-    payload: { participantId: string; managerName: string; teamCode: string },
+    payload: { participantId: string; managerName: string; teamCode: string; connected?: boolean },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -477,7 +477,7 @@ export class AuctionEngine extends EventEmitter {
     if (existing) {
       existing.name = managerName;
       existing.teamCode = teamCode;
-      existing.connected = true;
+      existing.connected = existing.connected || payload.connected !== false;
     } else {
       const isHost = !state.hostParticipantId;
       if (isHost) state.hostParticipantId = participantId;
@@ -486,7 +486,7 @@ export class AuctionEngine extends EventEmitter {
         name: managerName,
         teamCode,
         isHost,
-        connected: true,
+        connected: payload.connected !== false,
         joinedAt: new Date().toISOString(),
       });
     }

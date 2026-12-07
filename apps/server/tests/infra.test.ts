@@ -189,3 +189,12 @@ test("engine enforces host-only actions, team bid ownership, seat ID masking, an
   assert.equal(pool.items.length, 24);
   assert.equal(pool.items[0].lastAuctionPriceLakh, undefined);
 });
+
+test("memory rate limiter has a fixed window and isolates keys",async()=>{
+  const cache=await createCacheClient("");
+  assert.equal(await cache.consumeRateLimit("a",2,10000),true);
+  assert.equal(await cache.consumeRateLimit("a",2,10000),true);
+  assert.equal(await cache.consumeRateLimit("a",2,10000),false);
+  assert.equal(await cache.consumeRateLimit("b",2,10000),true);
+  await cache.close();
+});

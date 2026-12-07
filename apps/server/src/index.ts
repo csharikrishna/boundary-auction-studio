@@ -102,6 +102,7 @@ const restoreInFlight = new Map<string, Promise<void>>();
 async function restoreRoom(roomId: string): Promise<void> {
   const id = roomId.trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,16}$/.test(id) || engine.hasRoom(id)) return;
+  if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
   const inflight = restoreInFlight.get(id);
   if (inflight) return inflight;
 
@@ -111,7 +112,10 @@ async function restoreRoom(roomId: string): Promise<void> {
     try { fromSupabase = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id); }
     catch (error) { if (!fromRedis) throw error; console.error("Using cached room while database is unavailable:", id); }
     const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
-    if (latest) engine.hydrateRoomSnapshot(latest);
+    if (latest) {
+      engine.hydrateRoomSnapshot(latest);
+      if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
+    }
   })().finally(() => {
     restoreInFlight.delete(id);
   });
@@ -174,6 +178,7 @@ registerRoomRoutes(app, {
   supabase,
   resolvePrimary,
   restoreRoom,
+  persistenceStatus: () => ({pending:dirty.size,failed:lastPersistError.size}),
 });
 
 const httpServer = createServer(app);

@@ -10,7 +10,7 @@ type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null };
 interface UseAuctionSocketArgs {
   normalizedRoomId: string;
   participantId: string;
-  applyRoomState: (state: RoomState) => void;
+  applyRoomState: (state: RoomState, reset?: boolean) => void;
   onViewerSeatId?: (seatId: string) => void;
   setRoom: React.Dispatch<React.SetStateAction<RoomState | null>>;
   showToast: (msg: string) => void;
@@ -52,8 +52,9 @@ export function useAuctionSocket({
     versionRef.current = 0;
     socket.on("room:state", (state: RoomState) => {
       if (state.roomId !== normalizedRoomId || (state.version ?? 0) < versionRef.current) return;
+      const initial=versionRef.current===0;
       versionRef.current = state.version ?? 0;
-      applyRoomState(state);
+      applyRoomState(state, initial);
     });
     socket.on("room:bid_tick", (delta: BidTickDelta) => {
       if (delta.roomId !== normalizedRoomId || delta.version <= versionRef.current) return;

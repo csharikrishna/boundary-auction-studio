@@ -186,7 +186,8 @@ export const api = {
     request<RoomPoolResponse>(
       `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
     ),
-  createRoom: (payload: {
+  createRoom: async (payload: {
+    creator?: {managerName:string;teamCode:string};
     roomId?: string;
     bidTimerSeconds: number;
     startingPurseLakh: number;
@@ -199,7 +200,11 @@ export const api = {
     aiBotsEnabled: boolean;
     webhookUrl?: string;
     extraTeams?: CustomTeamConfig[];
-  }) => request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) }),
+  }) => {
+    const state=await request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) });
+    if(state.participantCredential&&typeof window!=="undefined")window.localStorage.setItem("boundary-pid-"+state.roomId,state.participantCredential);
+    return state;
+  },
   addExpansionTeam: (roomId: string, payload: CustomTeamConfig) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/teams`, { method: "POST", body: JSON.stringify(payload) }),
   joinRoom: async (roomId: string, payload: { participantId: string; managerName: string; teamCode: string }) => {
