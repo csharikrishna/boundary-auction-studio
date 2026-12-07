@@ -126,4 +126,16 @@ export default {
     }
     return response;
   },
+
+  async scheduled(_controller, env, ctx) {
+    if (!env.API_ORIGIN) return;
+    const healthUrl = `${String(env.API_ORIGIN).replace(/\/$/, "")}/health`;
+    ctx.waitUntil(
+      fetch(healthUrl, {
+        method: "GET",
+        headers: { "User-Agent": "boundary-media-cdn-keepalive/1.0" },
+        cf: { cacheTtl: 0, cacheEverything: false },
+      }).catch(() => null),
+    );
+  },
 };
