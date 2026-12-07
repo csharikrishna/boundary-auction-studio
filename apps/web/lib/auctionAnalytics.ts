@@ -17,5 +17,6 @@ export function buildAuctionAnalytics(room:RoomState){
  });
  const total=room.stats?.totalBids??sum(players.map(p=>p.bids));
  const processed=room.stats?.processedCount??players.length;
- return {players,known,sorted,teams,roles:[...roleMap.entries()].sort((a,b)=>b[1]-a[1]),mostContested:[...players].sort((a,b)=>b.bids-a.bids),bestValue:[...known].filter(p=>p.base>0).sort((a,b)=>a.auctionPrice/a.base-b.auctionPrice/b.base),trend:[...known].sort((a,b)=>a.lot-b.lot),avgBids:processed?total/processed:null,total,processed,completeBidCounts:!!room.auctionBidCounts,tradeCount:completedTrades.length,auctionSpend:sum(known.map(p=>p.auctionPrice)),missing:players.length-known.length};
+ const started=processed+(room.currentAuction?.status==="active"?1:0);
+ return {players,known,sorted,teams,roles:[...roleMap.entries()].sort((a,b)=>b[1]-a[1]),mostContested:[...players].sort((a,b)=>b.bids-a.bids),bestValue:[...known].filter(p=>p.base>0).sort((a,b)=>a.auctionPrice/a.base-b.auctionPrice/b.base),trend:[...known].sort((a,b)=>a.lot-b.lot),avgBids:started?total/started:null,total,processed,completeBidCounts:!!room.auctionBidCounts,tradeCount:completedTrades.length,auctionSpend:sum(known.map(p=>p.auctionPrice)),missing:players.length-known.length};
 }

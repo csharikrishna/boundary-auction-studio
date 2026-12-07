@@ -422,6 +422,7 @@ export class AuctionEngine extends EventEmitter {
     const copy = structuredClone(state);
     copy.serverNow = Date.now();
     delete copy.settings.webhookUrl;
+    for(const listing of copy.transfers??[]){if(listing.agreement){listing.agreement.sellerSeat="";listing.agreement.buyerSeat="";}}
     copy.stats = this.buildRoomStats(state);
     if (copy.hostParticipantId) {
       copy.hostParticipantId = this.getSeatId(copy.hostParticipantId);

@@ -114,6 +114,7 @@ function settleTransfer(
   const transferredPurchase: Purchase = {
     ...existingPurchase,
     auctionPriceLakh: existingPurchase.auctionPriceLakh ?? listing.auctionPriceLakh,
+    auctionTeamCode:existingPurchase.auctionTeamCode??(listing.auctionPriceLakh!==undefined?seller.code:undefined),
     teamCode: buyer.code,
     teamName: buyer.name,
     managerLabel: buyer.ownerName || undefined,
@@ -402,6 +403,7 @@ export function respondToTransferOffer(
     if(actor.code!==seller.code&&actor.code!==buyer.code)throw new Error("Only the two franchises can confirm or cancel this agreement.");
     if(payload.action==="cancel_agreement"){
       delete listing.agreement;
+      listing.revision=randomUUID();
       listing.updatedAt=new Date().toISOString();
       return {type:"TRADE_AGREEMENT_CANCELLED",message:`${actor.code} cancelled the agreement for ${listing.playerName}.`,teamCode:actor.code,playerName:listing.playerName};
     }
@@ -428,7 +430,7 @@ export function respondToTransferOffer(
     if (actor.code !== listing.sellerTeamCode) {
       throw new Error("Only the selling franchise can accept, counter, or reject this offer.");
     }
-    if (offer.status !== "pending" && !(payload.action === "counter" && offer.status === "countered")) {
+    if (offer.status !== "pending" && !(["counter","reject"].includes(payload.action) && offer.status === "countered")) {
       throw new Error("This offer has already been resolved.");
     }
     if (payload.action === "accept") {

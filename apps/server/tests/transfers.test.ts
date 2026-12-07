@@ -75,6 +75,8 @@ test("team can list a player open, edit asking price, and another team can buy o
     participantId: "p-mi",expectedPriceLakh:375,expectedRevision:current.revision??current.updatedAt,
   });
   const agreement=pending.transfers![0].agreement!;
+  assert.equal(agreement.sellerSeat,"");assert.equal(agreement.buyerSeat,"");
+  assert.throws(()=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:"MI",participantId:"p-mi",action:"confirm",expectedPriceLakh:200}),/Agreement changed/);
   assert.equal(pending.teams.find(t=>t.code==="MI")!.squad.length,0);
   const confirm=(code:string,pid:string)=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedPriceLakh:375});
   assert.equal(confirm("MI","p-mi").transfers![0].status,"open");
@@ -88,6 +90,9 @@ test("team can list a player open, edit asking price, and another team can buy o
   assert.equal(miAfter.squad.length, 1);
   assert.equal(miAfter.squad[0].playerId, player.playerId);
   assert.equal(miAfter.squad[0].priceLakh, 375);
+  assert.equal(miAfter.squad[0].auctionPriceLakh,player.priceLakh);
+  assert.equal(miAfter.squad[0].auctionTeamCode,"CSK");
+  assert.equal(soldState.stats?.topSale?.priceLakh,player.priceLakh);
 
   // Smooth Cash Flow check: CSK paid 200, sold for 375 => 12175 Cr (+175L profit); MI paid 375 => 11625 Cr
   assert.equal(cskAfter.purseLakh, 12175);
