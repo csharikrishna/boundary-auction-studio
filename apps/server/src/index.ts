@@ -127,7 +127,7 @@ app.use((_req, res, next) => {
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",
@@ -191,7 +191,20 @@ const tickInterval = setInterval(() => engine.tick(), 250).unref();
 
 const shutdown = async () => {
   clearInterval(tickInterval);
+  const dirtyRooms = [...persistTimers.keys()];
   for (const timer of persistTimers.values()) clearTimeout(timer);
+  persistTimers.clear();
+  if (dirtyRooms.length > 0 && supabase.enabled) {
+    await Promise.race([
+      Promise.allSettled(
+        dirtyRooms.map((roomId) => {
+          const snap = lastSnapshots.get(roomId);
+          return snap ? supabase.saveRoomSnapshot(roomId, snap, snap.state.status) : Promise.resolve();
+        }),
+      ),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ]);
+  }
   await cache.close();
   httpServer.close(() => process.exit(0));
 };

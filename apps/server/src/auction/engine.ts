@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   AuctionEvent,
   AuctionSnapshot,
@@ -61,6 +61,7 @@ export class AuctionEngine extends EventEmitter {
   constructor(
     private readonly snapshot: AuctionSnapshot,
     private readonly resolveImage?: (playerId: string, playerName?: string) => PlayerPrimaryImage | null,
+    private readonly seatSalt: string = process.env.IMPORT_ADMIN_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "boundary-seat-v1",
   ) {
     super();
     this.createRoom("STARTER", {
@@ -282,13 +283,57 @@ export class AuctionEngine extends EventEmitter {
     this.touchRoom(id);
   }
 
-  getState(roomId: string): RoomState {
-    const state = this.rooms.get(roomId.toUpperCase());
-    if (!state) throw new Error("Room not found.");
+  getSeatId(rawParticipantId?: string | null): string | null {
+    const clean = rawParticipantId?.trim();
+    if (!clean) return null;
+    if (clean === "system" || clean.startsWith("seat_")) return clean;
+    const digest = createHash("sha256").update(`${this.seatSalt}:${clean}`).digest("hex").slice(0, 16);
+    return `seat_${digest}`;
+  }
+
+  private assertHost(state: RoomState, participantId?: string, message = "Only the room host can perform this action."): void {
+    if (participantId === undefined) return;
+    if (!state.hostParticipantId) return;
+    const clean = participantId.trim();
+    if (!clean || clean !== state.hostParticipantId) {
+      throw new Error(message);
+    }
+  }
+
+  private sanitizePublicState(state: RoomState, viewerParticipantId?: string): RoomState {
     const copy = structuredClone(state);
     copy.serverNow = Date.now();
     copy.stats = this.buildRoomStats(state);
+    if (copy.hostParticipantId) {
+      copy.hostParticipantId = this.getSeatId(copy.hostParticipantId);
+    }
+    for (const team of copy.teams) {
+      if (team.ownerParticipantId) {
+        team.ownerParticipantId = this.getSeatId(team.ownerParticipantId);
+      }
+    }
+    if (copy.participants) {
+      for (const participant of copy.participants) {
+        participant.id = this.getSeatId(participant.id) || participant.id;
+      }
+    }
+    if (copy.chat) {
+      for (const msg of copy.chat) {
+        if (!msg.isSystem && msg.senderId && msg.senderId !== "system") {
+          msg.senderId = this.getSeatId(msg.senderId) || msg.senderId;
+        }
+      }
+    }
+    if (viewerParticipantId?.trim()) {
+      copy.viewerSeatId = this.getSeatId(viewerParticipantId);
+    }
     return copy;
+  }
+
+  getState(roomId: string, viewerParticipantId?: string): RoomState {
+    const state = this.rooms.get(roomId.toUpperCase());
+    if (!state) throw new Error("Room not found.");
+    return this.sanitizePublicState(state, viewerParticipantId);
   }
 
   /** Re-syncs player primary portraits across all active rooms after admin image selection or upload. */
@@ -329,10 +374,11 @@ export class AuctionEngine extends EventEmitter {
 
   addExpansionTeam(
     roomId: string,
-    payload: { code: string; name: string; color?: string },
+    payload: { code: string; name: string; color?: string; participantId?: string },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
+    this.assertHost(state, payload.participantId);
     if (state.status !== "waiting") throw new Error("Expansion teams can only be added before the auction starts.");
     if (state.teams.length >= MAX_TEAMS_PER_ROOM) {
       throw new Error(`Maximum of ${MAX_TEAMS_PER_ROOM} teams per room reached.`);
@@ -365,7 +411,7 @@ export class AuctionEngine extends EventEmitter {
       teamCode: cleanCode,
     });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, payload.participantId);
   }
 
   joinRoom(
@@ -433,7 +479,7 @@ export class AuctionEngine extends EventEmitter {
       teamCode: targetTeam.code,
     });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, participantId);
   }
 
   setParticipantConnection(roomId: string, participantId: string, connected: boolean): void {
@@ -484,13 +530,19 @@ export class AuctionEngine extends EventEmitter {
     };
     chat.push(msg);
     if (chat.length > 60) state.chat = chat.slice(-60);
-    this.emit("chat", id, msg);
-    return this.getState(id);
+    this.emit("chat", id, {
+      ...msg,
+      senderId: this.getSeatId(msg.senderId) || msg.senderId,
+    });
+    this.touchRoom(id);
+    this.emit("persist", id, this.exportRoomSnapshot(id));
+    return this.getState(id, participantId);
   }
 
-  start(roomId: string): RoomState {
+  start(roomId: string, participantId?: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
+    this.assertHost(state, participantId);
     if (state.status !== "waiting") throw new Error("This auction has already started.");
     state.status = "active";
     state.paused = false;
@@ -499,12 +551,13 @@ export class AuctionEngine extends EventEmitter {
     this.openCurrentPlayer(state);
     this.addEvent(id, "AUCTION_STARTED", "Auction has started!");
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, participantId);
   }
 
-  pause(roomId: string): RoomState {
+  pause(roomId: string, participantId?: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
+    this.assertHost(state, participantId);
     if (state.status !== "active" || !state.currentAuction || state.paused) {
       throw new Error("Only an active unpaused auction can be paused.");
     }
@@ -512,12 +565,13 @@ export class AuctionEngine extends EventEmitter {
     state.pausedRemainingMs = Math.max(1000, state.currentAuction.deadlineAt - Date.now());
     this.addEvent(id, "AUCTION_PAUSED", "Host paused the auction timer.");
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, participantId);
   }
 
-  resume(roomId: string): RoomState {
+  resume(roomId: string, participantId?: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
+    this.assertHost(state, participantId);
     if (state.status !== "active" || !state.currentAuction || !state.paused) {
       throw new Error("Auction is not paused.");
     }
@@ -526,7 +580,7 @@ export class AuctionEngine extends EventEmitter {
     state.pausedRemainingMs = null;
     this.addEvent(id, "AUCTION_RESUMED", "Host resumed the auction.");
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, participantId);
   }
 
   /** Lets the room creator / host update live bid timer duration anytime before completion. */
@@ -539,10 +593,7 @@ export class AuctionEngine extends EventEmitter {
     if (state.status === "complete") {
       throw new Error("Cannot edit timer after the auction has finished.");
     }
-    const pid = payload.participantId?.trim();
-    if (pid && state.hostParticipantId && state.hostParticipantId !== pid) {
-      throw new Error("Only the room owner can edit the live bid timer.");
-    }
+    this.assertHost(state, payload.participantId, "Only the room owner can edit the live bid timer.");
     const nextSec = Math.round(Number(payload.bidTimerSeconds));
     if (!Number.isFinite(nextSec) || nextSec < 5 || nextSec > 60) {
       throw new Error("Bid timer must be between 5 and 60 seconds.");
@@ -566,13 +617,14 @@ export class AuctionEngine extends EventEmitter {
     }
     this.addEvent(id, "SETTINGS_UPDATED", `⏱️ Host updated bid timer to ${nextSec}s.`);
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, payload.participantId);
   }
 
-  endAuction(roomId: string): RoomState {
+  endAuction(roomId: string, participantId?: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
-    if (state.status === "complete") return this.getState(id);
+    this.assertHost(state, participantId);
+    if (state.status === "complete") return this.getState(id, participantId);
     if (state.status === "active" && state.currentAuction?.status === "active") {
       this.finalizeCurrent(id, false);
     }
@@ -594,13 +646,14 @@ export class AuctionEngine extends EventEmitter {
       roomId: id,
       leaderboard: state.leaderboard.slice(0, 3).map((e) => ({ rank: e.rank, teamCode: e.teamCode, ownerName: e.ownerName, totalScore: e.totalScore })),
     });
-    return this.getState(id);
+    return this.getState(id, participantId);
   }
 
-  skip(roomId: string): RoomState {
+  skip(roomId: string, participantId?: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
-    if (state.status === "ready") return this.next(id);
+    this.assertHost(state, participantId);
+    if (state.status === "ready") return this.next(id, participantId);
     if (state.status !== "active" || !state.currentAuction || state.currentAuction.status !== "active") {
       throw new Error("No active player to skip.");
     }
@@ -608,10 +661,10 @@ export class AuctionEngine extends EventEmitter {
       throw new Error("Cannot skip a player that already has active bids.");
     }
     this.finalizeCurrent(id, false);
-    return this.next(id);
+    return this.next(id, participantId);
   }
 
-  bid(roomId: string, teamCode: string): RoomState {
+  bid(roomId: string, teamCode: string, participantId?: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const auction = state.currentAuction;
@@ -626,6 +679,16 @@ export class AuctionEngine extends EventEmitter {
 
     const team = state.teams.find((item) => item.code === teamCode);
     if (!team) throw new Error("Select a valid franchise.");
+    if (participantId !== undefined) {
+      const pid = participantId.trim();
+      if (team.ownerParticipantId) {
+        if (!pid || team.ownerParticipantId !== pid) {
+          throw new Error(`Only ${team.name} (${team.code}) manager can bid for ${team.code}.`);
+        }
+      } else if ((state.participants?.length || 0) > 0) {
+        throw new Error(`Claim ${team.code} before placing bids on its behalf.`);
+      }
+    }
     if (auction.highestTeamCode === team.code) throw new Error(`${team.code} already holds the highest bid.`);
     if (team.squad.length >= team.maxSquadSize) throw new Error(`${team.name} has filled its squad slots.`);
     const overseasCount = team.squad.filter((item) => item.isOverseas).length;
@@ -654,18 +717,19 @@ export class AuctionEngine extends EventEmitter {
       { teamCode: team.code, playerName: auction.player.name, priceLakh: nextBid },
     );
     this.publishBidDelta(id);
-    return this.getState(id);
+    return this.getState(id, participantId);
   }
 
-  next(roomId: string): RoomState {
+  next(roomId: string, participantId?: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
+    this.assertHost(state, participantId);
     if (state.status !== "ready") throw new Error("The current player has not been finalized yet.");
     const nextIndex = state.currentPlayerIndex + 1;
     const queue = this.queues.get(id);
     if (!queue) throw new Error("Room auction queue is unavailable.");
     if (nextIndex >= queue.length) {
-      return this.endAuction(id);
+      return this.endAuction(id, participantId);
     }
     state.status = "active";
     state.readyAdvanceAt = null;
@@ -673,7 +737,7 @@ export class AuctionEngine extends EventEmitter {
     this.openCurrentPlayer(state);
     this.addEvent(id, "PLAYER_ANNOUNCED", `${state.currentAuction!.player.name} is up for auction.`);
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, participantId);
   }
 
   tick(): void {

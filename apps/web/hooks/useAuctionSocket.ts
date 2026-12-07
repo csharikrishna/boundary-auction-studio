@@ -5,12 +5,13 @@ import { io, type Socket } from "socket.io-client";
 import { api, resolveSocketUrl } from "../lib/api";
 import type { BidTickDelta, ChatMessage, RoomState } from "../lib/types";
 
-type WsAck = { ok: boolean; error?: string };
+type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null };
 
 interface UseAuctionSocketArgs {
   normalizedRoomId: string;
   participantId: string;
   applyRoomState: (state: RoomState) => void;
+  onViewerSeatId?: (seatId: string) => void;
   setRoom: React.Dispatch<React.SetStateAction<RoomState | null>>;
   showToast: (msg: string) => void;
 }
@@ -19,6 +20,7 @@ export function useAuctionSocket({
   normalizedRoomId,
   participantId,
   applyRoomState,
+  onViewerSeatId,
   setRoom,
   showToast,
 }: UseAuctionSocketArgs) {
@@ -40,7 +42,9 @@ export function useAuctionSocket({
 
     socket.on("connect", () => {
       setConnected(true);
-      socket.emit("room:join", { roomId: normalizedRoomId, participantId });
+      socket.emit("room:join", { roomId: normalizedRoomId, participantId }, (ack?: WsAck) => {
+        if (ack?.viewerSeatId) onViewerSeatId?.(ack.viewerSeatId);
+      });
     });
     socket.on("disconnect", () => setConnected(false));
     socket.on("room:state", (state: RoomState) => applyRoomState(state));
@@ -96,7 +100,7 @@ export function useAuctionSocket({
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [normalizedRoomId, participantId, applyRoomState, setRoom, showToast]);
+  }, [normalizedRoomId, participantId, applyRoomState, onViewerSeatId, setRoom, showToast]);
 
   const emitWsOrRest = useCallback(
     async (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<RoomState>) => {
@@ -155,8 +159,10 @@ export function useAuctionSocket({
   );
 
   const emitRoomJoin = useCallback(() => {
-    socketRef.current?.emit("room:join", { roomId: normalizedRoomId, participantId });
-  }, [normalizedRoomId, participantId]);
+    socketRef.current?.emit("room:join", { roomId: normalizedRoomId, participantId }, (ack?: WsAck) => {
+      if (ack?.viewerSeatId) onViewerSeatId?.(ack.viewerSeatId);
+    });
+  }, [normalizedRoomId, participantId, onViewerSeatId]);
 
   return { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin };
 }

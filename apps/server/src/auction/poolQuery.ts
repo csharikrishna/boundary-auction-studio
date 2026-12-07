@@ -105,13 +105,36 @@ export function queryRoomPool(
   const finalList =
     category === "all" ? statusScoped : statusScoped.filter((item) => matchesPoolCategory(item, category));
   const offset = Math.max(0, Number(opts.offset || 0));
-  const limit = Math.min(500, Math.max(1, Number(opts.limit || 200)));
+  const limit = Math.min(24, Math.max(1, Number(opts.limit || 24)));
+
+  // Project minimal display fields so DevTools / Network inspection cannot dump raw CSV columns
+  const stripForPoolList = (item: RoomPoolItem): RoomPoolItem => ({
+    id: item.id,
+    auctionIndex: item.auctionIndex,
+    name: item.name,
+    role: item.role,
+    country: item.country,
+    isCapped: item.isCapped,
+    isOverseas: item.isOverseas,
+    set: item.set,
+    basePrice: item.basePrice,
+    auctionStatus: item.auctionStatus,
+    specialization: item.specialization,
+    bowlingCategory: item.bowlingCategory,
+    battingStyle: item.battingStyle,
+    bowlingStyle: item.bowlingStyle,
+    stats: item.stats?.matches !== undefined ? { matches: item.stats.matches } : undefined,
+    primaryImage: item.primaryImage || null,
+    poolStatus: item.poolStatus,
+    soldToTeamCode: item.soldToTeamCode,
+    soldPriceLakh: item.soldPriceLakh,
+  });
 
   return {
     roomId: state.roomId,
     total: finalList.length,
     counts,
-    items: finalList.slice(offset, offset + limit),
+    items: finalList.slice(offset, offset + limit).map(stripForPoolList),
   };
 }
 

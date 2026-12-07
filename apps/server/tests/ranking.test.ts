@@ -25,7 +25,8 @@ test("room enforces unique manager names, team ownership, live chat, and host mi
   assert.equal(created.queueLength, 75);
 
   const joined1 = engine.joinRoom("TEST88", { participantId: "p1", managerName: "Hari", teamCode: "PBKS" });
-  assert.equal(joined1.hostParticipantId, "p1");
+  assert.equal(joined1.hostParticipantId, engine.getSeatId("p1"));
+  assert.notEqual(joined1.hostParticipantId, "p1");
   assert.equal(joined1.teams.find((t) => t.code === "PBKS")?.ownerName, "Hari");
 
   assert.throws(
@@ -45,7 +46,7 @@ test("room enforces unique manager names, team ownership, live chat, and host mi
   // Host disconnect migrates host to Vert
   engine.setParticipantConnection("TEST88", "p1", false);
   const migrated = engine.getState("TEST88");
-  assert.equal(migrated.hostParticipantId, "p2");
+  assert.equal(migrated.hostParticipantId, engine.getSeatId("p2"));
   assert.ok(migrated.chat?.some((m) => m.isSystem && m.message.includes("Vert")));
 });
 

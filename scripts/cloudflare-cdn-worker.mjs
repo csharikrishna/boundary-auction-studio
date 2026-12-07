@@ -6,13 +6,10 @@
  */
 
 const EDGE_API_RULES = [
-  { prefix: "/edge-api/player-images/compact", ttl: 300, swr: 3600 },
   { prefix: "/edge-api/player-images/status", ttl: 120, swr: 600 },
   { prefix: "/edge-api/players/", ttl: 300, swr: 3600 },
-  { prefix: "/edge-api/players", ttl: 120, swr: 600 },
   { prefix: "/edge-api/teams", ttl: 60, swr: 300 },
   { prefix: "/edge-api/dashboard", ttl: 30, swr: 120 },
-  { prefix: "/edge-api/purchases", ttl: 15, swr: 60 },
 ];
 
 function matchEdgeApiRule(pathname) {
@@ -90,6 +87,7 @@ export default {
       headers.set("CDN-Cache-Control", `public, max-age=${rule.ttl}`);
       headers.set("Access-Control-Allow-Origin", "*");
       headers.set("X-Content-Type-Options", "nosniff");
+      headers.set("X-Robots-Tag", "noindex, nofollow");
       headers.set("X-Edge-Cache", "MISS");
       const response = new Response(originResponse.body, { status: originResponse.status, headers });
       if (cache) ctx.waitUntil(cache.put(cacheKey, response.clone()));

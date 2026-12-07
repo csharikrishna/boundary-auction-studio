@@ -17,10 +17,13 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
     setPoolCategory,
     poolSearch,
     setPoolSearch,
+    poolPage,
+    setPoolPage,
     setDossierPlayer,
   } = ctrl;
 
   if (!room) return null;
+  const totalPages = poolData ? Math.max(1, Math.ceil(poolData.total / 24)) : 1;
 
   return (
     <section className="arena-card pool-browser-card" aria-label="Room player pool and pending list">
@@ -141,6 +144,30 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             ))
         )}
       </div>
+
+      {poolData && poolData.total > 24 && (
+        <div className="pool-pagination-bar">
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={poolLoading || poolPage <= 0}
+            onClick={() => setPoolPage((p) => Math.max(0, p - 1))}
+          >
+            Prev
+          </button>
+          <span>
+            Page <strong>{poolPage + 1}</strong> of <strong>{totalPages}</strong> ({poolData.total} players)
+          </span>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={poolLoading || poolPage + 1 >= totalPages}
+            onClick={() => setPoolPage((p) => p + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
     </section>
   );
 }

@@ -80,7 +80,9 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
                 <div className="orbital-pod-top">
                   <strong>{team.code}</strong>
                   {isLeading ? (
-                    <span className="orbital-pod-badge paddle">UP</span>
+                    <span className={`orbital-pod-badge paddle ${isMine ? "is-mine-lead" : ""}`}>
+                      {isMine ? "YOU · LEAD" : "LEADING"}
+                    </span>
                   ) : isMine ? (
                     <span className="orbital-pod-badge">YOU</span>
                   ) : null}
@@ -154,9 +156,6 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
 
                 <div className="orbital-price-meta">
                   <span>Base {formatMoney(activePlayer.basePrice)}</span>
-                  {activePlayer.lastAuctionPriceLakh && (
-                    <span>· Prev {formatMoney(activePlayer.lastAuctionPriceLakh)}</span>
-                  )}
                   {typeof activePlayer.stats?.matches === "number" && (
                     <span>· {activePlayer.stats.matches} IPL</span>
                   )}

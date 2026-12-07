@@ -17,7 +17,6 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
     auction,
     activePlayer,
     nextUpPlayer,
-    prevSaleLabel,
     myTeam,
     maxSafeBidLakh,
     liveStats,
@@ -148,7 +147,9 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
             </div>
 
             <div className="stage-telemetry-footer">
-              <span>{prevSaleLabel}</span>
+              <span>
+                {activePlayer.isCapped ? "Capped" : "Uncapped"} · Base {formatMoney(activePlayer.basePrice)}
+              </span>
               {myTeam && (
                 <span>
                   {myTeam.code} Safe Max {formatMoney(maxSafeBidLakh)}

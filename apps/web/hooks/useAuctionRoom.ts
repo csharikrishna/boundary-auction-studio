@@ -40,8 +40,10 @@ export function useAuctionRoom(roomId: string) {
   const [poolStatus, setPoolStatus] = useState<"pending" | "sold" | "unsold" | "all">("pending");
   const [poolCategory, setPoolCategory] = useState<QueueCategoryFilter>("all");
   const [poolSearch, setPoolSearch] = useState("");
+  const [poolPage, setPoolPage] = useState(0);
   const [poolData, setPoolData] = useState<RoomPoolResponse | null>(null);
   const [poolLoading, setPoolLoading] = useState(false);
+  const [viewerSeatId, setViewerSeatId] = useState("");
   const [tradeDraftPlayerId, setTradeDraftPlayerId] = useState("");
 
   const [insightTeamCode, setInsightTeamCode] = useState<string | null>(null);
@@ -97,6 +99,7 @@ export function useAuctionRoom(roomId: string) {
   }, [muted]);
 
   const applyRoomState = useCallback((state: RoomState) => {
+    if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
     setRoom((prev) => {
       if (prev?.version && state.version && state.version < prev.version) return prev;
       return state;
@@ -112,6 +115,7 @@ export function useAuctionRoom(roomId: string) {
     normalizedRoomId,
     participantId,
     applyRoomState,
+    onViewerSeatId: setViewerSeatId,
     setRoom,
     showToast,
   });
@@ -136,7 +140,7 @@ export function useAuctionRoom(roomId: string) {
   }, [fetchRoomSnapshot]);
 
   const loadRoomPool = useCallback(async () => {
-    const cacheKey = `${poolStatus}:${poolCategory}:${poolSearch.trim().toLowerCase()}`;
+    const cacheKey = `${poolStatus}:${poolCategory}:${poolSearch.trim().toLowerCase()}:${poolPage}`;
     const roomVer = room?.version || 0;
     const hit = poolCacheRef.current.get(cacheKey);
     if (hit && hit.version === roomVer && roomVer > 0) {
@@ -149,8 +153,8 @@ export function useAuctionRoom(roomId: string) {
         status: poolStatus,
         category: poolCategory,
         q: poolSearch.trim(),
-        limit: 500,
-        offset: 0,
+        limit: 24,
+        offset: poolPage * 24,
       });
       if (poolCacheRef.current.size > 40) poolCacheRef.current.clear();
       poolCacheRef.current.set(cacheKey, { version: roomVer, data: res });
@@ -160,7 +164,7 @@ export function useAuctionRoom(roomId: string) {
     } finally {
       setPoolLoading(false);
     }
-  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, room?.version]);
+  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolPage, room?.version]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
@@ -199,6 +203,10 @@ export function useAuctionRoom(roomId: string) {
     },
     [muted],
   );
+
+  useEffect(() => {
+    setPoolPage(0);
+  }, [poolStatus, poolCategory, poolSearch]);
 
   const poolActive = activeTab === "pool" || desktopSection === "pool";
   useEffect(() => {
@@ -259,9 +267,10 @@ export function useAuctionRoom(roomId: string) {
     prevStateRef.current = { bidCount: auction.bidCount, auctionStatus: auction.status, lastEventId: topEvent?.id };
   }, [room?.currentAuction, room?.events, muted]);
 
+  const activeSeatId = viewerSeatId || participantId;
   const myParticipant = useMemo(
-    () => (room?.participants || []).find((p) => p.id === participantId) || null,
-    [room?.participants, participantId],
+    () => (room?.participants || []).find((p) => p.id === activeSeatId) || null,
+    [room?.participants, activeSeatId],
   );
   const myTeam: Franchise | null = useMemo(
     () => (myParticipant ? room?.teams.find((t) => t.code === myParticipant.teamCode) || null : null),
@@ -440,11 +449,6 @@ export function useAuctionRoom(roomId: string) {
   const activePlayer = auction?.player;
   const nextUpPlayer = room?.upcomingPlayers?.[0] || null;
   const nextUpImg = resolvePlayerImageSrc(nextUpPlayer?.primaryImage?.url);
-  const prevSaleLabel = activePlayer?.lastAuctionPriceLakh
-    ? `Est. ${formatMoney(activePlayer.lastAuctionPriceLakh)} (${activePlayer.lastAuctionBidCount || 0} bids)`
-    : activePlayer?.auctionStatus === "unsold"
-      ? "Prev: Unsold"
-      : "Fresh Pool";
 
   const managerInitials = getManagerInitials(myParticipant?.name);
   const openTradeCount = useMemo(
@@ -471,7 +475,7 @@ export function useAuctionRoom(roomId: string) {
     busy, setBusy, applyRoomState, activeTab, setActiveTab, desktopSection, setDesktopSection,
     inspectedTeamCode, setInspectedTeamCode, inspectedTeam, chatText, setChatText,
     expandedTeams, setExpandedTeams, squadFilter, setSquadFilter,
-    poolStatus, setPoolStatus, poolCategory, setPoolCategory, poolSearch, setPoolSearch,
+    poolStatus, setPoolStatus, poolCategory, setPoolCategory, poolSearch, setPoolSearch, poolPage, setPoolPage,
     poolData, poolLoading, tradeDraftPlayerId, setTradeDraftPlayerId, openSellPlayerInTradeDesk, openTradeCount,
     insightTeamCode, setInsightTeamCode, dossierPlayer, setDossierPlayer,
     mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, toast, showToast, copied,
@@ -479,7 +483,7 @@ export function useAuctionRoom(roomId: string) {
     shareUrl, copyText, shareWhatsApp, handleJoinTeam, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
     handleBid, sendChat, auction, nextBidLakh, incrementLabel, myOverseas, maxSafeBidLakh,
     liveStats, showMobileDock, isLeadingBid, bidBlockReason, claimedCount, leadingTeamObj,
-    leadingMeta, myMeta, feedItems, activePlayer, nextUpPlayer, nextUpImg, prevSaleLabel, managerInitials,
+    leadingMeta, myMeta, feedItems, activePlayer, nextUpPlayer, nextUpImg, managerInitials,
   };
 }
 

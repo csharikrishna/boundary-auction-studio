@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { Download, Gavel, MessageSquare, Send, Share2 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { QUICK_CHEERS, formatRelativeAgo } from "../../lib/squadUtils";
@@ -14,17 +14,28 @@ interface ActivityChatPanelProps {
 
 export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelProps) {
   const { room, feedItems, teamLookup, myParticipant, chatText, setChatText, sendChat, shareWhatsApp } = ctrl;
-  if (!room) return null;
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
+  const chronologicalFeed = feedItems.slice(0, 75).reverse();
+  const latestItemKey = chronologicalFeed.length ? chronologicalFeed[chronologicalFeed.length - 1].id : "";
 
-  const visibleFeed = feedItems.slice(0, 75);
+  useEffect(() => {
+    const el = feedScrollRef.current;
+    if (!el) return;
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [chronologicalFeed.length, latestItemKey]);
+
+  if (!room) return null;
 
   const content = (
     <>
-      <div className="feed-scroll">
-        {visibleFeed.length === 0 ? (
+      <div className="feed-scroll" ref={feedScrollRef}>
+        {chronologicalFeed.length === 0 ? (
           <div className="feed-empty">Activity and live manager chat will appear here.</div>
         ) : (
-          visibleFeed.map((item) => {
+          chronologicalFeed.map((item) => {
             if (item.kind === "chat") {
               const c = item.chat;
               const teamObj = c.teamCode ? teamLookup.get(c.teamCode) : undefined;

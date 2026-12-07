@@ -285,6 +285,17 @@
 .pool-badge.active { background: var(--forest); color: #fff; }
 .pool-badge.sold { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-2); }
 .pool-badge.unsold { background: var(--surface-3); color: var(--subtle); }
+.pool-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+.pool-pagination-bar .secondary-button { padding: 5px 11px; font-size: 11px; }
 
 .squad-role-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .squad-role-chips span { padding: 1px 5px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--border); font: 600 9px 'DM Mono', monospace; color: var(--muted); }

@@ -204,8 +204,14 @@
 
 .orbital-pod.leading {
   border-color: var(--accent);
+  border-width: 2.5px;
+  transform: translate(-50%, -50%) scale(1.06);
   animation: leaderPulse 1.8s ease-in-out infinite;
   z-index: 8;
+}
+.orbital-pod.leading .orbital-pod-top strong,
+.orbital-pod.leading .orbital-pod-purse {
+  font-weight: 900;
 }
 .orbital-pod.inspected {
   border-color: #38bdf8;
@@ -217,13 +223,40 @@
 }
 .orbital-pod.mine {
   border-color: #eab308;
-  width: 122px;
+  border-width: 2px;
+  width: 124px;
   box-shadow:
     0 0 0 2px rgba(234, 179, 8, 0.42),
     0 12px 24px rgba(234, 179, 8, 0.2),
     inset 0 1px 0 rgba(254, 243, 199, 0.5),
     inset 0 -3px 0 color-mix(in srgb, var(--pod-color, #eab308) 80%, #92400e);
   z-index: 9;
+}
+.orbital-pod.mine .orbital-pod-top strong {
+  font-weight: 900;
+}
+.orbital-pod.mine.leading {
+  border-color: #f59e0b;
+  border-width: 3px;
+  width: 134px;
+  transform: translate(-50%, -52%) scale(1.09);
+  box-shadow:
+    0 0 0 4px rgba(245, 158, 11, 0.42),
+    0 16px 34px rgba(245, 158, 11, 0.34),
+    0 0 28px color-mix(in srgb, var(--pod-color, #f59e0b) 45%, transparent),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -4px 0 color-mix(in srgb, var(--pod-color, #f59e0b) 90%, #78350f);
+  z-index: 10;
+}
+.orbital-pod.mine.leading .orbital-pod-top strong,
+.orbital-pod.mine.leading .orbital-pod-purse,
+.orbital-pod.mine.leading .orbital-pod-count {
+  font-weight: 900;
+}
+.orbital-pod-badge.paddle.is-mine-lead {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #111827;
+  font-weight: 900;
 }
 
 .orbital-pod-row { display: flex; align-items: center; gap: 5px; }

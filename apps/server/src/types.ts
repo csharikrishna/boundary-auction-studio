@@ -318,6 +318,7 @@ export type RoomState = {
   teams: Franchise[];
   participants?: RoomParticipant[];
   hostParticipantId?: string | null;
+  viewerSeatId?: string | null;
   events: AuctionEvent[];
   chat?: ChatMessage[];
   transfers?: TransferListing[];

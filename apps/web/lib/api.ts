@@ -71,9 +71,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
+      const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
+      let pidHeaders: Record<string, string> = {};
+      if (roomMatch && typeof window !== "undefined") {
+        const pid = window.localStorage.getItem(`boundary-pid-${decodeURIComponent(roomMatch[1]).toUpperCase()}`);
+        if (pid) pidHeaders = { "x-participant-id": pid };
+      }
       const response = await fetch(`${resolveApiUrl()}${path}`, {
         ...init,
-        headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+        headers: { "Content-Type": "application/json", ...pidHeaders, ...(init?.headers || {}) },
         cache: "no-store",
       });
       if (!response.ok) {
@@ -177,7 +183,7 @@ export const api = {
     params: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
   ) =>
     request<RoomPoolResponse>(
-      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&limit=${params.limit || 500}&offset=${params.offset || 0}`,
+      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
     ),
   createRoom: (payload: {
     roomId?: string;

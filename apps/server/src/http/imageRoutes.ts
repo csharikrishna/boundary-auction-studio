@@ -62,9 +62,10 @@ export function registerImageRoutes(
     }
   }));
 
-  app.get("/api/player-images/compact", asyncRoute(async (_req, res) => {
+  app.get("/api/player-images/compact", asyncRoute(async (req, res) => {
+    if (!isAuthorizedAdmin(req, res, env)) return;
+    res.setHeader("Cache-Control", "no-store");
     const cached = await cache.getJson<Record<string, CompactPlayerImage>>("boundary:images:compact");
-    res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=3600");
     if (cached) {
       res.json(cached);
       return;

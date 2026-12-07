@@ -139,3 +139,52 @@ test("idle rooms with no movement evict after 10 minutes and empty active rooms 
   assert.equal(engine.hasRoom("AWAY01"), false);
   assert.equal(engine.hasRoom("STARTER"), true);
 });
+
+test("engine enforces host-only actions, team bid ownership, seat ID masking, and capped pool pages", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.createRoom("SEC001", {
+    bidTimerSeconds: 10,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 25,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "mega",
+    bidIncrementMode: "ipl",
+    autoAdvanceSeconds: 0,
+    aiBotsEnabled: false,
+  });
+
+  engine.joinRoom("SEC001", { participantId: "secret-host-uuid", managerName: "HostMgr", teamCode: "CSK" });
+  const publicState = engine.joinRoom("SEC001", { participantId: "secret-guest-uuid", managerName: "GuestMgr", teamCode: "MI" });
+
+  // Raw UUIDs are never leaked in room state broadcasts
+  assert.notEqual(publicState.hostParticipantId, "secret-host-uuid");
+  assert.ok(publicState.hostParticipantId?.startsWith("seat_"));
+  assert.equal(publicState.participants?.some((p) => p.id === "secret-host-uuid"), false);
+  assert.ok(publicState.viewerSeatId?.startsWith("seat_"));
+  assert.notEqual(publicState.viewerSeatId, publicState.hostParticipantId);
+
+  // Guest / empty actor cannot invoke host actions
+  assert.throws(() => engine.start("SEC001", "secret-guest-uuid"), /Only the room host/);
+  assert.throws(() => engine.start("SEC001", ""), /Only the room host/);
+  assert.throws(() => engine.addExpansionTeam("SEC001", { code: "GL", name: "Gujarat Lions", participantId: "secret-guest-uuid" }), /Only the room host/);
+
+  // Host starts cleanly
+  engine.start("SEC001", "secret-host-uuid");
+  assert.throws(() => engine.pause("SEC001", "secret-guest-uuid"), /Only the room host/);
+  assert.throws(() => engine.endAuction("SEC001", "secret-guest-uuid"), /Only the room host/);
+
+  // Players cannot bid for another team or an unclaimed franchise
+  assert.throws(() => engine.bid("SEC001", "CSK", "secret-guest-uuid"), /Only Chennai Super Kings/);
+  assert.throws(() => engine.bid("SEC001", "RCB", "secret-guest-uuid"), /Claim RCB/);
+  assert.throws(() => engine.bid("SEC001", "MI", ""), /Only Mumbai Indians/);
+
+  // Legitimate bid succeeds
+  const afterBid = engine.bid("SEC001", "MI", "secret-guest-uuid");
+  assert.equal(afterBid.currentAuction?.highestTeamCode, "MI");
+
+  // Pool endpoint caps at 24 rows and strips CSV historical prices
+  const pool = engine.getPool("SEC001", { status: "all", limit: 500, offset: 0 });
+  assert.equal(pool.items.length, 24);
+  assert.equal(pool.items[0].lastAuctionPriceLakh, undefined);
+});

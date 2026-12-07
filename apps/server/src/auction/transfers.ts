@@ -33,11 +33,13 @@ function assertTeamActor(state: RoomState, teamCode: string, participantId?: str
   const code = teamCode.trim().toUpperCase();
   const team = state.teams.find((t) => t.code === code);
   if (!team) throw new Error("Select a valid franchise.");
-  const pid = participantId?.trim();
-  if (pid && team.ownerParticipantId && team.ownerParticipantId !== pid) {
-    throw new Error(`Only ${team.name} (${team.code}) manager can perform this trade action.`);
-  }
-  if (pid && !team.ownerParticipantId) {
+  if (participantId === undefined) return team;
+  const pid = participantId.trim();
+  if (team.ownerParticipantId) {
+    if (!pid || team.ownerParticipantId !== pid) {
+      throw new Error(`Only ${team.name} (${team.code}) manager can perform this trade action.`);
+    }
+  } else if ((state.participants?.length || 0) > 0) {
     throw new Error(`Claim or manage ${team.code} before acting on its behalf.`);
   }
   return team;

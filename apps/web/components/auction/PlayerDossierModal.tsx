@@ -74,22 +74,12 @@ export function PlayerDossierModal({ ctrl }: { ctrl: AuctionRoomController }) {
               </strong>
             </div>
             <div>
-              <small>IPL Matches (Excel)</small>
+              <small>IPL Matches</small>
               <strong>{typeof dossierPlayer.stats?.matches === "number" ? dossierPlayer.stats.matches : "—"}</strong>
             </div>
             <div>
               <small>Last LO Score</small>
               <strong>{typeof dossierPlayer.lastLoScore === "number" ? dossierPlayer.lastLoScore : "—"}</strong>
-            </div>
-            <div>
-              <small>Prior Auction Benchmark</small>
-              <strong>
-                {dossierPlayer.lastAuctionPriceLakh
-                  ? `${formatMoney(dossierPlayer.lastAuctionPriceLakh)} (${dossierPlayer.lastAuctionBidCount || 0} bids)`
-                  : dossierPlayer.auctionStatus === "unsold"
-                    ? "Unsold"
-                    : "Fresh Pool"}
-              </strong>
             </div>
           </div>
         </div>
