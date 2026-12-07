@@ -136,6 +136,7 @@ async function edgeRequest<T>(path: string): Promise<T> {
 }
 
 export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;manager:string;purseLakh:number;spentLakh:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number}>;lineup:Array<{id:string;name:string;role:string}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{player:string;from:string;to:string;priceLakh:number;at:string}>};
+let pendingCreate: {body:string;key:string;expiresAt:number}|undefined;
 export const api = {
   archive: (id:string)=>request<ArchiveResult>(`/api/rooms/${encodeURIComponent(id)}/archive`),
   saveLineup: (id:string,code:string,playerIds:string[])=>request<RoomState>(`/api/rooms/${encodeURIComponent(id)}/teams/${encodeURIComponent(code)}/playing-xi`,{method:"PUT",body:JSON.stringify({playerIds})}),
@@ -232,15 +233,14 @@ export const api = {
     webhookUrl?: string;
     extraTeams?: CustomTeamConfig[];
   }) => {
-    const idempotencyKey =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    const state = await request<RoomState>("/api/rooms", {
-      method: "POST",
-      headers: { "x-idempotency-key": idempotencyKey },
-      body: JSON.stringify(payload),
-    });
+    const body=JSON.stringify(payload);
+    if(!pendingCreate||pendingCreate.body!==body||pendingCreate.expiresAt<=Date.now()){
+      const key=typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function"?crypto.randomUUID():`${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
+      pendingCreate={body,key,expiresAt:Date.now()+55000};
+    }
+    const attempt=pendingCreate;
+    const state=await request<RoomState>("/api/rooms",{method:"POST",headers:{"x-idempotency-key":attempt.key},body});
+    if(pendingCreate===attempt)pendingCreate=undefined;
     if (typeof window !== "undefined") {
       if (state.participantCredential) window.localStorage.setItem("boundary-pid-" + state.roomId, state.participantCredential);
       if (state.roomAccessToken) window.sessionStorage.setItem("boundary-access-" + state.roomId, state.roomAccessToken);

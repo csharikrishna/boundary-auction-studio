@@ -147,6 +147,7 @@ export class RoomCoordinator {
     opts?: { skipPreRead?: boolean },
   ): Promise<T> {
     if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+    if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
     if(this.draining) throw new Error("Server is restarting; retry shortly.");
     const id = roomId.trim().toUpperCase();
     const prev = this.localChains.get(id) || Promise.resolve();
@@ -191,7 +192,8 @@ export class RoomCoordinator {
       }
       const before=this.deps.engine.getRoomVersion(id);
       const result=await fn();
-      const updated=this.deps.engine.getRoomVersion(id)!==before?this.deps.engine.exportRoomSnapshot(id):null;
+      const changed=this.deps.engine.getRoomVersion(id)!==before;
+      const updated=changed?this.deps.engine.exportRoomSnapshot(id):null;
       if (updated) {
         // Finalization must reach durable storage before reporting success.
         if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");

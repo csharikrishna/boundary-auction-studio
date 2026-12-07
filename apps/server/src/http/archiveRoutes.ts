@@ -13,8 +13,8 @@ export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cac
  res.setHeader("Cache-Control","private, no-store");res.setHeader("CDN-Cache-Control","no-store");
  const id=String(req.params.roomId).trim().toUpperCase(),ip=req.ip||req.socket.remoteAddress||"unknown";
  if(!/^[A-Z0-9-]{4,16}$/.test(id))return res.status(404).json({error:"Archive not found."});
- const [ipOk,roomOk]=await Promise.all([deps.cache.consumeRateLimit("archive-ip:"+ip,format?10:60,60000),deps.cache.consumeRateLimit("archive-room:"+id,format?5:60,60000)]);
- if(!ipOk||!roomOk)return res.status(429).json({error:"Too many archive requests."});
+ const scope=format?"export":"read";
+ if(!await deps.cache.consumeRateLimit("archive-"+scope+"-ip:"+ip,format?10:60,60000))return res.status(429).json({error:"Too many archive requests."});
  let stored:{snapshot_json:PersistedRoomSnapshot;completed_at:string|null;expires_at:string|null}|null=null;
  if(deps.supabase.enabled){if(!deps.supabase.loadArchive)return res.status(503).json({error:"Archive storage unavailable."});stored=await deps.supabase.loadArchive<PersistedRoomSnapshot>(id);}
  else{const snapshot=deps.engine.exportRoomSnapshot(id);if(snapshot?.state.status==="complete")stored={snapshot_json:snapshot,completed_at:null,expires_at:null};}
@@ -26,6 +26,7 @@ export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cac
  const viewer=verifyRoomAccessToken(id,req.headers["x-room-access"]);
  if(s.settings.isPrivate&&!member&&!viewer)return res.status(403).json({error:"Private archive requires room access.",requiresPasscode:true});
  if(format&&!member&&!viewer)return res.status(403).json({error:"Only participants or authorized viewers may export."});
+ if(!await deps.cache.consumeRateLimit("archive-"+scope+"-room:"+id,format?5:60,60000))return res.status(429).json({error:"Too many archive requests."});
  const archive=projectArchive(s,stored.completed_at,stored.expires_at);
  if(!format)return res.json(archive);
  if(archive.teams.length>15||archive.teams.reduce((n,t)=>n+t.squad.length,0)>1000||archive.trades.length>1000)return res.status(413).json({error:"Archive exceeds export limits."});

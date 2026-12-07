@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import {createCacheClient} from "../apps/server/src/infra/redisCache.js";
+import {AuctionEngine} from "../apps/server/src/auction/engine.js";
+import {DataRepository} from "../apps/server/src/data/repository.js";
+import {RoomCoordinator} from "../apps/server/src/infra/roomCoordinator.js";
+import {createSupabaseStore} from "../apps/server/src/infra/supabaseStore.js";
+import {SYSTEM_ACTOR} from "../apps/server/src/auction/actor.js";
+const url=process.env.TEST_REDIS_URL;
+if(!url)throw Error("Disposable TEST_REDIS_URL is required.");
+const a=await createCacheClient(url),b=await createCacheClient(url);
+const room="REDISQA",key="boundary:room:"+room,lock="boundary:lock:"+room;
+const seed=await new DataRepository().load(),e1=new AuctionEngine(seed),e2=new AuctionEngine(seed),supabase=createSupabaseStore("","");
+const c1=new RoomCoordinator({engine:e1,cache:a,supabase,instanceId:"release-a"}),c2=new RoomCoordinator({engine:e2,cache:b,supabase,instanceId:"release-b"});
+try{
+ assert.equal(a.mode,"redis");assert.ok(a.isConnected());assert.ok(b.isConnected());
+ assert.ok(await a.acquireLock(lock,"owner-a",5000));
+ assert.equal(await b.acquireLock(lock,"owner-b",5000),false);
+ assert.equal(await b.commitRoomSnapshot!(key,lock,"owner-b",{state:{version:1,status:"active"}},60),false);
+ assert.equal(await a.commitRoomSnapshot!(key,lock,"owner-a",{state:{version:2,status:"active"}},60),true);
+ assert.equal(await a.commitRoomSnapshot!(key,lock,"owner-a",{state:{version:1,status:"active"}},60),false);
+ await a.releaseLock(lock,"owner-a");await a.del(key);
+ await c1.init();await c2.init();
+ await c1.withRoomMutation(room,()=>e1.createRoom(room,{startingPurseLakh:12000,bidTimerSeconds:10,bidIncrementLakh:20,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick"}));
+ const snap=await b.getSharedJson!<NonNullable<ReturnType<AuctionEngine["exportRoomSnapshot"]>>>(key);assert.ok(snap);
+ e2.hydrateRoomSnapshot(snap);
+ await c1.withRoomMutation(room,()=>e1.start(room,SYSTEM_ACTOR));
+ const lot=e1.getState(room).currentAuction!;
+ const bids=await Promise.allSettled([c1.withRoomMutation(room,()=>e1.bid(room,"CSK",SYSTEM_ACTOR,{playerId:lot.player.id,amountLakh:lot.nextBidLakh!})),c2.withRoomMutation(room,()=>e2.bid(room,"MI",SYSTEM_ACTOR,{playerId:lot.player.id,amountLakh:lot.nextBidLakh!}))]);
+ assert.equal(bids.filter(x=>x.status==="fulfilled").length,1);
+ const after=await a.getSharedJson!<NonNullable<ReturnType<AuctionEngine["exportRoomSnapshot"]>>>(key);assert.equal(after?.state.currentAuction?.bidCount,1);
+ console.log("Real Redis: exclusive lock, ownership fence, stale version rejection and two-coordinator concurrent bid passed.");
+}finally{await c1.close();await c2.close();await a.del(key);await a.del(lock);await a.close();await b.close();}

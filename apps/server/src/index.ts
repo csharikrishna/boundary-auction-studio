@@ -101,6 +101,7 @@ engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
 const pendingEvents: EngineAuditEvent[] = [];
 let eventFlushInFlight: Promise<void> | null = null;
 let failedEventWrites = 0;
+let nextEventRetryAt=0;
 
 async function flushEvents(): Promise<void> {
   if (eventFlushInFlight || !supabase.enabled || !pendingEvents.length) return eventFlushInFlight ?? undefined;
@@ -111,8 +112,10 @@ async function flushEvents(): Promise<void> {
         await supabase.appendRoomEvent(next);
         pendingEvents.shift();
         failedEventWrites = 0;
+        nextEventRetryAt=0;
       } catch {
         failedEventWrites += 1;
+        nextEventRetryAt=Date.now()+Math.min(30000,500*2**Math.min(failedEventWrites,6))+Math.floor(Math.random()*250);
         console.error("Audit event log write failed for room:", next.roomId);
         break;
       }
@@ -132,7 +135,7 @@ const persistenceInterval = setInterval(() => {
     if (inFlight.size >= 4) break;
     if (Date.now() - (lastPersistError.get(roomId) || 0) >= 5000) void flushRoom(roomId);
   }
-  if (pendingEvents.length) void flushEvents();
+  if (pendingEvents.length && Date.now()>=nextEventRetryAt) void flushEvents();
 }, 750).unref();
 
 const restoreInFlight = new Map<string, Promise<void>>();
@@ -198,7 +201,7 @@ const coordinator = new RoomCoordinator({
     if (!supabase.enabled) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
     pendingEvents.push(event);
-    if (!eventFlushInFlight && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
+    if (!eventFlushInFlight && Date.now()>=nextEventRetryAt && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
       void flushEvents();
     }
   },
