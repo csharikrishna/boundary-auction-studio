@@ -76,6 +76,7 @@ export type Franchise = {
   spentLakh: number;
   tradeNetLakh?: number;
   squad: Purchase[];
+  playingXI?: string[];
   maxSquadSize: number;
   maxOverseasPlayers: number;
   ownerName?: string | null;

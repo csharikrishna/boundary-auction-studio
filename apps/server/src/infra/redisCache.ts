@@ -216,7 +216,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           return res === "OK";
         } catch { /* fall back to local lock */ }
       }
-      return localAcquire(key, ownerToken, ttlMs, false);
+      // Redis-configured instances must never fall back to independent local writer locks.
+      return false;
     },
     async releaseLock(key, ownerToken) {
       localRelease(key, ownerToken);
@@ -239,7 +240,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           return Number(ok) === 1;
         } catch { /* fall back to local lease */ }
       }
-      return localAcquire(key, ownerToken, ttlMs, true);
+      return false;
     },
     async publish(channel, payload) {
       if (ready && client.status === "ready") {

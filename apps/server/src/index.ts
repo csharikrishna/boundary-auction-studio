@@ -91,7 +91,7 @@ async function flushRoom(roomId: string): Promise<void> {
 }
 engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
   if (!snap) return;
-  void cache.setJson("boundary:room:" + roomId, snap, 6 * 3600);
+  void cache.setJson("boundary:room:" + roomId, snap, snap.state.status==="complete"?1200:6 * 3600);
   if (supabase.enabled) {
     dirty.set(roomId, snap);
     if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
@@ -121,6 +121,12 @@ async function flushEvents(): Promise<void> {
   return eventFlushInFlight;
 }
 
+let cleanupRunning=false;
+const cleanupInterval=setInterval(async()=>{
+  if(process.env.ENABLE_ARCHIVE_CLEANUP!=="true"||!supabase.cleanupArchives||cleanupRunning)return;
+  cleanupRunning=true;
+  try { for(const id of await supabase.cleanupArchives()){ await cache.del("boundary:room:"+id); engine.evictRoom(id); } } catch { console.error("Archive cleanup failed"); } finally {cleanupRunning=false;}
+},60000).unref();
 const persistenceInterval = setInterval(() => {
   for (const roomId of dirty.keys()) {
     if (inFlight.size >= 4) break;
@@ -183,9 +189,11 @@ const coordinator = new RoomCoordinator({
   engine,
   cache,
   supabase,
+  canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
   onAuditEvent: (event) => {
     if (!supabase.enabled) return;
-    if (pendingEvents.length < 2000) pendingEvents.push(event);
+    // Do not silently discard accepted events. Coordinator admission limits new work below.
+    pendingEvents.push(event);
     if (!eventFlushInFlight && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
       void flushEvents();
     }
@@ -285,18 +293,24 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 const tickInterval = setInterval(() => void coordinator.runTickCycle(), 250).unref();
 
+let shuttingDown=false;
 const shutdown = async () => {
+  if(shuttingDown)return;
+  shuttingDown=true;
+  coordinator.beginDrain();
   clearInterval(tickInterval);
   clearInterval(persistenceInterval);
+  clearInterval(cleanupInterval);
   await Promise.race([
     (async () => {
+      await coordinator.waitForMutations();
       await Promise.allSettled(inFlight.values());
       await Promise.allSettled([...dirty.keys()].map(flushRoom));
       await flushEvents();
     })(),
     new Promise(resolve => setTimeout(resolve, 8000))
   ]);
-  if (dirty.size) console.error("Shutdown with unsaved rooms:", dirty.size);
+  if (dirty.size || pendingEvents.length) console.error("Shutdown with unsaved state:", {rooms:dirty.size,events:pendingEvents.length});
   io.disconnectSockets(true);
   await coordinator.close();
   await cache.close();

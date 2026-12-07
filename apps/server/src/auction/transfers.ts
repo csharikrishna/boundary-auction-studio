@@ -100,6 +100,7 @@ function settleTransfer(
   assertBuyerEligible(state, buyer, listing.isOverseas, priceLakh);
 
   const [existingPurchase] = seller.squad.splice(squadIdx, 1);
+  if (seller.playingXI) seller.playingXI=seller.playingXI.filter(id=>id!==listing.playerId);
   const transferredPurchase: Purchase = {
     ...existingPurchase,
     teamCode: buyer.code,

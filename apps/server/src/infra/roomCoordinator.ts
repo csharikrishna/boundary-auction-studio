@@ -22,6 +22,9 @@ export type CoordinatorFanoutMessage = {
  */
 export class RoomCoordinator {
   readonly instanceId: string;
+  private draining=false;
+  beginDrain(): void { this.draining=true; }
+  async waitForMutations(): Promise<void> { await Promise.allSettled([...this.localChains.values()]); }
   private localChains = new Map<string, Promise<unknown>>();
   private revokedTokens = new Set<string>();
   private tickLeasesUntil = new Map<string, number>();
@@ -35,6 +38,7 @@ export class RoomCoordinator {
       cache: CacheClient;
       supabase: SupabaseStore;
       instanceId?: string;
+      canMutate?:()=>boolean;
       onAuditEvent?: (event: EngineAuditEvent) => void;
     },
   ) {
@@ -142,6 +146,8 @@ export class RoomCoordinator {
     fn: () => Promise<T> | T,
     opts?: { skipPreRead?: boolean },
   ): Promise<T> {
+    if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+    if(this.draining) throw new Error("Server is restarting; retry shortly.");
     const id = roomId.trim().toUpperCase();
     const prev = this.localChains.get(id) || Promise.resolve();
     const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn, opts));
@@ -186,7 +192,7 @@ export class RoomCoordinator {
       const result = await fn();
       const updated = this.deps.engine.exportRoomSnapshot(id);
       if (updated) {
-        await this.deps.cache.setJson(`boundary:room:${id}`, updated, 6 * 3600);
+        await this.deps.cache.setJson(`boundary:room:${id}`, updated, updated.state.status==="complete"?1200:6 * 3600);
       }
       return result;
     } finally {
@@ -196,6 +202,7 @@ export class RoomCoordinator {
 
   /** Runs periodic ticks across rooms while enforcing single-owner Redis tick leases. */
   async runTickCycle(now = Date.now()): Promise<void> {
+    if(this.draining || (this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())) return;
     const ids = this.deps.engine.listRoomIds();
     for (const id of ids) {
       if (this.tickBusyRooms.has(id)) continue;
@@ -203,7 +210,7 @@ export class RoomCoordinator {
       if (!state) continue;
       const cachedLeaseUntil = this.tickLeasesUntil.get(id) || 0;
       if (now < cachedLeaseUntil) {
-        this.deps.engine.tickRoom(id, now);
+        await this.withRoomMutation(id,()=>this.deps.engine.tickRoom(id,now)).catch(()=>undefined);
         continue;
       }
       this.tickBusyRooms.add(id);
@@ -219,7 +226,7 @@ export class RoomCoordinator {
               }
             }
             this.tickLeasesUntil.set(id, Date.now() + 3000);
-            this.deps.engine.tickRoom(id, Date.now());
+            await this.withRoomMutation(id,()=>this.deps.engine.tickRoom(id,Date.now())).catch(()=>undefined);
           } else {
             this.tickLeasesUntil.delete(id);
           }

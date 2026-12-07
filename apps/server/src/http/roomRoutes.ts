@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import type { Express } from "express";
 import multer from "multer";
 import { previewAuctionWorkbook } from "../data/workbookPreview.js";
@@ -73,7 +74,7 @@ export function registerRoomRoutes(
   const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator } = deps;
   const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean }): Promise<T> =>
     coordinator ? coordinator.withRoomMutation(roomId, fn, opts) : fn();
-  const localIdempotency = new Map<string, { expiresAt: number; payload: Record<string, unknown> }>();
+  const localIdempotency = new Map<string, { expiresAt: number; fingerprint:string; payload: Record<string, unknown> }>();
 
   app.get("/health", asyncRoute(async (_req, res) => {
     const cacheAlive = cache.mode === "redis" ? await cache.ping() : true;
@@ -314,18 +315,25 @@ export function registerRoomRoutes(
 
     const rawIdemKey = String(req.header("x-idempotency-key") || "").trim().slice(0, 64);
     const idemCacheKey = /^[a-zA-Z0-9_-]{8,64}$/.test(rawIdemKey) ? `boundary:create:idem:${clientIp}:${rawIdemKey}` : "";
+    const fingerprint=createHash("sha256").update(JSON.stringify(parsed.data)).digest("hex");
+    const idemLock=idemCacheKey?idemCacheKey+":lock":"";
+    const owner=randomUUID();
+    if (idemLock && !(await cache.acquireLock(idemLock,owner,60000))) return res.status(409).json({error:"Room creation already in progress; retry with the same key."});
+    try {
     if (idemCacheKey) {
       const localHit = localIdempotency.get(idemCacheKey);
       if (localHit && localHit.expiresAt > Date.now()) {
+        if(localHit.fingerprint!==fingerprint) return res.status(409).json({error:"Idempotency key already used with different settings."});
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Idempotent-Replay", "true");
         return res.status(201).json(localHit.payload);
       }
-      const prior = await cache.getJson<Record<string, unknown>>(idemCacheKey);
+      const prior = await cache.getJson<{fingerprint:string;payload:Record<string,unknown>}>(idemCacheKey);
       if (prior) {
         res.setHeader("Cache-Control", "no-store");
         res.setHeader("X-Idempotent-Replay", "true");
-        return res.status(201).json(prior);
+        if(prior.fingerprint!==fingerprint) return res.status(409).json({error:"Idempotency key already used with different settings."});
+        return res.status(201).json(prior.payload);
       }
     }
 
@@ -363,6 +371,12 @@ export function registerRoomRoutes(
         return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
       }
       const mutationStarted = performance.now();
+      if (supabase.enabled) {
+        if (!supabase.reserveRoomCode) throw new Error("Room reservation unavailable.");
+        let reserved=false;
+        for(let i=0;i<5;i++){if(await supabase.reserveRoomCode(roomId.trim().toUpperCase())){reserved=true;break;} if(parsed.data.roomId)break; roomId=generateRoomCode();}
+        if(!reserved) return res.status(409).json({error:"Room code already reserved. Choose another."});
+      }
       const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? hashRoomPasscode(roomId, parsed.data.roomPasscode) : undefined;
       const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       const out = await runMutate(
@@ -397,8 +411,8 @@ export function registerRoomRoutes(
       );
       if (idemCacheKey) {
         if (localIdempotency.size >= 500) localIdempotency.clear();
-        localIdempotency.set(idemCacheKey, { expiresAt: Date.now() + 60_000, payload: out as Record<string, unknown> });
-        void cache.setJson(idemCacheKey, out, 60);
+        localIdempotency.set(idemCacheKey, { expiresAt: Date.now() + 60_000, fingerprint, payload: out as Record<string, unknown> });
+        await cache.setJson(idemCacheKey, {fingerprint,payload:out}, 60);
       }
       const mutationMs = performance.now() - mutationStarted;
       res.setHeader(
@@ -408,6 +422,14 @@ export function registerRoomRoutes(
       res.setHeader("Cache-Control", "no-store");
       res.status(201).json(out);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
+    } finally { if(idemLock) await cache.releaseLock(idemLock,owner); }
+  }));
+
+  app.put("/api/rooms/:roomId/teams/:teamCode/playing-xi", asyncRoute(async(req,res)=>{
+    const parsed=z.object({playerIds:z.array(z.string().min(1).max(120)).max(11)}).safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({error:"Invalid lineup."});
+    const pid=await readValidParticipantId(req);
+    try{res.json(await runMutate(String(req.params.roomId),()=>engine.setPlayingXI(String(req.params.roomId),String(req.params.teamCode),parsed.data.playerIds,pid)));}catch(error){res.status(409).json({error:getErrorMessage(error)});}
   }));
 
   app.post("/api/rooms/:roomId/teams", asyncRoute(async (req, res) => {

@@ -816,6 +816,19 @@ export class AuctionEngine extends EventEmitter {
     return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
+  setPlayingXI(roomId: string, teamCode: string, playerIds: string[], actor: string): RoomState {
+    const state=this.requireRoom(roomId);
+    if (state.status==="complete") throw new Error("Completed auction is read-only.");
+    const team=state.teams.find(t=>t.code===teamCode.toUpperCase());
+    if (!actor || !team || team.ownerParticipantId!==actor) throw new Error("Only the franchise manager can save its lineup.");
+    if (playerIds.length>11 || new Set(playerIds).size!==playerIds.length) throw new Error("Invalid lineup size or duplicate player.");
+    const selected=playerIds.map(id=>team.squad.find(p=>p.playerId===id));
+    if (selected.some(p=>!p) || selected.filter(p=>p?.isOverseas).length>Math.min(4,team.maxOverseasPlayers)) throw new Error("Invalid squad membership or overseas limit.");
+    team.playingXI=[...playerIds];
+    this.publish(state.roomId);
+    return this.getState(state.roomId,actor);
+  }
+
   endAuction(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
