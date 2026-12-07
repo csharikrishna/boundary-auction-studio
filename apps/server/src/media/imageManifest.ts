@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 import { isSafeWebhookUrl } from "../auction/rules.js";
 
 export type CompactPlayerImage = {
@@ -157,41 +158,15 @@ export function ensurePlayerRecord(
   return manifest.players[playerId];
 }
 
-async function compressUploadIfSupported(
-  rawBuffer: Buffer,
-  fallbackFormat: "jpg" | "png" | "webp",
-): Promise<{ buffer: Buffer; format: "jpg" | "png" | "webp"; width: number | null; height: number | null }> {
-  try {
-    const sharpMod = (await import("sharp")) as unknown as {
-      default?: (input: Buffer, opts?: { failOn?: string }) => {
-        rotate: () => {
-          resize: (opts: { width: number; height: number; fit: string; withoutEnlargement: boolean }) => {
-            webp: (opts: { quality: number; alphaQuality: number; effort: number; smartSubsample: boolean }) => {
-              toBuffer: (opts: { resolveWithObject: true }) => Promise<{
-                data: Buffer;
-                info: { width: number; height: number };
-              }>;
-            };
-          };
-        };
-      };
-    };
-    const sharpFn = sharpMod?.default;
-    if (typeof sharpFn === "function") {
-      const encoded = await sharpFn(rawBuffer, { failOn: "none" })
-        .rotate()
-        .resize({ width: 320, height: 384, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 80, alphaQuality: 90, effort: 4, smartSubsample: true })
-        .toBuffer({ resolveWithObject: true });
-      return {
-        buffer: encoded.data,
-        format: "webp",
-        width: encoded.info.width ?? null,
-        height: encoded.info.height ?? null,
-      };
-    }
-  } catch { /* fallback to original buffer if sharp is absent in a standalone bundle */ }
-  return { buffer: rawBuffer, format: fallbackFormat, width: null, height: null };
+async function compressUpload(rawBuffer: Buffer) {
+  const pipeline = sharp(rawBuffer, { failOn: "error", limitInputPixels: 16_000_000 });
+  const info = await pipeline.metadata();
+  if (!info.width || !info.height || info.width > 8192 || info.height > 8192 || (info.pages ?? 1) > 1) {
+    throw new Error("Image dimensions or page count exceed the allowed limit.");
+  }
+  const encoded = await pipeline.rotate().resize({ width: 320, height: 384, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 80, alphaQuality: 90, effort: 4 }).toBuffer({ resolveWithObject: true });
+  return { buffer: encoded.data, format: "webp" as const, width: encoded.info.width, height: encoded.info.height };
 }
 
 /** Saves an uploaded image buffer into public/player-images/<playerId>/ as lightweight WebP and promotes it to rank 1. */
@@ -206,7 +181,7 @@ export async function applyCustomImageUpload(
   const detectedFormat = detectImageFormat(fileBuffer);
   if (!detectedFormat) throw new Error("Unsupported image format. Upload a valid JPG, PNG, or WebP file.");
 
-  const { buffer: finalBuffer, format, width, height } = await compressUploadIfSupported(fileBuffer, detectedFormat);
+  const { buffer: finalBuffer, format, width, height } = await compressUpload(fileBuffer);
   const digest = createHash("sha256").update(finalBuffer).digest("hex");
   const filename = `custom-${digest.slice(0, 10)}.${format}`;
   const playerDir = path.resolve(webPublicRoot, "player-images", playerId);
@@ -231,7 +206,7 @@ export async function applyCustomImageUpload(
     license: "Admin Uploaded",
     licenseUrl: "",
     attribution: "Uploaded by Auction Admin",
-    verifiedLicense: true,
+    verifiedLicense: false,
     reviewStatus: "approved",
     width,
     height,
@@ -271,7 +246,7 @@ export function applyCustomImageUrl(
     license: "Admin Approved URL",
     licenseUrl: "",
     attribution: `Added by Auction Admin (${parsed.hostname})`,
-    verifiedLicense: true,
+    verifiedLicense: false,
     reviewStatus: "approved",
     width: null,
     height: null,

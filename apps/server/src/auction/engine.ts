@@ -267,6 +267,7 @@ export class AuctionEngine extends EventEmitter {
     if (!state?.roomId) return;
     const id = state.roomId.toUpperCase();
     if (this.rooms.has(id)) return;
+    if (this.rooms.size >= MAX_ACTIVE_ROOMS) throw new Error("Server room capacity reached.");
     const queue = snapshotData.queue ?? buildQueue(this.snapshot.players, state.settings.auctionMode).map((player) => this.enrichPlayer(player));
     if (snapshotData.aiValuation !== undefined) this.aiValuations.set(id, snapshotData.aiValuation);
     state.queueLength = queue.length;
@@ -547,8 +548,7 @@ export class AuctionEngine extends EventEmitter {
       ...msg,
       senderId: this.getSeatId(msg.senderId) || msg.senderId,
     });
-    this.touchRoom(id);
-    this.emit("persist", id, this.exportRoomSnapshot(id));
+    this.publish(id);
     return this.getState(id, participantId);
   }
 

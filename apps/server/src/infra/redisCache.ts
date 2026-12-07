@@ -94,7 +94,15 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       if (ready && client.status === "ready") {
         try {
           const raw = await client.get(key);
-          if (raw) return JSON.parse(raw) as T;
+          if (raw) {
+            const remote = JSON.parse(raw) as T;
+            const local = memGet<T>(key);
+            if (key.startsWith("boundary:room:") && local) {
+              const version = (value: unknown) => (value as {state?: {version?: number}})?.state?.version ?? 0;
+              if (version(local) > version(remote)) return local;
+            }
+            return remote;
+          }
         } catch { /* fall back to local memory cache */ }
       }
       return memGet<T>(key);

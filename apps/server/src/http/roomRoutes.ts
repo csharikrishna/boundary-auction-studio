@@ -70,6 +70,7 @@ export function registerRoomRoutes(
         cacheMode: cache.mode,
         cacheConnected: cacheAlive,
         supabaseEnabled: supabase.enabled,
+        supabase: supabase.health(),
       },
       timestamp: new Date().toISOString(),
     });
@@ -228,7 +229,7 @@ export function registerRoomRoutes(
 
   registerTradeRoutes(app, { engine, restoreRoom });
 
-  app.post("/api/rooms", (req, res) => {
+  app.post("/api/rooms", asyncRoute(async (req, res) => {
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
     if (!allowIpWindow(roomCreateWindows, clientIp, 8, 10 * 60 * 1000)) {
       return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
@@ -241,6 +242,7 @@ export function registerRoomRoutes(
       roomId = generateRoomCode();
     }
     try {
+      if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
       const state = engine.createRoom(roomId, {
         bidTimerSeconds: parsed.data.bidTimerSeconds,
         startingPurseLakh: parsed.data.startingPurseLakh,
@@ -256,7 +258,7 @@ export function registerRoomRoutes(
       });
       res.status(201).json(state);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
-  });
+  }));
 
 
 

@@ -192,7 +192,7 @@ export function registerImageRoutes(
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
       await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
-      void supabase.saveImageOverride(playerId, record.playerName, record);
+      await supabase.saveImageOverride(playerId, record.playerName, record);
       engine.refreshPlayerImage(playerId);
       resultRecord = record;
       updatedTotals = manifest.totals;
@@ -234,7 +234,7 @@ export function registerImageRoutes(
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
       await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
-      void supabase.saveImageOverride(player.id, player.name, record);
+      await supabase.saveImageOverride(player.id, player.name, record);
       engine.refreshPlayerImage(player.id);
       resultRecord = record;
       updatedTotals = manifest.totals;
@@ -277,7 +277,7 @@ export function registerImageRoutes(
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
       await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
-      void supabase.saveImageOverride(player.id, player.name, record);
+      await supabase.saveImageOverride(player.id, player.name, record);
       engine.refreshPlayerImage(player.id);
       resultRecord = record;
       updatedTotals = manifest.totals;
