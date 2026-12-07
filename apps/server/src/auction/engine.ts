@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
 import { EventEmitter } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
 import type {
@@ -300,9 +301,9 @@ export class AuctionEngine extends EventEmitter {
     return `seat_${digest}`;
   }
 
-  private assertHost(state: RoomState, participantId?: string, message = "Only the room host can perform this action."): void {
-    if (participantId === undefined) return;
-    const clean = participantId.trim();
+  private assertHost(state: RoomState, participantId: AuctionActor, message = "Only the room host can perform this action."): void {
+    if (participantId === SYSTEM_ACTOR) return;
+    const clean = typeof participantId === "string" ? participantId.trim() : "";
     if (!state.hostParticipantId || !clean || clean !== state.hostParticipantId) {
       throw new Error(message);
     }
@@ -383,7 +384,7 @@ export class AuctionEngine extends EventEmitter {
 
   addExpansionTeam(
     roomId: string,
-    payload: { code: string; name: string; color?: string; participantId?: string },
+    payload: { code: string; name: string; color?: string; participantId: AuctionActor },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -420,7 +421,7 @@ export class AuctionEngine extends EventEmitter {
       teamCode: cleanCode,
     });
     this.publish(id);
-    return this.getState(id, payload.participantId);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
   joinRoom(
@@ -493,7 +494,7 @@ export class AuctionEngine extends EventEmitter {
       teamCode: targetTeam.code,
     });
     this.publish(id);
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
   setParticipantConnection(roomId: string, participantId: string, connected: boolean): void {
@@ -550,10 +551,10 @@ export class AuctionEngine extends EventEmitter {
       senderId: this.getSeatId(msg.senderId) || msg.senderId,
     });
     this.publish(id);
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
-  start(roomId: string, participantId?: string): RoomState {
+  start(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     this.assertHost(state, participantId);
@@ -565,10 +566,10 @@ export class AuctionEngine extends EventEmitter {
     this.openCurrentPlayer(state);
     this.addEvent(id, "AUCTION_STARTED", "Auction has started!");
     this.publish(id);
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
-  pause(roomId: string, participantId?: string): RoomState {
+  pause(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     this.assertHost(state, participantId);
@@ -579,10 +580,10 @@ export class AuctionEngine extends EventEmitter {
     state.pausedRemainingMs = Math.max(1000, state.currentAuction.deadlineAt - Date.now());
     this.addEvent(id, "AUCTION_PAUSED", "Host paused the auction timer.");
     this.publish(id);
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
-  resume(roomId: string, participantId?: string): RoomState {
+  resume(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     this.assertHost(state, participantId);
@@ -594,13 +595,13 @@ export class AuctionEngine extends EventEmitter {
     state.pausedRemainingMs = null;
     this.addEvent(id, "AUCTION_RESUMED", "Host resumed the auction.");
     this.publish(id);
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
   /** Lets the room creator / host update live bid timer duration anytime before completion. */
   updateSettings(
     roomId: string,
-    payload: { bidTimerSeconds: number; participantId?: string },
+    payload: { bidTimerSeconds: number; participantId: AuctionActor },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -631,14 +632,14 @@ export class AuctionEngine extends EventEmitter {
     }
     this.addEvent(id, "SETTINGS_UPDATED", `⏱️ Host updated bid timer to ${nextSec}s.`);
     this.publish(id);
-    return this.getState(id, payload.participantId);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
-  endAuction(roomId: string, participantId?: string): RoomState {
+  endAuction(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     this.assertHost(state, participantId);
-    if (state.status === "complete") return this.getState(id, participantId);
+    if (state.status === "complete") return this.getState(id, typeof participantId === "string" ? participantId : undefined);
     if (state.status === "active" && state.currentAuction?.status === "active") {
       this.finalizeCurrent(id, false);
     }
@@ -666,10 +667,10 @@ export class AuctionEngine extends EventEmitter {
       roomId: id,
       leaderboard: state.leaderboard.slice(0, 3).map((e) => ({ rank: e.rank, teamCode: e.teamCode, ownerName: e.ownerName, totalScore: e.totalScore })),
     });
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
-  skip(roomId: string, participantId?: string): RoomState {
+  skip(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     this.assertHost(state, participantId);
@@ -684,7 +685,7 @@ export class AuctionEngine extends EventEmitter {
     return this.next(id, participantId);
   }
 
-  bid(roomId: string, teamCode: string, participantId?: string): RoomState {
+  bid(roomId: string, teamCode: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const auction = state.currentAuction;
@@ -699,8 +700,8 @@ export class AuctionEngine extends EventEmitter {
 
     const team = state.teams.find((item) => item.code === teamCode);
     if (!team) throw new Error("Select a valid franchise.");
-    if (participantId !== undefined) {
-      const pid = participantId.trim();
+    if (participantId !== SYSTEM_ACTOR) {
+      const pid = typeof participantId === "string" ? participantId.trim() : "";
       if (team.ownerParticipantId) {
         if (!pid || team.ownerParticipantId !== pid) {
           throw new Error(`Only ${team.name} (${team.code}) manager can bid for ${team.code}.`);
@@ -737,10 +738,10 @@ export class AuctionEngine extends EventEmitter {
       { teamCode: team.code, playerName: auction.player.name, priceLakh: nextBid },
     );
     this.publishBidDelta(id);
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
-  next(roomId: string, participantId?: string): RoomState {
+  next(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     this.assertHost(state, participantId);
@@ -757,7 +758,7 @@ export class AuctionEngine extends EventEmitter {
     this.openCurrentPlayer(state);
     this.addEvent(id, "PLAYER_ANNOUNCED", `${state.currentAuction!.player.name} is up for auction.`);
     this.publish(id);
-    return this.getState(id, participantId);
+    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
   tick(): void {
@@ -772,7 +773,7 @@ export class AuctionEngine extends EventEmitter {
           this.maybePlaceAiBid(state, now);
         }
       } else if (state.status === "ready" && state.readyAdvanceAt && now >= state.readyAdvanceAt) {
-        try { this.next(roomId); }
+        try { this.next(roomId, SYSTEM_ACTOR); }
         catch { /* Ignore if already transitioned */ }
       }
     }
@@ -791,7 +792,7 @@ export class AuctionEngine extends EventEmitter {
       askingPriceLakh: number;
       allowNegotiation?: boolean;
       note?: string;
-      participantId?: string;
+      participantId: AuctionActor;
     },
   ): RoomState {
     const state = this.requireRoom(roomId);
@@ -811,7 +812,7 @@ export class AuctionEngine extends EventEmitter {
       askingPriceLakh: number;
       allowNegotiation?: boolean;
       note?: string;
-      participantId?: string;
+      participantId: AuctionActor;
     },
   ): RoomState {
     const state = this.requireRoom(roomId);
@@ -824,7 +825,7 @@ export class AuctionEngine extends EventEmitter {
 
   cancelTradeListing(
     roomId: string,
-    payload: { listingId: string; sellerTeamCode: string; participantId?: string },
+    payload: { listingId: string; sellerTeamCode: string; participantId: AuctionActor },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -836,7 +837,7 @@ export class AuctionEngine extends EventEmitter {
 
   buyTradeListingDirect(
     roomId: string,
-    payload: { listingId: string; buyerTeamCode: string; participantId?: string },
+    payload: { listingId: string; buyerTeamCode: string; participantId: AuctionActor },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -853,7 +854,7 @@ export class AuctionEngine extends EventEmitter {
       buyerTeamCode: string;
       offerPriceLakh: number;
       note?: string;
-      participantId?: string;
+      participantId: AuctionActor;
     },
   ): RoomState {
     const state = this.requireRoom(roomId);
@@ -872,7 +873,7 @@ export class AuctionEngine extends EventEmitter {
       actorTeamCode: string;
       action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
       counterPriceLakh?: number;
-      participantId?: string;
+      participantId: AuctionActor;
     },
   ): RoomState {
     const state = this.requireRoom(roomId);
@@ -941,7 +942,7 @@ export class AuctionEngine extends EventEmitter {
     if (!queue) throw new Error("Room auction queue is unavailable.");
     const rawPlayer = queue[state.currentPlayerIndex];
     if (!rawPlayer) {
-      this.endAuction(state.roomId);
+      this.endAuction(state.roomId, SYSTEM_ACTOR);
       return;
     }
     const player = this.enrichPlayer(rawPlayer);
@@ -979,7 +980,7 @@ export class AuctionEngine extends EventEmitter {
       return;
     }
 
-    try { this.bid(state.roomId, chosen.code); }
+    try { this.bid(state.roomId, chosen.code, SYSTEM_ACTOR); }
     catch { this.aiNextActionAt.set(state.roomId, now + 2000); }
   }
 

@@ -283,12 +283,18 @@ export function registerSocketGateway(
       }, ack);
     });
 
-    socket.use(([event, payload], next) => {
+    socket.use(([event, payload, ack], next) => {
+      const reject = (message: string) => {
+        if (typeof ack === "function") ack({ ok: false, error: message });
+        else socket.emit("room:error", { message });
+      };
+      if (ack !== undefined && typeof ack !== "function") return reject("Invalid acknowledgement.");
+      if (payload !== undefined && (typeof payload !== "object" || payload === null || Array.isArray(payload))) return reject("Invalid event payload.");
       if (event !== "room:join" && payload?.roomId && String(payload.roomId).trim().toUpperCase() !== boundRoomId) {
-        return next(new Error("Socket is bound to another room."));
+        return reject("Socket is bound to another room.");
       }
       if (event === "trade:respond" && !["accept", "counter", "reject", "withdraw", "accept_counter"].includes(payload?.action)) {
-        return next(new Error("Invalid trade action."));
+        return reject("Invalid trade action.");
       }
       next();
     });

@@ -25,7 +25,7 @@ const imageReviewActionSchema = z.object({
   rank: z.number().int().min(1).max(5),
 });
 
-const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0, parts: 1 } });
+const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0, parts: 2 } });
 
 export function registerImageRoutes(
   app: Express,

@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from "../src/auction/actor.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -81,8 +82,8 @@ test("Supabase store disables cleanly when credentials are unset and engine rest
     aiBotsEnabled: false,
   });
   engineA.joinRoom("COLD1", { participantId: "p1", managerName: "Host", teamCode: "CSK" });
-  engineA.start("COLD1");
-  engineA.bid("COLD1", "CSK");
+  engineA.start("COLD1", SYSTEM_ACTOR);
+  engineA.bid("COLD1", "CSK", SYSTEM_ACTOR);
 
   const exported = engineA.exportRoomSnapshot("COLD1");
   assert.ok(exported);
@@ -123,7 +124,7 @@ test("idle rooms with no movement evict after 10 minutes and empty active rooms 
     aiBotsEnabled: true,
   });
   engine.joinRoom("AWAY01", { participantId: "p1", managerName: "Host", teamCode: "CSK" });
-  engine.start("AWAY01");
+  engine.start("AWAY01", SYSTEM_ACTOR);
   engine.setParticipantConnection("AWAY01", "p1", false);
 
   const tPlus40s = Date.now() + 40_000;

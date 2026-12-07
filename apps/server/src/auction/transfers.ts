@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
 import { randomUUID } from "node:crypto";
 import type {
   Franchise,
@@ -29,12 +30,12 @@ function assertTradeWindowOpen(state: RoomState): void {
   }
 }
 
-function assertTeamActor(state: RoomState, teamCode: string, participantId?: string): Franchise {
+function assertTeamActor(state: RoomState, teamCode: string, participantId: AuctionActor): Franchise {
   const code = teamCode.trim().toUpperCase();
   const team = state.teams.find((t) => t.code === code);
   if (!team) throw new Error("Select a valid franchise.");
-  if (participantId === undefined) return team;
-  const pid = participantId.trim();
+  if (participantId === SYSTEM_ACTOR) return team;
+  const pid = typeof participantId === "string" ? participantId.trim() : "";
   if (team.ownerParticipantId) {
     if (!pid || team.ownerParticipantId !== pid) {
       throw new Error(`Only ${team.name} (${team.code}) manager can perform this trade action.`);
@@ -158,7 +159,7 @@ export function createTransferListing(
     askingPriceLakh: number;
     allowNegotiation?: boolean;
     note?: string;
-    participantId?: string;
+    participantId: AuctionActor;
   },
   resolveImage?: (playerId: string, playerName?: string) => PlayerPrimaryImage | null,
 ): TradeEventSpec {
@@ -224,7 +225,7 @@ export function updateTransferListingPrice(
     askingPriceLakh: number;
     allowNegotiation?: boolean;
     note?: string;
-    participantId?: string;
+    participantId: AuctionActor;
   },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
@@ -254,7 +255,7 @@ export function updateTransferListingPrice(
 
 export function cancelTransferListing(
   state: RoomState,
-  payload: { listingId: string; sellerTeamCode: string; participantId?: string },
+  payload: { listingId: string; sellerTeamCode: string; participantId: AuctionActor },
 ): TradeEventSpec {
   const seller = assertTeamActor(state, payload.sellerTeamCode, payload.participantId);
   const listing = requireOpenListing(state, payload.listingId);
@@ -281,7 +282,7 @@ export function cancelTransferListing(
 export function buyTransferListingDirect(
   state: RoomState,
   purchases: Purchase[],
-  payload: { listingId: string; buyerTeamCode: string; participantId?: string },
+  payload: { listingId: string; buyerTeamCode: string; participantId: AuctionActor },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
   const buyer = assertTeamActor(state, payload.buyerTeamCode, payload.participantId);
@@ -296,7 +297,7 @@ export function submitTransferOffer(
     buyerTeamCode: string;
     offerPriceLakh: number;
     note?: string;
-    participantId?: string;
+    participantId: AuctionActor;
   },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
@@ -360,7 +361,7 @@ export function respondToTransferOffer(
     actorTeamCode: string;
     action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
     counterPriceLakh?: number;
-    participantId?: string;
+    participantId: AuctionActor;
   },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
