@@ -63,7 +63,9 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
   const isTradeWindow = room.status === "active" || room.status === "ready";
   const selectedSigned = listablePlayers.find((p) => p.playerId === selectedPlayerId) || null;
-  const myOverseas = myTeam ? myTeam.squad.filter((p) => p.isOverseas).length : 0;
+  const liveReservation = room.status === "active" && room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === myTeam?.code ? room.currentAuction : null;
+  const availablePurse = (myTeam?.purseLakh ?? 0) - (liveReservation?.currentBidLakh ?? 0);
+  const myOverseas = (myTeam?.squad.filter((p) => p.isOverseas).length ?? 0) + (liveReservation?.player.isOverseas ? 1 : 0);
 
   const handleListPlayer = (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,9 +109,9 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
     if (!isTradeWindow) return "Auction finished";
     if (!myTeam) return "Claim a team first";
     if (myTeam.code === listing.sellerTeamCode) return "Your listing";
-    if (myTeam.squad.length >= myTeam.maxSquadSize) return "Squad full";
+    if (myTeam.squad.length + (liveReservation ? 1 : 0) >= myTeam.maxSquadSize) return "Squad full";
     if (listing.isOverseas && myOverseas >= myTeam.maxOverseasPlayers) return "OS cap reached";
-    if (myTeam.purseLakh < listing.askingPriceLakh) return "Low purse";
+    if (availablePurse < listing.askingPriceLakh) return "Low purse";
     return "";
   };
 
@@ -135,8 +137,8 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           {myTeam && (
             <>
               <div className="trade-kpi-box">
-                <small>{myTeam.code} Liquid Purse</small>
-                <strong className="green">{formatMoney(myTeam.purseLakh)}</strong>
+                <small>{myTeam.code} Available Purse</small>
+                <strong className="green">{formatMoney(availablePurse)}</strong>
               </div>
               <div className="trade-kpi-box">
                 <small>{myTeam.code} Trade Cash Flow</small>
@@ -520,7 +522,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                         <button
                           type="button"
                           className="primary-cta trade-mini-cta"
-                          disabled={busy || !isTradeWindow || myTeam.purseLakh < myOffer.counterPriceLakh}
+                          disabled={busy || !isTradeWindow || availablePurse < myOffer.counterPriceLakh}
                           onClick={() =>
                             void emitWsOrRest(
                               "trade:respond",

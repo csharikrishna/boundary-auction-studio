@@ -306,6 +306,7 @@ export type RoomState = {
   roomId: string;
   status: "waiting" | "active" | "ready" | "complete";
   version?: number;
+  poolVersion?: number;
   serverNow?: number;
   paused?: boolean;
   pausedRemainingMs?: number | null;

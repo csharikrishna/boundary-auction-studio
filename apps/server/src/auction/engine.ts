@@ -146,6 +146,7 @@ export class AuctionEngine extends EventEmitter {
       roomId: normalizedId,
       status: "waiting",
       version: 1,
+      poolVersion: 1,
       paused: false,
       pausedRemainingMs: null,
       readyAdvanceAt: null,
@@ -890,10 +891,10 @@ export class AuctionEngine extends EventEmitter {
     const id = state.roomId;
     const status = String(opts.status || "pending").toLowerCase();
     const category = String(opts.category || "all").toLowerCase();
-    const query = String(opts.q || "").trim().toLowerCase();
-    const offset = Math.max(0, Number(opts.offset || 0));
-    const limit = Math.min(500, Math.max(1, Number(opts.limit || 200)));
-    const version = state.version || 1;
+    const query = String(opts.q || "").trim().toLowerCase().slice(0, 100);
+    const offset = Math.max(0, Math.min(10000, Math.trunc(Number(opts.offset) || 0)));
+    const limit = Math.min(24, Math.max(1, Math.trunc(Number(opts.limit) || 24)));
+    const version = state.poolVersion || 1;
     const cacheKey = `${id}:${status}:${category}:${query}:${offset}:${limit}`;
     const cached = this.poolResponseCache.get(cacheKey);
     if (cached && cached.version === version) return cached.data;
@@ -903,9 +904,12 @@ export class AuctionEngine extends EventEmitter {
       this.queues.get(id) || [],
       this.purchases.get(id) || [],
       this.unsold.get(id) || [],
-      opts,
+      { ...opts, q: query, offset, limit },
     );
-    if (this.poolResponseCache.size > 120) this.poolResponseCache.clear();
+    if (this.poolResponseCache.size >= 120) {
+      const first = this.poolResponseCache.keys().next().value;
+      if (first !== undefined) this.poolResponseCache.delete(first);
+    }
     this.poolResponseCache.set(cacheKey, { version, data: response });
     return response;
   }
@@ -1115,7 +1119,6 @@ export class AuctionEngine extends EventEmitter {
       return;
     }
     state.version = (state.version || 0) + 1;
-    this.invalidatePoolCache(state.roomId);
     const delta: BidTickDelta = {
       roomId: state.roomId,
       version: state.version,
@@ -1137,6 +1140,7 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId);
     this.touchRoom(state.roomId);
     state.version = (state.version || 0) + 1;
+    state.poolVersion = (state.poolVersion || 1) + 1;
     this.invalidatePoolCache(state.roomId);
     if (this.pendingPublishRooms.has(state.roomId)) return;
     this.pendingPublishRooms.add(state.roomId);

@@ -43,6 +43,7 @@ export function useAuctionRoom(roomId: string) {
   const [poolPage, setPoolPage] = useState(0);
   const [poolData, setPoolData] = useState<RoomPoolResponse | null>(null);
   const [poolLoading, setPoolLoading] = useState(false);
+  const poolRequestRef = useRef(0);
   const [viewerSeatId, setViewerSeatId] = useState("");
   const [tradeDraftPlayerId, setTradeDraftPlayerId] = useState("");
 
@@ -97,7 +98,7 @@ export function useAuctionRoom(roomId: string) {
   const applyRoomState = useCallback((state: RoomState) => {
     if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
     setRoom((prev) => {
-      if (prev?.version && state.version && state.version < prev.version) return prev;
+      if (prev?.roomId === state.roomId && prev.version && state.version && state.version < prev.version) return prev;
       return state;
     });
     if (state.serverNow) setClockOffsetMs(state.serverNow - Date.now());
@@ -107,7 +108,7 @@ export function useAuctionRoom(roomId: string) {
     }
   }, []);
 
-  const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
+  const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest } = useAuctionSocket({
     normalizedRoomId,
     participantId,
     applyRoomState,
@@ -135,12 +136,15 @@ export function useAuctionRoom(roomId: string) {
     void fetchRoomSnapshot();
   }, [fetchRoomSnapshot]);
 
+  const poolRevision = room?.poolVersion ?? room?.version ?? 0;
   const loadRoomPool = useCallback(async () => {
+    const requestId = ++poolRequestRef.current;
     const cacheKey = `${poolStatus}:${poolCategory}:${poolSearch.trim().toLowerCase()}:${poolPage}`;
-    const roomVer = room?.version || 0;
+    const roomVer = poolRevision;
     const hit = poolCacheRef.current.get(cacheKey);
     if (hit && hit.version === roomVer && roomVer > 0) {
       setPoolData(hit.data);
+      setPoolLoading(false);
       return;
     }
     setPoolLoading(true);
@@ -154,13 +158,13 @@ export function useAuctionRoom(roomId: string) {
       });
       if (poolCacheRef.current.size > 40) poolCacheRef.current.clear();
       poolCacheRef.current.set(cacheKey, { version: roomVer, data: res });
-      setPoolData(res);
-    } catch {
-      /* ignore transient fetch failure */
+      if (requestId === poolRequestRef.current) setPoolData(res);
+    } catch (error) {
+      if (requestId === poolRequestRef.current) showToast(error instanceof Error ? error.message : "Pool unavailable.");
     } finally {
-      setPoolLoading(false);
+      if (requestId === poolRequestRef.current) setPoolLoading(false);
     }
-  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolPage, room?.version]);
+  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolPage, poolRevision, showToast]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
@@ -208,7 +212,7 @@ export function useAuctionRoom(roomId: string) {
   useEffect(() => {
     if (!poolActive) return;
     const t = window.setTimeout(() => void loadRoomPool(), poolSearch ? 180 : 0);
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(t); poolRequestRef.current++; };
   }, [poolActive, loadRoomPool, poolSearch, room?.currentPlayerIndex, room?.stats?.soldCount, room?.stats?.unsoldCount]);
 
   const upcomingPreloadKey = useMemo(
@@ -422,9 +426,9 @@ export function useAuctionRoom(roomId: string) {
         : isLeadingBid
           ? "Leading bid!"
           : myTeam.squad.length >= myTeam.maxSquadSize
-            ? "Squad full (25/25)"
+            ? `Squad full (${myTeam.maxSquadSize}/${myTeam.maxSquadSize})`
             : auction.player.isOverseas && myOverseas >= myTeam.maxOverseasPlayers
-              ? "Overseas cap (8/8)"
+              ? `Overseas cap (${myTeam.maxOverseasPlayers}/${myTeam.maxOverseasPlayers})`
               : myTeam.purseLakh < nextBidLakh
                 ? "Insufficient purse"
                 : "";

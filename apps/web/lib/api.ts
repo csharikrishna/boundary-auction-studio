@@ -81,6 +81,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ...init,
         headers: { "Content-Type": "application/json", ...pidHeaders, ...(init?.headers || {}) },
         cache: "no-store",
+        signal: init?.signal ?? AbortSignal.timeout(10000),
       });
       if (!response.ok) {
         if (method === "GET" && (response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {

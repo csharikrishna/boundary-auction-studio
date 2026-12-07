@@ -198,7 +198,7 @@ export function registerRoomRoutes(
         engine.getPool(roomId, {
           status: String(req.query.status || "pending"),
           category: String(req.query.category || "all"),
-          q: String(req.query.q || ""),
+          q: String(req.query.q || "").slice(0, 100),
           limit: Math.min(24, Math.max(1, Number(req.query.limit || 24))),
           offset: Math.max(0, Number(req.query.offset || 0)),
         }),

@@ -16,7 +16,7 @@ export function useClockCountdown(
   useEffect(() => {
     if (!active || paused) return;
     setNow(Date.now());
-    const id = window.setInterval(() => setNow(Date.now()), 100);
+    const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
   }, [active, paused, deadlineAt]);
 

@@ -23,6 +23,10 @@ services:
         value: "true"
       - key: IMPORT_ADMIN_KEY
         generateValue: true
+      - key: PARTICIPANT_SESSION_SECRET
+        generateValue: true
+      - key: TRUST_PROXY_HOPS
+        value: 1
       - key: REDIS_URL
         fromService:
           type: keyvalue

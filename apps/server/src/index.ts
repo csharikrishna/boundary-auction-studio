@@ -156,6 +156,11 @@ const io = new Server(httpServer, {
   cors: { origin: corsOrigin, methods: ["GET", "POST"] },
   transports: ["websocket", "polling"],
   maxHttpBufferSize: 32 * 1024,
+  allowRequest: (req, callback) => {
+    const origin = req.headers.origin;
+    if (typeof corsOrigin === "function") corsOrigin(origin, (error, allowed) => callback(error?.message ?? null, Boolean(allowed)));
+    else callback(null, true);
+  },
   perMessageDeflate: { threshold: 2048 },
   pingInterval: 15000,
   pingTimeout: 8000,

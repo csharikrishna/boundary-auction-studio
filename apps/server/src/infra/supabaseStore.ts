@@ -71,7 +71,7 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
 
     async loadRoomSnapshot<T>(roomId: string): Promise<T | null> {
       try {
-        const res = await fetch(
+        const res = await checkedFetch(
           `${restRoot}/auction_rooms?room_id=eq.${encodeURIComponent(roomId)}&select=snapshot_json&limit=1`,
           {
             method: "GET",
@@ -79,7 +79,6 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
             signal: AbortSignal.timeout(3500),
           },
         );
-        if (!res.ok) return null;
         const rows = (await res.json()) as Array<{ snapshot_json?: T }>;
         return rows?.[0]?.snapshot_json || null;
       } catch (error) {

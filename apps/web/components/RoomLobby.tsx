@@ -549,10 +549,10 @@ export default function RoomLobby() {
                     />
                   </div>
                   <div className="lobby-field">
-                    <label htmlFor="webhook-url">HTTPS WEBHOOK URL (OPTIONAL)</label>
+                    <label htmlFor="webhook-url">DISCORD OR SLACK WEBHOOK (OPTIONAL)</label>
                     <input
                       id="webhook-url"
-                      type="text"
+                      type="url"
                       maxLength={300}
                       value={webhookUrl}
                       onChange={(e) => setWebhookUrl(e.target.value)}
@@ -563,7 +563,7 @@ export default function RoomLobby() {
               )}
             </section>
 
-            {error && <div className="lobby-error">{error}</div>}
+            {error && <div className="lobby-error" role="alert">{error}</div>}
 
             <button type="submit" className="lobby-cta-primary" disabled={busy}>
               <Gavel size={17} className="cta-gavel-gold" />

@@ -280,7 +280,6 @@ export function applyImageReviewAction(
     const target = images[index];
     images[index] = {
       ...target,
-      verifiedLicense: true,
       reviewStatus: "approved",
       downloadStatus: target.localUrl ? target.downloadStatus : "approved-preview",
     };
@@ -306,7 +305,7 @@ function rebuildCompactMaps(manifest: PlayerImageManifest): {
   const byName = new Map<string, CompactPlayerImage>();
   for (const [id, record] of Object.entries(manifest.players || {})) {
     const usable = (record.images || []).find(
-      (img) => (img.verifiedLicense || img.localUrl || img.provider === "TheSportsDB") && (img.localUrl || img.previewUrl),
+      (img) => (img.verifiedLicense || img.reviewStatus === "approved" || img.localUrl || img.provider === "TheSportsDB") && (img.localUrl || img.previewUrl),
     );
     if (!usable) continue;
     const entry: CompactPlayerImage = {

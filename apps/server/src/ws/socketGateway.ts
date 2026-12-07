@@ -26,6 +26,7 @@ export function registerSocketGateway(
 
   const presence = new Map<string, Set<string>>();
   io.on("connection", (socket) => {
+    if (io.engine.clientsCount > 1500) { socket.disconnect(true); return; }
     let boundRoomId = "";
     let boundParticipantId = "";
     let joinGeneration = 0;
@@ -291,6 +292,7 @@ export function registerSocketGateway(
       }
       next();
     });
+    socket.on("error", (error) => { socket.emit("room:error", { message: getErrorMessage(error) }); });
     socket.on("disconnect", () => { joinGeneration++; detach(); });
   });
 }

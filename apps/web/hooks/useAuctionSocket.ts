@@ -41,9 +41,11 @@ export function useAuctionSocket({
     socketRef.current = socket;
 
     socket.on("connect", () => {
-      setConnected(true);
+      versionRef.current = 0;
       socket.emit("room:join", { roomId: normalizedRoomId, participantId }, (ack?: WsAck) => {
+        setConnected(Boolean(ack?.ok));
         if (ack?.viewerSeatId) onViewerSeatId?.(ack.viewerSeatId);
+        if (!ack?.ok) showToast(ack?.error || "Could not join live room.");
       });
     });
     socket.on("disconnect", () => setConnected(false));
@@ -105,13 +107,14 @@ export function useAuctionSocket({
     return () => {
       socket.disconnect();
       socketRef.current = null;
+      setConnected(false);
     };
   }, [normalizedRoomId, participantId, applyRoomState, onViewerSeatId, setRoom, showToast]);
 
   const emitWsOrRest = useCallback(
     async (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<RoomState>) => {
       const socket = socketRef.current;
-      if (socket && socket.connected) {
+      if (socket && socket.connected && connected) {
         setBusy(true);
         try {
           await new Promise<void>((resolve, reject) => {
@@ -143,7 +146,7 @@ export function useAuctionSocket({
         setBusy(false);
       }
     },
-    [applyRoomState, showToast, normalizedRoomId, participantId],
+    [applyRoomState, showToast, normalizedRoomId, participantId, connected],
   );
 
   const sendChatWsOrRest = useCallback(

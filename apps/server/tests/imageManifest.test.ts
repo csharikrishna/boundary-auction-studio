@@ -71,10 +71,11 @@ test("applyImageReviewAction promotes a portrait to rank 1", () => {
   ]);
 });
 
-test("applyImageReviewAction approves unverified license and rejects incorrect images", () => {
+test("applyImageReviewAction approves an image without asserting copyright clearance and rejects incorrect images", () => {
   const manifest = sampleManifest();
   applyImageReviewAction(manifest, "pat-cummins", "approve", 2);
-  assert.equal(manifest.players["pat-cummins"].images[1].verifiedLicense, true);
+  assert.equal(manifest.players["pat-cummins"].images[1].verifiedLicense, false);
+  assert.equal(manifest.players["pat-cummins"].images[1].reviewStatus, "approved");
   assert.equal(manifest.players["pat-cummins"].images[1].downloadStatus, "approved-preview");
 
   const { record, removedLocalUrl } = applyImageReviewAction(manifest, "pat-cummins", "reject", 1);
@@ -95,7 +96,7 @@ test("detectImageFormat validates JPEG, PNG, WebP headers and applyCustomImageUr
   const { record } = applyCustomImageUrl(manifest, "pat-cummins", "Pat Cummins", "https://example.com/custom.jpg");
   assert.equal(record.images[0].provider, "Admin URL");
   assert.equal(record.images[0].rank, 1);
-  assert.equal(record.images[0].verifiedLicense, true);
+  assert.equal(record.images[0].verifiedLicense, false);
   assert.equal(record.images.length, 3);
 });
 
