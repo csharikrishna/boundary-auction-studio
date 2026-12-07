@@ -1,22 +1,23 @@
-﻿@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+﻿@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap');
 
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --bg: #f2f6fc;
+  --bg: #f5f8ff;
   --surface: #ffffff;
-  --surface-2: #e8effa;
-  --surface-3: #d8e3f4;
-  --forest: #1d3d8d;
-  --forest-2: #132a66;
+  --surface-2: #edf2fb;
+  --surface-3: #dce6f7;
+  --forest: #0b1e4b;
+  --forest-2: #174ea6;
   --forest-ink: #ffffff;
-  --border: rgba(29, 61, 141, .12);
-  --border-strong: rgba(29, 61, 141, .24);
-  --text: #0b1736;
-  --muted: #41537c;
-  --subtle: #68799e;
-  --accent: #1d3d8d;
-  --accent-2: #153175;
+  --gold: #e0ad45;
+  --border: rgba(11, 30, 75, .10);
+  --border-strong: rgba(11, 30, 75, .20);
+  --text: #0b1e4b;
+  --muted: #4b5d82;
+  --subtle: #6e7fa3;
+  --accent: #174ea6;
+  --accent-2: #0b1e4b;
   --accent-ink: #ffffff;
   --info: #0284c7;
   --warm: #c26a08;

@@ -5,19 +5,20 @@ export type TeamMeta = {
   color: string;
   accent: string;
   cheer: string;
+  logoUrl?: string;
 };
 
 export const IPL_TEAMS: TeamMeta[] = [
-  { code: "CSK", shortName: "Chennai", fullName: "Chennai Super Kings", color: "#eab308", accent: "#fef08a", cheer: "#WhistlePodu" },
-  { code: "MI", shortName: "Mumbai", fullName: "Mumbai Indians", color: "#2563eb", accent: "#93c5fd", cheer: "#OneFamily" },
-  { code: "RCB", shortName: "Bengaluru", fullName: "Royal Challengers Bengaluru", color: "#dc2626", accent: "#fca5a5", cheer: "#PlayBold" },
-  { code: "KKR", shortName: "Kolkata", fullName: "Kolkata Knight Riders", color: "#7c3aed", accent: "#c4b5fd", cheer: "#KorboLorboJeetbo" },
-  { code: "SRH", shortName: "Hyderabad", fullName: "Sunrisers Hyderabad", color: "#ea580c", accent: "#fdba74", cheer: "#OrangeArmy" },
-  { code: "RR", shortName: "Rajasthan", fullName: "Rajasthan Royals", color: "#db2777", accent: "#f9a8d4", cheer: "#HallaBol" },
-  { code: "DC", shortName: "Delhi", fullName: "Delhi Capitals", color: "#0284c7", accent: "#7dd3fc", cheer: "#RoarMacha" },
-  { code: "PBKS", shortName: "Punjab", fullName: "Punjab Kings", color: "#e11d48", accent: "#fda4af", cheer: "#SaddaPunjab" },
-  { code: "GT", shortName: "Gujarat", fullName: "Gujarat Titans", color: "#0d9488", accent: "#5eead4", cheer: "#AavaDe" },
-  { code: "LSG", shortName: "Lucknow", fullName: "Lucknow Super Giants", color: "#0891b2", accent: "#67e8f9", cheer: "#GazabAndaz" },
+  { code: "CSK", shortName: "Chennai", fullName: "Chennai Super Kings", color: "#eab308", accent: "#fef08a", cheer: "#WhistlePodu", logoUrl: "/teams/csk.webp" },
+  { code: "MI", shortName: "Mumbai", fullName: "Mumbai Indians", color: "#2563eb", accent: "#93c5fd", cheer: "#OneFamily", logoUrl: "/teams/mi.webp" },
+  { code: "RCB", shortName: "Bengaluru", fullName: "Royal Challengers Bengaluru", color: "#dc2626", accent: "#fca5a5", cheer: "#PlayBold", logoUrl: "/teams/rcb.webp" },
+  { code: "KKR", shortName: "Kolkata", fullName: "Kolkata Knight Riders", color: "#7c3aed", accent: "#c4b5fd", cheer: "#KorboLorboJeetbo", logoUrl: "/teams/kkr.webp" },
+  { code: "SRH", shortName: "Hyderabad", fullName: "Sunrisers Hyderabad", color: "#ea580c", accent: "#fdba74", cheer: "#OrangeArmy", logoUrl: "/teams/srh.webp" },
+  { code: "RR", shortName: "Rajasthan", fullName: "Rajasthan Royals", color: "#db2777", accent: "#f9a8d4", cheer: "#HallaBol", logoUrl: "/teams/rr.webp" },
+  { code: "DC", shortName: "Delhi", fullName: "Delhi Capitals", color: "#0284c7", accent: "#7dd3fc", cheer: "#RoarMacha", logoUrl: "/teams/dc.webp" },
+  { code: "PBKS", shortName: "Punjab", fullName: "Punjab Kings", color: "#e11d48", accent: "#fda4af", cheer: "#SaddaPunjab", logoUrl: "/teams/pbks.webp" },
+  { code: "GT", shortName: "Gujarat", fullName: "Gujarat Titans", color: "#0d9488", accent: "#5eead4", cheer: "#AavaDe", logoUrl: "/teams/gt.webp" },
+  { code: "LSG", shortName: "Lucknow", fullName: "Lucknow Super Giants", color: "#0891b2", accent: "#67e8f9", cheer: "#GazabAndaz", logoUrl: "/teams/lsg.webp" },
 ];
 
 export const EXPANSION_TEAM_PRESETS: TeamMeta[] = [
