@@ -53,6 +53,7 @@ export function registerRoomRoutes(
 
   app.get("/health", asyncRoute(async (_req, res) => {
     const cacheAlive = cache.mode === "redis" ? await cache.ping() : true;
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       ok: true,
       service: "boundary-auction-api",
@@ -147,6 +148,7 @@ export function registerRoomRoutes(
   app.get("/api/rooms/:roomId", asyncRoute(async (req, res) => {
     const roomId = String(req.params.roomId || "");
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+    res.setHeader("Cache-Control", "no-store");
     try { res.json(engine.getState(roomId)); }
     catch (error) { res.status(404).json({ error: getErrorMessage(error) }); }
   }));
@@ -154,6 +156,7 @@ export function registerRoomRoutes(
   app.get("/api/rooms/:roomId/pool", asyncRoute(async (req, res) => {
     const roomId = String(req.params.roomId || "");
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+    res.setHeader("Cache-Control", "no-store");
     try {
       res.json(
         engine.getPool(roomId, {
@@ -170,12 +173,39 @@ export function registerRoomRoutes(
   }));
 
   const roomCreateWindows = new Map<string, number[]>();
+  const roomWriteWindows = new Map<string, number[]>();
+
+  const allowIpWindow = (store: Map<string, number[]>, ip: string, max: number, windowMs: number) => {
+    const now = Date.now();
+    if (store.size > 500) {
+      for (const [k, stamps] of store.entries()) {
+        if (!stamps.length || now - stamps[stamps.length - 1] >= windowMs) store.delete(k);
+      }
+    }
+    const recent = (store.get(ip) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= max) return false;
+    recent.push(now);
+    store.set(ip, recent);
+    return true;
+  };
+
+  app.use("/api/rooms/:roomId", (req, res, next) => {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+      next();
+      return;
+    }
+    const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!allowIpWindow(roomWriteWindows, clientIp, 60, 10_000)) {
+      res.status(429).json({ error: "Too many room actions from this IP. Slow down briefly." });
+      return;
+    }
+    next();
+  });
 
   app.post("/api/rooms", (req, res) => {
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
-    const now = Date.now();
-    const recent = (roomCreateWindows.get(clientIp) || []).filter((ts) => now - ts < 10 * 60 * 1000);
-    if (recent.length >= 8) {
+    const recentCount = (roomCreateWindows.get(clientIp) || []).filter((ts) => Date.now() - ts < 10 * 60 * 1000).length;
+    if (recentCount >= 8) {
       return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
     }
     const parsed = roomCreateSchema.safeParse(req.body || {});
@@ -199,8 +229,7 @@ export function registerRoomRoutes(
         webhookUrl: parsed.data.webhookUrl || undefined,
         extraTeams: parsed.data.extraTeams,
       });
-      recent.push(now);
-      roomCreateWindows.set(clientIp, recent);
+      allowIpWindow(roomCreateWindows, clientIp, 8, 10 * 60 * 1000);
       res.status(201).json(state);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   });

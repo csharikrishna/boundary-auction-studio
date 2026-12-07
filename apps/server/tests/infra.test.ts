@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { AuctionEngine } from "../src/auction/engine.js";
+import { isSafeWebhookUrl } from "../src/auction/rules.js";
 import { buildCorsOriginChecker, type ServerEnv } from "../src/infra/env.js";
 import { createCacheClient } from "../src/infra/redisCache.js";
 import { createSupabaseStore } from "../src/infra/supabaseStore.js";
@@ -43,12 +44,23 @@ test("CORS origin checker permits configured frontend origins and optional Verce
   assert.equal(allowed, true);
 
   let previewAllowed = false;
-  checker("https://ipl-auction-preview.vercel.app", (_err, ok) => { previewAllowed = Boolean(ok); });
+  checker("https://boundary-auction-studio-abc123.vercel.app", (_err, ok) => { previewAllowed = Boolean(ok); });
   assert.equal(previewAllowed, true);
+
+  let alienVercelRejected: Error | null = null;
+  checker("https://evil-attacker.vercel.app", (err) => { alienVercelRejected = err; });
+  assert.ok(alienVercelRejected instanceof Error);
 
   let rejectedErr: Error | null = null;
   checker("https://evil.example.net", (err) => { rejectedErr = err; });
   assert.ok(rejectedErr instanceof Error);
+
+  assert.equal(isSafeWebhookUrl("https://discord.com/api/webhooks/123"), true);
+  assert.equal(isSafeWebhookUrl("https://0.0.0.0/hook"), false);
+  assert.equal(isSafeWebhookUrl("https://[::ffff:127.0.0.1]/hook"), false);
+  assert.equal(isSafeWebhookUrl("https://100.64.0.1/hook"), false);
+  assert.equal(isSafeWebhookUrl("https://metadata.google.internal/computeMetadata"), false);
+  assert.equal(isSafeWebhookUrl("https://user:pass@discord.com/hook"), false);
 });
 
 test("Supabase store disables cleanly when credentials are unset and engine restores room snapshots", async () => {
@@ -82,6 +94,7 @@ test("Supabase store disables cleanly when credentials are unset and engine rest
   const restored = engineB.getState("COLD1");
   assert.equal(restored.currentAuction?.highestTeamCode, "CSK");
   assert.equal(restored.teams.find((t) => t.code === "CSK")?.ownerName, "Host");
+  assert.equal(restored.participants?.every((p) => p.connected === false), true);
 });
 
 test("idle rooms with no movement evict after 10 minutes and empty active rooms auto-pause", () => {

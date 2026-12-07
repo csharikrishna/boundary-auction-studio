@@ -87,26 +87,44 @@ engine.on("purchase", (roomId: string, purchase: Purchase) => {
   })();
 });
 
+const restoreInFlight = new Map<string, Promise<void>>();
+
 async function restoreRoom(roomId: string): Promise<void> {
   const id = roomId.trim().toUpperCase();
-  if (!id || engine.hasRoom(id)) return;
-  const fromRedis = await cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
-  if (fromRedis) {
-    engine.hydrateRoomSnapshot(fromRedis);
-    return;
-  }
-  if (supabase.enabled) {
-    const fromSupabase = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
-    if (fromSupabase) {
-      engine.hydrateRoomSnapshot(fromSupabase);
-      await cache.setJson(`boundary:room:${id}`, fromSupabase, 6 * 3600);
+  if (!/^[A-Z0-9-]{4,16}$/.test(id) || engine.hasRoom(id)) return;
+  const inflight = restoreInFlight.get(id);
+  if (inflight) return inflight;
+
+  const task = (async () => {
+    const fromRedis = await cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
+    if (fromRedis) {
+      engine.hydrateRoomSnapshot(fromRedis);
+      return;
     }
-  }
+    if (supabase.enabled) {
+      const fromSupabase = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
+      if (fromSupabase) {
+        engine.hydrateRoomSnapshot(fromSupabase);
+        await cache.setJson(`boundary:room:${id}`, fromSupabase, 6 * 3600);
+      }
+    }
+  })().finally(() => {
+    restoreInFlight.delete(id);
+  });
+  restoreInFlight.set(id, task);
+  return task;
 }
 
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  next();
+});
 
 const corsOrigin = buildCorsOriginChecker(env);
 app.use(cors({ origin: corsOrigin }));

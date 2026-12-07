@@ -44,13 +44,16 @@ export default {
 
     const canCache = request.method === "GET" || request.method === "HEAD";
     const cache = typeof caches !== "undefined" ? caches.default : null;
-    const cacheKey = new Request(url.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET" });
+    const canonicalUrl = new URL(url.toString());
+    canonicalUrl.searchParams.sort();
+    const cacheKey = new Request(canonicalUrl.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET" });
 
     if (canCache && cache) {
       const cached = await cache.match(cacheKey);
       if (cached) {
         const hitHeaders = new Headers(cached.headers);
         hitHeaders.set("X-Edge-Cache", "HIT");
+        hitHeaders.set("X-Content-Type-Options", "nosniff");
         return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers: hitHeaders });
       }
     }
@@ -87,6 +90,7 @@ export default {
       headers.set("Cache-Control", cacheControl);
       headers.set("CDN-Cache-Control", `public, max-age=${rule.ttl}`);
       headers.set("Access-Control-Allow-Origin", "*");
+      headers.set("X-Content-Type-Options", "nosniff");
       headers.set("X-Edge-Cache", "MISS");
       const response = new Response(originResponse.body, { status: originResponse.status, headers });
       if (cache) ctx.waitUntil(cache.put(cacheKey, response.clone()));
@@ -111,6 +115,7 @@ export default {
     headers.set("CDN-Cache-Control", cacheControl);
     headers.set("Access-Control-Allow-Origin", "*");
     headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+    headers.set("X-Content-Type-Options", "nosniff");
     headers.set("X-Edge-Cache", "MISS");
 
     const response = new Response(originResponse.body, {

@@ -269,6 +269,11 @@ export class AuctionEngine extends EventEmitter {
       state.readyAdvanceAt = Date.now() + (state.settings.autoAdvanceSeconds || 3) * 1000;
     }
     if (!state.transfers) state.transfers = [];
+    if (state.participants) {
+      for (const participant of state.participants) {
+        participant.connected = false;
+      }
+    }
     this.rooms.set(id, state);
     this.queues.set(id, queue);
     this.purchases.set(id, snapshotData.purchases || []);

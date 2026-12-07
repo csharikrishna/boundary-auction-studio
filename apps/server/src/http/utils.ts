@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import ExcelJS from "exceljs";
 import type { ServerEnv } from "../infra/env.js";
@@ -18,9 +19,18 @@ export function getErrorMessage(error: unknown): string {
 }
 
 export function isAuthorizedAdmin(req: Request, res: Response, env: ServerEnv): boolean {
-  if (env.nodeEnv === "production" && (!env.importAdminKey || req.header("x-admin-key") !== env.importAdminKey)) {
-    res.status(401).json({ error: "A valid x-admin-key is required." });
-    return false;
+  const provided = req.header("x-admin-key") || "";
+  if (env.nodeEnv === "production") {
+    if (!env.importAdminKey || !provided) {
+      res.status(401).json({ error: "A valid x-admin-key is required." });
+      return false;
+    }
+    const a = createHash("sha256").update(provided).digest();
+    const b = createHash("sha256").update(env.importAdminKey).digest();
+    if (!timingSafeEqual(a, b)) {
+      res.status(401).json({ error: "A valid x-admin-key is required." });
+      return false;
+    }
   }
   return true;
 }

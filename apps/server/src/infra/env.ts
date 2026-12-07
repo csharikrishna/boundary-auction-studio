@@ -44,7 +44,7 @@ export function buildCorsOriginChecker(env: ServerEnv) {
       callback(null, true);
       return;
     }
-    if (env.corsAllowVercelPreviews && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(clean)) {
+    if (env.corsAllowVercelPreviews && /^https:\/\/(boundary-?auction|ipl-auction)[a-z0-9-]*\.vercel\.app$/i.test(clean)) {
       callback(null, true);
       return;
     }

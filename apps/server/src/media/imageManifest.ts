@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isSafeWebhookUrl } from "../auction/rules.js";
 
 export type CompactPlayerImage = {
   url: string;
@@ -252,13 +253,10 @@ export function applyCustomImageUrl(
   imageUrl: string,
   title?: string,
 ): { record: ManifestPlayerRecord; droppedLocalUrls: string[] } {
-  let parsed: URL;
-  try {
-    parsed = new URL(imageUrl.trim());
-  } catch {
-    throw new Error("Enter a valid HTTPS image URL.");
+  if (!isSafeWebhookUrl(imageUrl.trim())) {
+    throw new Error("Enter a valid public https:// image URL.");
   }
-  if (parsed.protocol !== "https:") throw new Error("Custom image URL must use https://.");
+  const parsed = new URL(imageUrl.trim());
 
   const normalizedUrl = parsed.toString();
   const record = ensurePlayerRecord(manifest, playerId, playerName);
