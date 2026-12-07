@@ -542,10 +542,7 @@ export default function RoomLobby() {
                   <button
                     type="button"
                     className={`subopt-pill ${isPrivate ? "active" : ""}`}
-                    onClick={() => {
-                      setIsPrivate((v) => !v);
-                      if (!isPrivate) setShowAdvanced(true);
-                    }}
+                    onClick={() => setIsPrivate((v) => !v)}
                   >
                     <Lock size={12} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }} />
                     {isPrivate ? "Private Passcode On" : "Private Room"}
@@ -560,7 +557,7 @@ export default function RoomLobby() {
                 </button>
               </div>
 
-              {showAdvanced && (
+              {(isPrivate || showAdvanced) && (
                 <div className="lobby-advanced-grid">
                   {isPrivate && (
                     <div className="lobby-field">
@@ -575,28 +572,32 @@ export default function RoomLobby() {
                       />
                     </div>
                   )}
-                  <div className="lobby-field">
-                    <label htmlFor="custom-room-code">CUSTOM ROOM CODE (OPTIONAL)</label>
-                    <input
-                      id="custom-room-code"
-                      type="text"
-                      maxLength={16}
-                      value={customRoomId}
-                      onChange={(e) => setCustomRoomId(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))}
-                      placeholder="Auto-generated if blank"
-                    />
-                  </div>
-                  <div className="lobby-field">
-                    <label htmlFor="webhook-url">DISCORD OR SLACK WEBHOOK (OPTIONAL)</label>
-                    <input
-                      id="webhook-url"
-                      type="url"
-                      maxLength={300}
-                      value={webhookUrl}
-                      onChange={(e) => setWebhookUrl(e.target.value)}
-                      placeholder="https://discord.com/api/webhooks/..."
-                    />
-                  </div>
+                  {showAdvanced && (
+                    <>
+                      <div className="lobby-field">
+                        <label htmlFor="custom-room-code">CUSTOM ROOM CODE (OPTIONAL)</label>
+                        <input
+                          id="custom-room-code"
+                          type="text"
+                          maxLength={16}
+                          value={customRoomId}
+                          onChange={(e) => setCustomRoomId(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))}
+                          placeholder="Auto-generated if blank"
+                        />
+                      </div>
+                      <div className="lobby-field">
+                        <label htmlFor="webhook-url">DISCORD OR SLACK WEBHOOK (OPTIONAL)</label>
+                        <input
+                          id="webhook-url"
+                          type="url"
+                          maxLength={300}
+                          value={webhookUrl}
+                          onChange={(e) => setWebhookUrl(e.target.value)}
+                          placeholder="https://discord.com/api/webhooks/..."
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </section>

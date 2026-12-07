@@ -339,12 +339,22 @@ export function registerRoomRoutes(
       const precheckStarted = performance.now();
       let rateMs = 0;
       let recoveryMs = 0;
+      const checkRoomCollision = async () => {
+        if (engine.hasRoom(roomId)) return;
+        // Skip slow remote DB round-trip for high-entropy auto-generated codes; check local + Redis only.
+        if (!parsed.data.roomId) {
+          const cached = await cache.getJson("boundary:room:" + roomId);
+          if (cached) await restoreRoom(roomId);
+          return;
+        }
+        await restoreRoom(roomId);
+      };
       const [rateOk] = await Promise.all([
         cache.consumeRateLimit("create:" + clientIp, 8, 10 * 60 * 1000).then((ok) => {
           rateMs = performance.now() - precheckStarted;
           return ok;
         }),
-        (engine.hasRoom(roomId) ? Promise.resolve() : restoreRoom(roomId)).then(() => {
+        checkRoomCollision().then(() => {
           recoveryMs = performance.now() - precheckStarted;
         }),
       ]);
