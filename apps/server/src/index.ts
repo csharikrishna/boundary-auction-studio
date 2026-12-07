@@ -11,7 +11,9 @@ import { Server } from "socket.io";
 import { AuctionEngine, type EngineAuditEvent, type PersistedRoomSnapshot } from "./auction/engine.js";
 import { DataRepository } from "./data/repository.js";
 import { registerImageRoutes } from "./http/imageRoutes.js";
+import { registerExperimentalRoutes } from "./http/experimentalRoutes.js";
 import { registerRoomRoutes } from "./http/roomRoutes.js";
+import { PlayerIntelligenceService } from "./research/playerIntelligence.js";
 import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
@@ -242,6 +244,12 @@ registerRoomRoutes(app, {
     failedEvents: failedEventWrites,
   }),
 });
+
+const intelligence = new PlayerIntelligenceService();
+if (env.enableExperimentalPlayerIntelligence) {
+  await intelligence.load();
+}
+registerExperimentalRoutes(app, { env, engine, repository, intelligence });
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {

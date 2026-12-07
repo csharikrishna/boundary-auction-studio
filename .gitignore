@@ -12,3 +12,8 @@ coverage/
 *.log
 apps/server/data/imported-*.xlsx
 apps/server/data/runtime-state.json
+ipl-sources/
+ipl-output/
+**/__pycache__/
+*.pyc
+research/ipl/.pytest_cache/

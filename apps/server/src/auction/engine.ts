@@ -68,6 +68,7 @@ export class AuctionEngine extends EventEmitter {
   private aiNextActionAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
   private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
+  private lastPoolDigest = new Map<string, string>();
   private lastActivityAt = new Map<string, number>();
   private lastDisconnectAt = new Map<string, number>();
   private lastSweepAt = 0;
@@ -464,8 +465,7 @@ export class AuctionEngine extends EventEmitter {
         playerId,
       );
       if (changed) {
-        this.invalidatePoolCache(roomId);
-        this.publish(roomId);
+        this.publish(roomId, true);
       }
     }
   }
@@ -482,8 +482,7 @@ export class AuctionEngine extends EventEmitter {
         this.resolveImage,
       );
       if (changed) {
-        this.invalidatePoolCache(roomId);
-        this.publish(roomId);
+        this.publish(roomId, true);
       }
     }
   }
@@ -1383,12 +1382,16 @@ export class AuctionEngine extends EventEmitter {
     this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
   }
 
-  private publish(roomId: string): void {
+  private publish(roomId: string, forcePoolBump = false): void {
     const state = this.requireRoom(roomId);
     this.touchRoom(state.roomId);
     state.version = (state.version || 0) + 1;
-    state.poolVersion = (state.poolVersion || 1) + 1;
-    this.invalidatePoolCache(state.roomId);
+    const poolDigest = `${this.purchases.get(state.roomId)?.length || 0}:${this.unsold.get(state.roomId)?.length || 0}:${state.currentPlayerIndex}:${state.currentAuction?.status || ""}:${state.status}`;
+    if (forcePoolBump || this.lastPoolDigest.get(state.roomId) !== poolDigest) {
+      this.lastPoolDigest.set(state.roomId, poolDigest);
+      state.poolVersion = (state.poolVersion || 1) + 1;
+      this.invalidatePoolCache(state.roomId);
+    }
     if (this.pendingPublishRooms.has(state.roomId)) return;
     this.pendingPublishRooms.add(state.roomId);
     queueMicrotask(() => {

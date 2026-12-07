@@ -19,8 +19,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r research/ipl/requirements.txt
-      - run: python -m unittest discover -s research/ipl -p 'test_*.py'
-      - run: python research/ipl/build.py --sources /tmp/ipl-sources --out ipl-output
+      - run: python -m unittest discover -s research/ipl/tests -p 'test_*.py'
+      - run: python research/ipl/scripts/build.py --sources /tmp/ipl-sources --out ipl-output
       - uses: actions/upload-artifact@v4
         with:
           name: ipl-player-intelligence-2008-2026

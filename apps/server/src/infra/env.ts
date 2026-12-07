@@ -8,6 +8,7 @@ export interface ServerEnv {
   supabaseUrl: string;
   supabaseServiceKey: string;
   cdnBaseUrl: string;
+  enableExperimentalPlayerIntelligence: boolean;
 }
 
 export function loadServerEnv(): ServerEnv {
@@ -28,6 +29,7 @@ export function loadServerEnv(): ServerEnv {
     supabaseUrl: (process.env.SUPABASE_URL || "").trim().replace(/\/$/, ""),
     supabaseServiceKey: (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim(),
     cdnBaseUrl: (process.env.CDN_BASE_URL || "").trim().replace(/\/$/, ""),
+    enableExperimentalPlayerIntelligence: process.env.ENABLE_EXPERIMENTAL_PLAYER_INTELLIGENCE === "true",
   };
 }
 

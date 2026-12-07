@@ -1,0 +1,40 @@
+{
+  "train_rows": 1756,
+  "validation_rows": 286,
+  "test_rows": 149,
+  "train_years": "2009-2023",
+  "validation_years": "2024-2025",
+  "test_year": 2026,
+  "target": "observed next-season impact per appearance; >=3 appearances; returning players only",
+  "validation": {
+    "ridge": {
+      "mae": 6.563005094332569,
+      "spearman": 0.6065100496422704,
+      "ndcg_at_20": 0.6973904823053411
+    },
+    "hist_gradient_boosting": {
+      "mae": 7.047171038504452,
+      "spearman": 0.5157427937915743,
+      "ndcg_at_20": 0.6650338937040262
+    },
+    "recent_rate_baseline": {
+      "mae": 7.5533906205755,
+      "spearman": 0.5599405164720456,
+      "ndcg_at_20": 0.6690593710151066
+    }
+  },
+  "selected_model": "ridge",
+  "test_model": {
+    "mae": 7.816235719764013,
+    "spearman": 0.44564121168148013,
+    "ndcg_at_20": 0.6673148325460289
+  },
+  "test_baseline": {
+    "mae": 9.560659700663479,
+    "spearman": 0.3445782695447125,
+    "ndcg_at_20": 0.6281549685834786
+  },
+  "beats_baseline_mae": true,
+  "historical_ml_covered_players": 456,
+  "historical_blend": "observed career percentile + up to 25% walk-forward ML percentile, scaled by coverage; fixed design weight"
+}
