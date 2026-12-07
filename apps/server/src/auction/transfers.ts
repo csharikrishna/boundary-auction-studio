@@ -206,7 +206,10 @@ export function createTransferListing(
   transfers.unshift(listing);
   if (transfers.length > 60) {
     const open = transfers.filter((item) => item.status === "open");
-    state.transfers = [...open, ...transfers.filter((item) => item.status !== "open").slice(0, Math.max(0, 60 - open.length))];
+    const sold = transfers.filter((item) => item.status === "sold");
+    const cancelled = transfers.filter((item) => item.status === "cancelled");
+    const remainingSlots = Math.max(0, 60 - open.length - sold.length);
+    state.transfers = [...open, ...sold, ...cancelled.slice(0, remainingSlots)];
   }
 
   return {

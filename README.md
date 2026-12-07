@@ -11,7 +11,8 @@ A real-time multiplayer IPL-style cricket franchise auction web application buil
 - **Open Player Trade Desk:** Franchises can list signed players mid-auction, edit asking prices live, negotiate offers/counters, and settle atomic cash flows.
 - **466-Player Pool & Player Gallery (`/images`):** Searchable 466-player pool with role breakdowns (WK, Batsmen, Bowlers, All-Rounders), 8 overseas-player cap enforcement, and a full **Player Gallery** to add new players, edit player data, and upload/manage portraits.
 - **On-Device Image Caching (< 50 MB):** 340 compressed WebP portraits (`3.45 MB` total) cached persistently on device via `public/sw.js` (`CacheFirst`) and optional Cloudflare CDN (`wrangler.jsonc`).
-- **Production Cloud Ready:** `render.yaml` (API + managed Redis), `vercel.json` (Next.js frontend), `wrangler.jsonc` (Cloudflare edge media CDN), `docker-compose.yml`, and `supabase/migrations/001_auction_studio.sql`.
+- **Completed Archives, Playing XI & Exports (`/archive`):** Persistent Playing XI lineups with batting order, read-only finalized auction archives (14-day default retention, 7–30 days configurable), and authorized PDF/XLSX exports.
+- **Production Cloud Ready:** `render.yaml` (API + managed Redis), `vercel.json` (Next.js frontend), `wrangler.jsonc` (Cloudflare edge media CDN), `docker-compose.yml`, and `supabase/migrations/` (`001`–`004`).
 
 ## Start here
 
@@ -25,6 +26,7 @@ Read these first:
 6. [`docs/IMPLEMENTATION_GUIDE.md`](docs/IMPLEMENTATION_GUIDE.md) — development workflow, auction invariants, and test checklist.
 7. [`data/README.md`](data/README.md) and [`DATA-LICENSE.md`](DATA-LICENSE.md) — dataset contents, record counts, caveats, and provenance.
 8. [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) and [`docs/PLAYER-IMAGE-UX.md`](docs/PLAYER-IMAGE-UX.md) — portrait pipeline, source/rights policy, and Player Gallery UX.
+9. [`docs/FINAL-RELEASE.md`](docs/FINAL-RELEASE.md) — final release stabilization, archive retention, exports, and rollout gates.
 
 ## Quick start
 
@@ -95,7 +97,7 @@ See [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) for source/rights rules and
   ```bash
   docker compose up -d
   ```
-- **Production Cloud:** Deploy the Next.js frontend on **Vercel** (`vercel.json`), the Express + Socket.IO API & managed **Redis** on **Render** (`render.yaml`), edge image assets on **Cloudflare Workers** (`wrangler.jsonc`), and durable room/purchase persistence on **Supabase** (`supabase/migrations/001_auction_studio.sql`). See [`docs/CLOUD-DEPLOYMENT.md`](docs/CLOUD-DEPLOYMENT.md).
+- **Production Cloud:** Deploy the Next.js frontend on **Vercel** (`vercel.json`), the Express + Socket.IO API & managed **Redis** on **Render** (`render.yaml`), edge image assets on **Cloudflare Workers** (`wrangler.jsonc`), and durable room/purchase/archive persistence on **Supabase** (`supabase/migrations/001`–`004`). See [`docs/CLOUD-DEPLOYMENT.md`](docs/CLOUD-DEPLOYMENT.md) and [`docs/FINAL-RELEASE.md`](docs/FINAL-RELEASE.md).
 
 ## Project structure
 

@@ -69,12 +69,18 @@ export function registerRoomRoutes(
     resolvePrimary: (playerId: string, playerName?: string) => CompactPlayerImage | null;
     restoreRoom: (roomId: string) => Promise<void>;
     coordinator?: RoomCoordinator;
+    flushRoom?: (roomId: string) => Promise<void>;
     persistenceStatus?: () => { pending: number; failed: number; pendingEvents?: number; failedEvents?: number };
   },
 ): void {
-  const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator } = deps;
+  const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator, flushRoom } = deps;
   const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean }): Promise<T> =>
     coordinator ? coordinator.withRoomMutation(roomId, fn, opts) : fn();
+  const ensureRoom = async (rawRoomId: string | string[] | undefined) => {
+    const roomId = String(rawRoomId || "");
+    if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+    return roomId;
+  };
   const localIdempotency = new Map<string, { expiresAt: number; fingerprint:string; payload: Record<string, unknown> }>();
 
   app.get("/health", asyncRoute(async (_req, res) => {
@@ -314,7 +320,7 @@ export function registerRoomRoutes(
     } catch (error) { next(error); }
   });
 
-  registerArchiveRoutes(app,{engine,cache,supabase,coordinator});
+  registerArchiveRoutes(app,{engine,cache,supabase,coordinator,flushRoom});
   registerTradeRoutes(app, { engine, restoreRoom, coordinator });
 
   app.post("/api/rooms", asyncRoute(async (req, res) => {
@@ -443,8 +449,9 @@ export function registerRoomRoutes(
   app.put("/api/rooms/:roomId/teams/:teamCode/playing-xi", asyncRoute(async(req,res)=>{
     const parsed=z.object({playerIds:z.array(z.string().min(1).max(120)).max(11)}).safeParse(req.body);
     if(!parsed.success)return res.status(400).json({error:"Invalid lineup."});
+    const roomId=await ensureRoom(req.params.roomId);
     const pid=await readValidParticipantId(req);
-    try{res.json(await runMutate(String(req.params.roomId),()=>engine.setPlayingXI(String(req.params.roomId),String(req.params.teamCode),parsed.data.playerIds,pid)));}catch(error){res.status(409).json({error:getErrorMessage(error)});}
+    try{res.json(await runMutate(roomId,()=>engine.setPlayingXI(roomId,String(req.params.teamCode),parsed.data.playerIds,pid)));}catch(error){res.status(409).json({error:getErrorMessage(error)});}
   }));
 
   app.post("/api/rooms/:roomId/teams", asyncRoute(async (req, res) => {
@@ -455,8 +462,9 @@ export function registerRoomRoutes(
     });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Provide a 2–5 char team code and 2–32 char team name." });
+    const roomId = await ensureRoom(req.params.roomId);
     const pid = await readValidParticipantId(req);
-    try { res.status(201).json(await runMutate(String(req.params.roomId), () => engine.addExpansionTeam(String(req.params.roomId), { ...parsed.data, participantId: pid }))); }
+    try { res.status(201).json(await runMutate(roomId, () => engine.addExpansionTeam(roomId, { ...parsed.data, participantId: pid }))); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
 

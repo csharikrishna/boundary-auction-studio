@@ -7,7 +7,7 @@ import {verifyParticipantCredential,verifyRoomAccessToken,getParticipantTokenId}
 import {projectArchive} from "../exports/projection.js";
 import {renderArchiveFile} from "../exports/exportService.js";
 import {asyncRoute} from "./utils.js";
-export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cache:CacheClient;supabase:SupabaseStore;coordinator?:RoomCoordinator}){
+export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cache:CacheClient;supabase:SupabaseStore;coordinator?:RoomCoordinator;flushRoom?:(roomId:string)=>Promise<void>}){
  let active=0;
  const route=(format?:"pdf"|"xlsx")=>asyncRoute(async(req:Request,res)=>{
  res.setHeader("Cache-Control","private, no-store");res.setHeader("CDN-Cache-Control","no-store");
@@ -16,7 +16,7 @@ export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cac
  const scope=format?"export":"read";
  if(!await deps.cache.consumeRateLimit("archive-"+scope+"-ip:"+ip,format?10:60,60000))return res.status(429).json({error:"Too many archive requests."});
  let stored:{snapshot_json:PersistedRoomSnapshot;completed_at:string|null;expires_at:string|null}|null=null;
- if(deps.supabase.enabled){if(!deps.supabase.loadArchive)return res.status(503).json({error:"Archive storage unavailable."});stored=await deps.supabase.loadArchive<PersistedRoomSnapshot>(id);}
+ if(deps.supabase.enabled){if(!deps.supabase.loadArchive)return res.status(503).json({error:"Archive storage unavailable."});if(deps.engine.hasRoom(id)&&deps.engine.getState(id).status==="complete")await deps.flushRoom?.(id);stored=await deps.supabase.loadArchive<PersistedRoomSnapshot>(id);}
  else{const snapshot=deps.engine.exportRoomSnapshot(id);if(snapshot?.state.status==="complete")stored={snapshot_json:snapshot,completed_at:null,expires_at:null};}
  if(!stored)return res.status(404).json({error:"Final results unavailable or expired."});
  const s=stored.snapshot_json.state;

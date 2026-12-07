@@ -161,7 +161,7 @@ async function restoreRoom(roomId: string): Promise<void> {
       if (!fromRedis) throw dbRead.reason;
       console.error("Using cached room while database is unavailable:", id);
     }
-    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; return; }
+    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; await cache.del("boundary:room:"+id); return; }
     if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.del("boundary:room:"+id);return;}
     const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
     if (latest) {
@@ -264,6 +264,7 @@ registerRoomRoutes(app, {
   resolvePrimary,
   restoreRoom,
   coordinator,
+  flushRoom,
   persistenceStatus: () => ({
     pending: dirty.size,
     failed: lastPersistError.size,

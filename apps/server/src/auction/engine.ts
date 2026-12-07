@@ -106,11 +106,11 @@ export class AuctionEngine extends EventEmitter {
     }
 
     const normalizedSettings: RoomSettings = {
-      bidTimerSeconds: settings.bidTimerSeconds,
-      startingPurseLakh: settings.startingPurseLakh,
-      bidIncrementLakh: settings.bidIncrementLakh,
-      maxSquadSize: settings.maxSquadSize,
-      maxOverseasPlayers: settings.maxOverseasPlayers,
+      bidTimerSeconds: Math.max(5, Math.min(60, Number(settings.bidTimerSeconds) || 20)),
+      startingPurseLakh: Math.max(1000, Number(settings.startingPurseLakh) || 12000),
+      bidIncrementLakh: Math.max(5, Number(settings.bidIncrementLakh) || 25),
+      maxSquadSize: Math.max(11, Number(settings.maxSquadSize) || 25),
+      maxOverseasPlayers: Math.max(1, Number(settings.maxOverseasPlayers) || 8),
       auctionMode: settings.auctionMode || "mega",
       bidIncrementMode: settings.bidIncrementMode || "fixed",
       autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,

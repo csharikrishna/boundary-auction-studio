@@ -51,3 +51,28 @@ test("export projection excludes sensitive fields and preserves financial number
  for(const input of ["=1+1","+cmd","-cmd","@SUM(1)","  =1"])assert.equal(spreadsheetString(input),"'"+input);
  assert.equal(spreadsheetString("Normal"),"Normal");assert.ok(renderPdf(a).toString().includes("startxref"));assert.equal(renderXlsx(a).readUInt32LE(),0x04034b50);
 });
+test("sold trades are preserved in archive projection even after >60 cancelled listings",async()=>{
+ const engine=new AuctionEngine(await new DataRepository().load());
+ const created=engine.createRoom("TRD60",{bidTimerSeconds:20,startingPurseLakh:12000,bidIncrementLakh:25,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick",aiBotsEnabled:false});
+ const csk=engine.joinRoom(created.roomId,{managerName:"Host",teamCode:"CSK",participantId:"p1"});
+ const mi=engine.joinRoom(created.roomId,{managerName:"Rival",teamCode:"MI",participantId:"p2"});
+ assert.ok(csk&&mi);
+ engine.start(created.roomId,"p1");
+ const lot=engine.getState(created.roomId).currentAuction!;
+ engine.bid(created.roomId,"CSK","p1",{playerId:lot.player.id,amountLakh:lot.nextBidLakh!});
+ engine.tickRoom(created.roomId,engine.getState(created.roomId).currentAuction!.deadlineAt+5000);
+ const listing=engine.listPlayerForTrade(created.roomId,{sellerTeamCode:"CSK",playerId:lot.player.id,askingPriceLakh:Math.max(20,lot.player.basePrice),participantId:"p1"}).transfers![0];
+ engine.buyTradeListingDirect(created.roomId,{listingId:listing.id,buyerTeamCode:"MI",participantId:"p2"});
+ engine.next(created.roomId,"p1");
+ const lot2=engine.getState(created.roomId).currentAuction!;
+ engine.bid(created.roomId,"MI","p2",{playerId:lot2.player.id,amountLakh:lot2.nextBidLakh!});
+ engine.tickRoom(created.roomId,engine.getState(created.roomId).currentAuction!.deadlineAt+5000);
+ for(let i=0;i<62;i++){
+  const l=engine.listPlayerForTrade(created.roomId,{sellerTeamCode:"MI",playerId:lot2.player.id,askingPriceLakh:Math.max(20,lot2.player.basePrice),participantId:"p2"}).transfers![0];
+  engine.cancelTradeListing(created.roomId,{listingId:l.id,sellerTeamCode:"MI",participantId:"p2"});
+ }
+ engine.endAuction(created.roomId,"p1");
+ const archive=projectArchive(engine.exportRoomSnapshot(created.roomId)!.state,null,null);
+ assert.equal(archive.trades.length,1);
+ assert.equal(archive.trades[0].player,lot.player.name);
+});
