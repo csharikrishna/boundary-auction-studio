@@ -209,6 +209,7 @@ export type CurrentAuction = {
 };
 
 export type AuctionEvent = {
+  managerName?:string;
   id: string;
   type: string;
   message: string;

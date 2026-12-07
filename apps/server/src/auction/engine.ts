@@ -1354,7 +1354,7 @@ export class AuctionEngine extends EventEmitter {
     extra: Partial<Pick<AuctionEvent, "teamCode" | "playerName" | "priceLakh">> = {},
   ): void {
     const state = this.requireRoom(roomId);
-    state.events.unshift({ id: randomUUID(), type, message, ...extra, at: new Date().toISOString() });
+    state.events.unshift({ id: randomUUID(), type, message, ...extra, managerName:extra.teamCode?state.teams.find(t=>t.code===extra.teamCode)?.ownerName??undefined:undefined, at: new Date().toISOString() });
     state.events = state.events.slice(0, 40);
   }
 

@@ -117,7 +117,7 @@ export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelP
                 <span className="feed-event-icon">
                   <Gavel size={12} />
                 </span>
-                <span className="feed-event-text">{ev.teamCode&&teamLookup.get(ev.teamCode)?.ownerName&&<strong>{ev.teamCode} ({teamLookup.get(ev.teamCode)?.ownerName}) · </strong>}{ev.message}</span>
+                <span className="feed-event-text">{ev.teamCode&&ev.managerName&&<strong>{ev.teamCode} ({ev.managerName}) · </strong>}{ev.message}</span>
                 <time className="feed-event-time">{formatRelativeAgo(ev.at)}</time>
               </div>
             );
