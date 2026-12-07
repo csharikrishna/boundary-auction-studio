@@ -300,6 +300,7 @@ export type RoomPoolResponse = {
 };
 
 export type BidTickDelta = {
+  auctionBidCounts?:Record<string,number>;
   roomId: string;
   version: number;
   serverNow: number;
@@ -313,6 +314,7 @@ export type BidTickDelta = {
 };
 
 export type RoomState = {
+  auctionBidCounts?:Record<string,number>;
   roomId: string;
   status: "waiting" | "active" | "ready" | "complete";
   version?: number;

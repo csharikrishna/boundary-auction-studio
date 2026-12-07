@@ -16,8 +16,8 @@ export type QueueCategoryFilter =
   | "spin"
   | "pace";
 
-export type RoomTab = "activity" | "pool" | "trades" | "squads" | "teams" | "settings" | "leaderboard";
-export type DesktopSection = "live" | "pool" | "trades" | "squads" | "teams" | "settings" | "leaderboard";
+export type RoomTab = "activity" | "pool" | "trades" | "squads" | "teams" | "analytics" | "settings" | "leaderboard";
+export type DesktopSection = "live" | "pool" | "trades" | "squads" | "teams" | "analytics" | "settings" | "leaderboard";
 
 export function parseCroreInputToLakh(raw: string): number | null {
   const num = Number(String(raw || "").trim());

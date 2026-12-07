@@ -117,6 +117,7 @@ export function useAuctionSocket({
             deadlineAt: delta.deadlineAt,
           },
           events: nextEvents,
+          auctionBidCounts:delta.auctionBidCounts??prev.auctionBidCounts,
           stats: prev.stats ? { ...prev.stats, totalBids: delta.totalBids } : prev.stats,
         };
       });

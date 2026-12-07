@@ -109,14 +109,14 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
                 className={`desk-nav-pill ${desktopSection === "squads" ? "active" : ""}`}
                 onClick={() => setDesktopSection("squads")}
               >
-                <Award size={14} /> Squads
+                <Award size={14} /> Squads &amp; Teams
               </button>
               <button
                 type="button"
-                className={`desk-nav-pill ${desktopSection === "teams" ? "active" : ""}`}
-                onClick={() => setDesktopSection("teams")}
+                className={`desk-nav-pill ${desktopSection === "analytics" ? "active" : ""}`}
+                onClick={() => setDesktopSection("analytics")}
               >
-                <Users size={14} /> Teams ({room.teams.length})
+                <TrendingUp size={14} /> Analytics
               </button>
               {room.status === "complete" ? (
                 <button

@@ -5,6 +5,7 @@ import { ChevronRight, List, Share2 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { getPlayerSubline } from "../../lib/squadUtils";
 import { formatMoney } from "../../lib/teams";
+import { AuctionAnalyticsPanel } from "./AuctionAnalyticsPanel";
 import { ActivityChatPanel } from "./ActivityChatPanel";
 import { AuctionTimerPill } from "../AuctionTimer";
 import { OrbitalTableStage } from "./OrbitalTableStage";
@@ -154,6 +155,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
             {desktopSection === "trades" && <TradeDeskPanel ctrl={ctrl} />}
             {desktopSection === "squads" && <SquadsPanel ctrl={ctrl} />}
             {desktopSection === "teams" && <TeamsOverviewPanel ctrl={ctrl} />}
+            {desktopSection === "analytics" && <AuctionAnalyticsPanel ctrl={ctrl}/>}
             {desktopSection === "settings" && <SettingsPanel ctrl={ctrl} />}
             {desktopSection === "leaderboard" && <LeaderboardPanel ctrl={ctrl} />}
           </div>

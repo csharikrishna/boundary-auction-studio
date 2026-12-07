@@ -13,7 +13,7 @@ import { PlayingXIBuilder } from "./PlayingXIBuilder";
 
 export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const { room, myTeam, squadFilter, setSquadFilter, expandedTeams, setExpandedTeams, shareWhatsApp, openSellPlayerInTradeDesk } = ctrl;
-  const [viewMode, setViewMode] = useState<"rosters" | "xi">("rosters");
+  const [viewMode, setViewMode] = useState<"rosters" | "xi" | "overview">("rosters");
   if (!room) return null;
 
   return (
@@ -21,6 +21,7 @@ export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
       <div className="squads-filter-row" style={{ flexWrap: "wrap", gap: 8 }}>
         {(
           [
+            ["overview", "Team Overview"],
             ["rosters", "Squad Rosters"],
             ["xi", "Playing XI Builder"],
           ] as const
@@ -53,7 +54,7 @@ export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             </button>
           ))}
       </div>
-      {viewMode === "xi" ? (
+      {viewMode === "overview" ? <TeamsOverviewPanel ctrl={ctrl}/> : viewMode === "xi" ? (
         <PlayingXIBuilder teams={room.teams} defaultTeamCode={myTeam?.code || ctrl.inspectedTeamCode} canEdit={room.status!=="complete"?myTeam?.code:undefined} onSave={async(code,ids)=>{ctrl.applyRoomState(await api.saveLineup(room.roomId,code,ids));}} />
       ) : (
         <>
@@ -267,7 +268,8 @@ export function SettingsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
   return (
     <section className="arena-card settings-panel">
-      <h3>Room Settings · {room.roomId}</h3>
+      <h3>Rules & room settings · {room.roomId}</h3>
+      <p>Trades require a locked price and explicit confirmation from both managers. Purchases, purse limits, squad capacity and overseas eligibility are checked again on settlement. Auction bids follow the configured increment and timer.</p>
       <div className="settings-rows">
         <div>
           <span>Franchise Count</span>

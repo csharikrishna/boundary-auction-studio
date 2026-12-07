@@ -179,6 +179,7 @@ export class AuctionEngine extends EventEmitter {
       events: [],
       chat: [],
       transfers: [],
+      auctionBidCounts:{},
       queueLength: queue.length,
     };
 
@@ -376,6 +377,7 @@ export class AuctionEngine extends EventEmitter {
         if (playerId === latestState.currentAuction.player.id && amountLakh > 0 && teamCode) {
           latestState.currentAuction.currentBidLakh = amountLakh;
           latestState.currentAuction.highestTeamCode = teamCode;
+          if(latestState.auctionBidCounts)latestState.auctionBidCounts[teamCode]=(latestState.auctionBidCounts[teamCode]||0)+1;
           latestState.currentAuction.bidCount = Number(p.bidCount || latestState.currentAuction.bidCount + 1);
           latestState.currentAuction.nextBidLakh = Number(p.nextBidLakh || computeNextBidLakh(latestState.currentAuction, latestState.settings));
           latestState.currentAuction.deadlineAt = Math.max(Date.now() + 4000, Number(p.deadlineAt || 0));
@@ -930,6 +932,7 @@ export class AuctionEngine extends EventEmitter {
     auction.currentBidLakh = nextBid;
     auction.highestTeamCode = team.code;
     auction.bidCount += 1;
+    if(state.auctionBidCounts)state.auctionBidCounts[team.code]=(state.auctionBidCounts[team.code]||0)+1;
     this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
     auction.nextBidLakh = computeNextBidLakh(auction, state.settings);
     auction.deadlineAt = Date.now() + state.settings.bidTimerSeconds * 1000;
@@ -1402,6 +1405,7 @@ export class AuctionEngine extends EventEmitter {
       deadlineAt: auction.deadlineAt,
       totalBids: this.totalBidsByRoom.get(state.roomId) || 0,
       topEvent: state.events[0],
+      auctionBidCounts:state.auctionBidCounts?{...state.auctionBidCounts}:undefined,
     };
     this.touchRoom(state.roomId);
     this.emit("bidTick", state.roomId, delta);
