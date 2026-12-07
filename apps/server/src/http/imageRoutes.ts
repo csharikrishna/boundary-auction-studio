@@ -17,7 +17,7 @@ import {
   type CompactPlayerImage,
 } from "../media/imageManifest.js";
 import { registerPlayerAdminRoutes } from "./playerAdminRoutes.js";
-import { asyncRoute, getErrorMessage, isAuthorizedAdmin } from "./utils.js";
+import { asyncRoute, getErrorMessage, isAuthorizedAdmin, requireAdmin, uploadCapacity } from "./utils.js";
 
 const imageReviewActionSchema = z.object({
   action: z.enum(["set-primary", "approve", "reject"]),
@@ -207,7 +207,7 @@ export function registerImageRoutes(
     }
   }));
 
-  app.post("/api/admin/player-images/:playerId/upload", imageUpload.single("file"), asyncRoute(async (req, res) => {
+  app.post("/api/admin/player-images/:playerId/upload", requireAdmin(env), uploadCapacity, imageUpload.single("file"), asyncRoute(async (req, res) => {
     if (!isAuthorizedAdmin(req, res, env)) return;
     const playerId = String(req.params.playerId || "");
     const player = repository.get().players.find((item) => item.id === playerId);

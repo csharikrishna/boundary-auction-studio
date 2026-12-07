@@ -3,14 +3,14 @@ import multer from "multer";
 import ExcelJS from "exceljs";
 import { z } from "zod";
 import type { AuctionEngine } from "../auction/engine.js";
-import { isSafeWebhookUrl } from "../auction/rules.js";
+import { isAllowedWebhookDestination } from "../auction/rules.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
 import type { CacheClient } from "../infra/redisCache.js";
 import type { SupabaseStore } from "../infra/supabaseStore.js";
 import type { CompactPlayerImage } from "../media/imageManifest.js";
 import { registerTradeRoutes } from "./tradeRoutes.js";
-import { asyncRoute, generateRoomCode, getErrorMessage, isAuthorizedAdmin, readCell } from "./utils.js";
+import { asyncRoute, generateRoomCode, getErrorMessage, isAuthorizedAdmin, readCell, requireAdmin, uploadCapacity } from "./utils.js";
 
 const workbookUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
 
@@ -29,7 +29,7 @@ const roomCreateSchema = z.object({
     .string()
     .url()
     .max(300)
-    .refine((val) => isSafeWebhookUrl(val), "Webhook URL must be a public https:// endpoint.")
+    .refine((val) => isAllowedWebhookDestination(val), "Use a supported Discord or Slack HTTPS webhook URL.")
     .optional()
     .or(z.literal("")),
   extraTeams: z
@@ -151,7 +151,6 @@ export function registerRoomRoutes(
     res.json(items);
   });
 
-  registerTradeRoutes(app, { engine, restoreRoom });
 
   const readParticipantId = (req: { headers?: Record<string, unknown>; body?: Record<string, unknown>; query?: Record<string, unknown> }) => {
     const raw = req.headers?.["x-participant-id"] ?? req.body?.participantId ?? req.query?.participantId;
@@ -169,6 +168,7 @@ export function registerRoomRoutes(
         if (!stamps.length || now - stamps[stamps.length - 1] >= windowMs) store.delete(k);
       }
     }
+    if (!store.has(ip) && store.size >= 1000) return false;
     const recent = (store.get(ip) || []).filter((ts) => now - ts < windowMs);
     if (recent.length >= max) return false;
     recent.push(now);
@@ -221,10 +221,11 @@ export function registerRoomRoutes(
     next();
   });
 
+  registerTradeRoutes(app, { engine, restoreRoom });
+
   app.post("/api/rooms", (req, res) => {
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
-    const recentCount = (roomCreateWindows.get(clientIp) || []).filter((ts) => Date.now() - ts < 10 * 60 * 1000).length;
-    if (recentCount >= 8) {
+    if (!allowIpWindow(roomCreateWindows, clientIp, 8, 10 * 60 * 1000)) {
       return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
     }
     const parsed = roomCreateSchema.safeParse(req.body || {});
@@ -248,7 +249,6 @@ export function registerRoomRoutes(
         webhookUrl: parsed.data.webhookUrl || undefined,
         extraTeams: parsed.data.extraTeams,
       });
-      allowIpWindow(roomCreateWindows, clientIp, 8, 10 * 60 * 1000);
       res.status(201).json(state);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   });
@@ -335,7 +335,7 @@ export function registerRoomRoutes(
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
   }));
 
-  app.post("/api/admin/import-xlsx", workbookUpload.single("file"), asyncRoute(async (req, res) => {
+  app.post("/api/admin/import-xlsx", requireAdmin(env), uploadCapacity, workbookUpload.single("file"), asyncRoute(async (req, res) => {
     if (!isAuthorizedAdmin(req, res, env)) return;
     if (!req.file) return res.status(400).json({ error: "Upload an .xlsx file using form field 'file'." });
     if (!req.file.originalname.toLowerCase().endsWith(".xlsx")) return res.status(415).json({ error: "Only .xlsx files are supported." });

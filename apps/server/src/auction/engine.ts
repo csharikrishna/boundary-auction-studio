@@ -21,7 +21,7 @@ import {
   computeNextBidLakh,
   DEFAULT_TEAMS,
   EXPANSION_COLORS,
-  isSafeWebhookUrl,
+  isAllowedWebhookDestination,
   MAX_TEAMS_PER_ROOM,
 } from "./rules.js";
 import {
@@ -38,6 +38,8 @@ export interface PersistedRoomSnapshot {
   purchases: Purchase[];
   unsoldIndices: number[];
   totalBids: number;
+  queue?: Player[];
+  aiValuation?: number;
 }
 
 export const IDLE_ROOM_TTL_MS = 10 * 60 * 1000;
@@ -57,6 +59,7 @@ export class AuctionEngine extends EventEmitter {
   private lastActivityAt = new Map<string, number>();
   private lastDisconnectAt = new Map<string, number>();
   private lastSweepAt = 0;
+  private webhookInFlight = 0;
 
   constructor(
     private readonly snapshot: AuctionSnapshot,
@@ -98,7 +101,7 @@ export class AuctionEngine extends EventEmitter {
       bidIncrementMode: settings.bidIncrementMode || "fixed",
       autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,
       aiBotsEnabled: Boolean(settings.aiBotsEnabled),
-      webhookUrl: isSafeWebhookUrl(settings.webhookUrl) ? settings.webhookUrl : undefined,
+      webhookUrl: isAllowedWebhookDestination(settings.webhookUrl) ? settings.webhookUrl : undefined,
     };
 
     const queue = buildQueue(this.snapshot.players, normalizedSettings.auctionMode).map((player) => this.enrichPlayer(player));
@@ -254,6 +257,8 @@ export class AuctionEngine extends EventEmitter {
       purchases: structuredClone(this.purchases.get(id) || []),
       unsoldIndices: [...(this.unsold.get(id) || [])],
       totalBids: this.totalBidsByRoom.get(id) || 0,
+      queue: structuredClone(this.queues.get(id) || []),
+      aiValuation: this.aiValuations.get(id),
     };
   }
 
@@ -262,7 +267,9 @@ export class AuctionEngine extends EventEmitter {
     if (!state?.roomId) return;
     const id = state.roomId.toUpperCase();
     if (this.rooms.has(id)) return;
-    const queue = buildQueue(this.snapshot.players, state.settings.auctionMode).map((player) => this.enrichPlayer(player));
+    const queue = snapshotData.queue ?? buildQueue(this.snapshot.players, state.settings.auctionMode).map((player) => this.enrichPlayer(player));
+    if (snapshotData.aiValuation !== undefined) this.aiValuations.set(id, snapshotData.aiValuation);
+    state.queueLength = queue.length;
     if (state.status === "active" && !state.paused && state.currentAuction) {
       // Give players a fair fresh window after cold server restore
       state.currentAuction.deadlineAt = Math.max(Date.now() + 4000, state.currentAuction.deadlineAt || 0);
@@ -302,6 +309,7 @@ export class AuctionEngine extends EventEmitter {
   private sanitizePublicState(state: RoomState, viewerParticipantId?: string): RoomState {
     const copy = structuredClone(state);
     copy.serverNow = Date.now();
+    delete copy.settings.webhookUrl;
     copy.stats = this.buildRoomStats(state);
     if (copy.hostParticipantId) {
       copy.hostParticipantId = this.getSeatId(copy.hostParticipantId);
@@ -428,6 +436,11 @@ export class AuctionEngine extends EventEmitter {
       throw new Error("Manager name must be between 2 and 24 characters.");
     }
 
+    const previousSeat = state.participants?.find((p) => p.id === participantId);
+    if (state.status !== "waiting" && previousSeat && previousSeat.teamCode !== teamCode) {
+      throw new Error("Cannot switch franchises after the auction starts.");
+    }
+    if (state.status === "complete" && !previousSeat) throw new Error("Auction has completed.");
     const targetTeam = state.teams.find((item) => item.code === teamCode);
     if (!targetTeam) throw new Error("Select a valid IPL franchise.");
 
@@ -502,7 +515,8 @@ export class AuctionEngine extends EventEmitter {
         state.hostParticipantId = nextHost.id;
         this.addSystemChat(state.roomId, `Auto (host away) changed host to ${nextHost.name}`);
       }
-    } else if (connected && !state.hostParticipantId) {
+    } else if (connected && !state.participants.some((p) => p.id === state.hostParticipantId && p.connected)) {
+      for (const p of state.participants) p.isHost = false;
       participant.isHost = true;
       state.hostParticipantId = participant.id;
     }
@@ -636,6 +650,12 @@ export class AuctionEngine extends EventEmitter {
       if (listing.status === "open") {
         listing.status = "cancelled";
         listing.updatedAt = new Date().toISOString();
+        for (const offer of listing.offers) {
+          if (offer.status === "pending" || offer.status === "countered") {
+            offer.status = "rejected";
+            offer.updatedAt = listing.updatedAt;
+          }
+        }
       }
     }
     state.leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh);
@@ -1073,7 +1093,8 @@ export class AuctionEngine extends EventEmitter {
 
   private dispatchWebhook(state: RoomState, event: string, data: Record<string, unknown>): void {
     const url = state.settings.webhookUrl;
-    if (!url || !isSafeWebhookUrl(url)) return;
+    if (!url || !isAllowedWebhookDestination(url) || this.webhookInFlight >= 8) return;
+    this.webhookInFlight += 1;
     const summary = event === "PLAYER_SOLD"
       ? `🔨 SOLD: ${data.playerName} → ${data.teamCode} for ₹${Number(data.priceCrore || 0).toFixed(2)} Cr`
       : `🏆 Auction Completed in Room ${state.roomId}`;
@@ -1082,7 +1103,8 @@ export class AuctionEngine extends EventEmitter {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ event, content: summary, text: summary, data, at: new Date().toISOString() }),
       signal: AbortSignal.timeout(4000),
-    }).catch(() => {});
+      redirect: "error",
+    }).then(async (res) => { await res.body?.cancel(); }).catch(() => {}).finally(() => { this.webhookInFlight -= 1; });
   }
 
   private publishBidDelta(roomId: string): void {

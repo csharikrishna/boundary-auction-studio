@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import ExcelJS from "exceljs";
 import type { ServerEnv } from "../infra/env.js";
@@ -6,7 +6,7 @@ import type { ServerEnv } from "../infra/env.js";
 export function generateRoomCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
-  for (let i = 0; i < 6; i += 1) code += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 6; i += 1) code += chars[randomInt(chars.length)];
   return code;
 }
 
@@ -20,7 +20,8 @@ export function getErrorMessage(error: unknown): string {
 
 export function isAuthorizedAdmin(req: Request, res: Response, env: ServerEnv): boolean {
   const provided = req.header("x-admin-key") || "";
-  if (env.nodeEnv === "production") {
+  const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress || "");
+  if (env.importAdminKey || env.nodeEnv !== "development" || process.env.ALLOW_LOCAL_ADMIN_BYPASS !== "true" || !local || req.headers["x-forwarded-for"]) {
     if (!env.importAdminKey || !provided) {
       res.status(401).json({ error: "A valid x-admin-key is required." });
       return false;
@@ -34,6 +35,28 @@ export function isAuthorizedAdmin(req: Request, res: Response, env: ServerEnv): 
   }
   return true;
 }
+
+export function requireAdmin(env: ServerEnv) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (isAuthorizedAdmin(req, res, env)) next();
+  };
+}
+
+/** Reject overload before buffering uploads; release on completion or disconnect. */
+export function limitConcurrentUploads(max = 2) {
+  let active = 0;
+  return (_req: Request, res: Response, next: NextFunction) => {
+    if (active >= max) { res.status(429).json({ error: "Upload capacity reached. Try again shortly." }); return; }
+    active++;
+    let released = false;
+    const release = () => { if (!released) { released = true; active--; } };
+    res.once("finish", release);
+    res.once("close", release);
+    next();
+  };
+}
+
+export const uploadCapacity = limitConcurrentUploads();
 
 export function readCell(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return "";
