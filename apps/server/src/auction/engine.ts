@@ -704,6 +704,7 @@ export class AuctionEngine extends EventEmitter {
   postChat(roomId: string, participantId: string, message: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
+    if(state.status==="complete")throw new Error("Completed auction is read-only.");
     const text = message.trim();
     if (!text || text.length > 280) throw new Error("Chat message must be 1–280 characters.");
 
@@ -826,6 +827,7 @@ export class AuctionEngine extends EventEmitter {
     if (selected.some(p=>!p) || selected.filter(p=>p?.isOverseas).length>Math.min(4,team.maxOverseasPlayers)) throw new Error("Invalid squad membership or overseas limit.");
     team.playingXI=[...playerIds];
     this.publish(state.roomId);
+    this.emitAudit(state.roomId,"LINEUP_SAVED",this.getSeatId(actor),{teamCode:team.code,playerIds},true);
     return this.getState(state.roomId,actor);
   }
 

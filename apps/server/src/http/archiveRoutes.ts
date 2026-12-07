@@ -5,9 +5,10 @@ import type {SupabaseStore} from "../infra/supabaseStore.js";
 import type {RoomCoordinator} from "../infra/roomCoordinator.js";
 import {verifyParticipantCredential,verifyRoomAccessToken,getParticipantTokenId} from "../infra/participantSession.js";
 import {projectArchive} from "../exports/projection.js";
-import {renderPdf,renderXlsx} from "../exports/render.js";
+import {renderArchiveFile} from "../exports/exportService.js";
 import {asyncRoute} from "./utils.js";
 export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cache:CacheClient;supabase:SupabaseStore;coordinator?:RoomCoordinator}){
+ let active=0;
  const route=(format?:"pdf"|"xlsx")=>asyncRoute(async(req:Request,res)=>{
  res.setHeader("Cache-Control","private, no-store");res.setHeader("CDN-Cache-Control","no-store");
  const id=String(req.params.roomId).trim().toUpperCase(),ip=req.ip||req.socket.remoteAddress||"unknown";
@@ -28,7 +29,9 @@ export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cac
  const archive=projectArchive(s,stored.completed_at,stored.expires_at);
  if(!format)return res.json(archive);
  if(archive.teams.length>15||archive.teams.reduce((n,t)=>n+t.squad.length,0)>1000||archive.trades.length>1000)return res.status(413).json({error:"Archive exceeds export limits."});
- const file=format==="pdf"?renderPdf(archive):renderXlsx(archive);
+ if(active>=2)return res.status(503).json({error:"Export capacity reached; retry shortly."});
+ active++;
+ let file:Buffer;try{file=await renderArchiveFile(archive,format);}finally{active--;}
  if(file.length>10*1024*1024)return res.status(413).json({error:"Export exceeds size limit."});
  res.setHeader("Content-Type",format==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
  res.setHeader("Content-Disposition",`attachment; filename="Boundary-${id}.${format}"`);return res.send(file);

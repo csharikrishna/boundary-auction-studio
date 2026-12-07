@@ -193,9 +193,18 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "");
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
     if (!(await cache.consumeRateLimit("read:" + clientIp, 180, 60000))) return res.status(429).json({ error: "Room read rate limit reached." });
-    if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     res.setHeader("Cache-Control", "no-store");
     const validPid = await readValidParticipantId(req);
+    if(supabase.enabled && supabase.loadArchive && (!engine.hasRoom(roomId)||engine.getState(roomId).status==="complete")){
+      const archived=await supabase.loadArchive<import("../auction/engine.js").PersistedRoomSnapshot>(roomId.toUpperCase());
+      if(archived){const s=archived.snapshot_json.state;const member=validPid&&s.participants?.some(p=>p.id===validPid);
+        if(s.settings.isPrivate&&!member&&!verifyRoomAccessToken(roomId,req.headers["x-room-access"]))return res.status(403).json({error:"Private archive requires room access.",requiresPasscode:true});
+        // Small transition state; detailed finalized data comes only from the archive projection.
+        return res.json({roomId:s.roomId,status:"complete",version:s.version,settings:{...s.settings,webhookUrl:undefined},teams:[],events:[],currentAuction:null,currentPlayerIndex:s.currentPlayerIndex,queueLength:s.queueLength});
+      }
+      if(await supabase.isRoomExpired?.(roomId.toUpperCase()))return res.status(404).json({error:"Auction archive expired."});
+    }
+    if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     if (engine.hasRoom(roomId) && !hasRoomAccess(roomId, req, validPid)) {
       return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
     }
@@ -264,6 +273,10 @@ export function registerRoomRoutes(
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Enter the room passcode." });
     const roomId = String(req.params.roomId || "").trim().toUpperCase();
+    if(!engine.hasRoom(roomId)&&supabase.enabled&&supabase.loadArchive){
+      const archive=await supabase.loadArchive<import("../auction/engine.js").PersistedRoomSnapshot>(roomId);
+      if(archive){res.setHeader("Cache-Control","no-store");if(!archive.snapshot_json.state.settings.isPrivate)return res.json({ok:true});if(!verifyRoomPasscode(roomId,parsed.data.passcode,archive.snapshot_json.passcodeHash))return res.status(403).json({error:"Incorrect room passcode."});return res.json({ok:true,roomAccessToken:issueRoomAccessToken(roomId)});}
+    }
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     if (!engine.hasRoom(roomId)) return res.status(404).json({ error: "Room not found." });
     res.setHeader("Cache-Control", "no-store");

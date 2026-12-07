@@ -147,10 +147,9 @@ async function restoreRoom(roomId: string): Promise<void> {
   const task = (async () => {
     // Independent reads: preserve newest-version selection and existing recovery
     // semantics, but do not make the DB wait for a cache round-trip.
-    const [redisRead, dbRead, trailingRead] = await Promise.allSettled([
+    const [redisRead, dbRead] = await Promise.allSettled([
       dirty.has(id) ? Promise.resolve(dirty.get(id)!) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
       supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id),
-      supabase.enabled ? supabase.loadRoomEvents<PersistedRoomSnapshot>(id, 0, 200) : Promise.resolve([]),
     ]);
     if (redisRead.status === "rejected") throw redisRead.reason;
     const fromRedis = dirty.get(id) ?? redisRead.value;
@@ -160,23 +159,27 @@ async function restoreRoom(roomId: string): Promise<void> {
       console.error("Using cached room while database is unavailable:", id);
     }
     if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; return; }
+    if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.del("boundary:room:"+id);return;}
     const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
     if (latest) {
       engine.hydrateRoomSnapshot(latest);
       if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
     }
-    if (trailingRead.status === "fulfilled" && trailingRead.value.length) {
-      const baseVer = engine.getRoomVersion(id);
-      const trailing = trailingRead.value.filter((e) => e.version > baseVer);
-      if (trailing.length && !engine.hasRoom(id)) {
-        const firstWithSnap = trailing.find((e) => e.snapshot_json?.state);
-        if (firstWithSnap?.snapshot_json) engine.hydrateRoomSnapshot(firstWithSnap.snapshot_json);
+    if(supabase.enabled && latest?.state.status!=="complete"){
+      if(!engine.hasRoom(id)){
+        const checkpoint=await supabase.loadLatestCheckpoint?.<PersistedRoomSnapshot>(id);
+        if(checkpoint)engine.hydrateRoomSnapshot(checkpoint);
       }
-      const nextBaseVer = engine.getRoomVersion(id);
-      const toReplay = trailing.filter((e) => e.version > nextBaseVer);
-      if (toReplay.length && engine.hasRoom(id) && engine.replayRecoveryEvents(id, toReplay)) {
-        const repaired = engine.exportRoomSnapshot(id);
-        if (repaired) dirty.set(id, repaired);
+      if(engine.hasRoom(id)){
+        // Read from the current version, not the first 200 events in room history.
+        let count=0;
+        for(let page=0;page<10;page++){
+          const prior=engine.getRoomVersion(id),events=await supabase.loadRoomEvents<PersistedRoomSnapshot>(id,prior,200);
+          if(!events.length)break;
+          if(engine.replayRecoveryEvents(id,events))count+=events.length;
+          if(events.length<200||engine.getRoomVersion(id)<=prior)break;
+        }
+        if(count){const repaired=engine.exportRoomSnapshot(id);if(repaired)dirty.set(id,repaired);}
       }
     }
   })().finally(() => {

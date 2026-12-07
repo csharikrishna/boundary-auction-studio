@@ -193,6 +193,8 @@ export class RoomCoordinator {
       const result=await fn();
       const updated=this.deps.engine.getRoomVersion(id)!==before?this.deps.engine.exportRoomSnapshot(id):null;
       if (updated) {
+        // Finalization must reach durable storage before reporting success.
+        if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
         await this.deps.cache.setJson(`boundary:room:${id}`, updated, updated.state.status==="complete"?1200:6 * 3600);
       }
       return result;
@@ -211,7 +213,8 @@ export class RoomCoordinator {
       if (!state) continue;
       const cachedLeaseUntil = this.tickLeasesUntil.get(id) || 0;
       if (now < cachedLeaseUntil) {
-        await this.withRoomMutation(id,()=>this.deps.engine.tickRoom(id,now)).catch(()=>undefined);
+        this.tickBusyRooms.add(id);
+        void this.withRoomMutation(id,()=>this.deps.engine.tickRoom(id,now)).catch(()=>undefined).finally(()=>this.tickBusyRooms.delete(id));
         continue;
       }
       this.tickBusyRooms.add(id);

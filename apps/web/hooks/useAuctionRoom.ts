@@ -141,7 +141,7 @@ export function useAuctionRoom(roomId: string) {
   const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,
     participantId,
-    enabled: identityReadyRoom === normalizedRoomId && room?.status!=="complete",
+    enabled: identityReadyRoom === normalizedRoomId && room?.roomId===normalizedRoomId && room?.status!=="complete" && !requiresPasscode,
     applyRoomState,
     onViewerSeatId: setViewerSeatId,
     onSessionRevoked: handleSessionRevoked,

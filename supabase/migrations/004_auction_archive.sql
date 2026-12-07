@@ -69,3 +69,10 @@ begin
 end; $$;
 revoke all on function public.cleanup_auction_archives() from public,anon,authenticated;
 grant execute on function public.cleanup_auction_archives() to service_role;
+
+create or replace function public.is_auction_room_expired(p_room_id text) returns boolean language sql stable security invoker set search_path=public,pg_temp as $$
+ select exists(select 1 from public.auction_room_codes where room_id=p_room_id and expired_at is not null)
+ or exists(select 1 from public.auction_rooms where room_id=p_room_id and status='complete' and expires_at<=now());
+$$;
+revoke all on function public.is_auction_room_expired(text) from public,anon,authenticated;
+grant execute on function public.is_auction_room_expired(text) to service_role;
