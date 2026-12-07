@@ -5,7 +5,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Download,
   ExternalLink,
   ImageOff,
   Link2,
@@ -16,7 +15,7 @@ import {
   Upload,
   UserPlus,
 } from "lucide-react";
-import { api, resolvePlayerExcelUrl, resolvePlayerImageSrc, resolveStockPlayerImageSrc } from "../lib/api";
+import { api, resolvePlayerImageSrc, resolveStockPlayerImageSrc } from "../lib/api";
 import { formatMoney } from "../lib/teams";
 import type { AdminPlayerImageRecord, PlayerImageStatus, PlayerUpsertPayload } from "../lib/types";
 import { PlayerEditorModal } from "./PlayerEditorModal";
@@ -216,15 +215,6 @@ export default function ImageReviewPanel({
             aria-label="Search players and data"
           />
         </div>
-        <a
-          href={resolvePlayerExcelUrl()}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="review-upload-btn ghost"
-          title="Download Cloudflare-cached players Excel sheet"
-        >
-          <Download size={14} /> Players (.xlsx)
-        </a>
         <button
           type="button"
           className="primary-cta gallery-add-btn"

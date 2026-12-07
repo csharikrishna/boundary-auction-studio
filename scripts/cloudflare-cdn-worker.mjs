@@ -1,7 +1,6 @@
 /**
  * Cloudflare Worker edge-caching:
  *  - `/player-images/*` (immutable 1y / stock 7d + Render fallback for newly uploaded images)
- *  - `/player-data/*` (`players.xlsx` workbook cached at edge)
  *  - `/edge-api/*` (read-through edge cache for public catalog/gallery/dashboard/compact-images APIs)
  * Deploy with: `npx wrangler deploy`
  */
@@ -25,7 +24,6 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const isImage = url.pathname.startsWith("/player-images/");
-    const isData = url.pathname.startsWith("/player-data/");
     const isEdgeApi = url.pathname.startsWith("/edge-api/");
 
     if (request.method === "OPTIONS") {
@@ -40,8 +38,8 @@ export default {
       });
     }
 
-    if (!isImage && !isData && !isEdgeApi) {
-      return new Response("Boundary Edge CDN — use /player-images/*, /player-data/*, or /edge-api/*", { status: 404 });
+    if (!isImage && !isEdgeApi) {
+      return new Response("Boundary Edge CDN — use /player-images/* or /edge-api/*", { status: 404 });
     }
 
     const canCache = request.method === "GET" || request.method === "HEAD";
@@ -105,21 +103,12 @@ export default {
     }
 
     const headers = new Headers(originResponse.headers);
-    if (isData) {
-      headers.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
-      headers.set("CDN-Cache-Control", "public, max-age=86400");
-      if (url.pathname.endsWith(".xlsx")) {
-        headers.set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        headers.set("Content-Disposition", 'attachment; filename="boundary-players.xlsx"');
-      }
-    } else {
-      const isStock = url.pathname.startsWith("/player-images/_stock/");
-      const cacheControl = isStock
-        ? "public, max-age=604800, stale-while-revalidate=2592000"
-        : "public, max-age=31536000, immutable";
-      headers.set("Cache-Control", cacheControl);
-      headers.set("CDN-Cache-Control", cacheControl);
-    }
+    const isStock = url.pathname.startsWith("/player-images/_stock/");
+    const cacheControl = isStock
+      ? "public, max-age=604800, stale-while-revalidate=2592000"
+      : "public, max-age=31536000, immutable";
+    headers.set("Cache-Control", cacheControl);
+    headers.set("CDN-Cache-Control", cacheControl);
     headers.set("Access-Control-Allow-Origin", "*");
     headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     headers.set("X-Edge-Cache", "MISS");

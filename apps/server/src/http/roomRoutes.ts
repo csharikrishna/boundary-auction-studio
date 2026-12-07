@@ -1,5 +1,4 @@
 import type { Express } from "express";
-import { fileURLToPath } from "node:url";
 import multer from "multer";
 import ExcelJS from "exceljs";
 import { z } from "zod";
@@ -126,18 +125,6 @@ export function registerRoomRoutes(
     res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
     res.json(payload);
   }));
-
-  app.get("/api/players/export.xlsx", (_req, res) => {
-    if (env.cdnBaseUrl) {
-      res.setHeader("Cache-Control", "public, max-age=300");
-      return res.redirect(302, `${env.cdnBaseUrl}/player-data/players.xlsx`);
-    }
-    const workbookPath = fileURLToPath(new URL("../../../../data/playauctiongame_R6Y88C_full_auction_results.xlsx", import.meta.url));
-    res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
-    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", 'attachment; filename="boundary-players.xlsx"');
-    res.sendFile(workbookPath);
-  });
 
   app.get("/api/purchases", (req, res) => {
     const data = repository.get();
