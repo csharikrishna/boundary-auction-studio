@@ -293,7 +293,7 @@
 /* Mobile Sticky Thumb-Zone Bid Dock, Quick Sheet & Host Media Modal */
 .mobile-sticky-bid-dock { display: none; }
 
-@media (max-width: 768px) {
+@media (max-width: 1199px) {
   .mobile-sticky-bid-dock {
     position: fixed;
     left: 0;

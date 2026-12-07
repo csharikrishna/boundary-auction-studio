@@ -469,3 +469,13 @@
     transition: none !important;
   }
 }
+
+/* Larger spotlight only with sufficient viewport space and the standard 10-team ring. */
+@media (min-width: 1440px) and (min-height: 800px) {
+  .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-center-disc { width:min(390px,50%); padding:13px 15px; }
+  .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-portrait-wrap .arena-portrait-frame { width:88px; height:96px; }
+  .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-player-name-btn { font-size:20px; }
+  .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-bid-value { font-size:27px; }
+  .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-bid-banner .stage-timer-circle { width:50px; height:50px; flex-basis:50px; }
+  .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-paddle-btn { height:44px; }
+}

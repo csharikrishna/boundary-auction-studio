@@ -1,7 +1,5 @@
 "use client";
 
-"use client";
-
 import { useState, type CSSProperties } from "react";
 import { Check, Copy, Link2, Play, Plus, Share2, UserX } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
@@ -124,6 +122,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
               </span>
               <h2>Invite friends &amp; lock in franchise tables</h2>
               <div className="waiting-meta-pills">
+                <span className="waiting-meta-pill"><strong>{room.teams.filter(t=>Boolean(t.ownerParticipantId)).length}/{room.teams.length}</strong> managers joined</span>
                 <span className="waiting-meta-pill">
                   Purse <strong>{formatMoney(room.settings.startingPurseLakh)}</strong>
                 </span>
@@ -247,7 +246,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                       {meta.shortName} ({team.code})
                     </strong>
                     <small className={owner ? "status-claimed" : team.isAiControlled ? "status-ai" : "status-open"}>
-                      {owner ? `${owner.name}${owner.isHost ? " · HOST" : ""}` : team.isAiControlled ? "AI Rival" : "Open Slot"}
+                      {owner ? `${owner.name}${owner.isHost ? " · HOST" : ""}${owner.connected ? " · Connected" : " · Reconnecting"}` : team.isAiControlled ? "AI Rival" : "Open Slot"}
                     </small>
                   </div>
                   {isHost && owner && !owner.isHost && (

@@ -14,6 +14,7 @@ import {
 import { formatMoney, getTeamMeta } from "../lib/teams";
 import type { Franchise, Player, RoomPoolResponse, RoomState } from "../lib/types";
 import { useAuctionSocket } from "./useAuctionSocket";
+import { takeCreatedRoom } from "../lib/roomBootstrap";
 
 export function useAuctionRoom(roomId: string) {
   const normalizedRoomId = roomId.trim().toUpperCase();
@@ -22,6 +23,8 @@ export function useAuctionRoom(roomId: string) {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [identityReadyRoom, setIdentityReadyRoom] = useState("");
   const [requiresPasscode, setRequiresPasscode] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState("");
   const [unlockBusy, setUnlockBusy] = useState(false);
@@ -58,8 +61,8 @@ export function useAuctionRoom(roomId: string) {
   const [toast, setToast] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const prevStateRef = useRef<{ bidCount: number; auctionStatus?: string; lastEventId?: string } | null>(null);
-  const lastMyBidAtRef = useRef(0);
+  const prevStateRef = useRef<{ bidCount: number; playerId?: string; auctionStatus?: string; lastEventId?: string } | null>(null);
+  const loadSequence = useRef(0);
   const prefsReadyRef = useRef(false);
   const poolCacheRef = useRef<Map<string, { version: number; data: RoomPoolResponse }>>(new Map());
   const preloadedImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -83,6 +86,7 @@ export function useAuctionRoom(roomId: string) {
     const pidKey = `boundary-pid-${normalizedRoomId}`;
     const pid = window.localStorage.getItem(pidKey) || "";
     setParticipantId(/^p1\./.test(pid) ? pid : "");
+    setIdentityReadyRoom(normalizedRoomId);
     prefsReadyRef.current = true;
     return attachAudioUnlockListeners();
   }, [normalizedRoomId]);
@@ -100,7 +104,9 @@ export function useAuctionRoom(roomId: string) {
   }, [muted]);
 
   const applyRoomState = useCallback((state: RoomState, reset = false) => {
+    if (state.roomId !== normalizedRoomId) return;
     setNotFound(false);
+    setLoadError("");
     if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
     setRoom((prev) => {
       if (!reset && prev?.roomId === state.roomId && prev.version && state.version && state.version < prev.version) return prev;
@@ -111,7 +117,7 @@ export function useAuctionRoom(roomId: string) {
       setActiveTab((prev) => (prev === "squads" || prev === "activity" ? prev : "leaderboard"));
       setDesktopSectionState((prev) => (prev === "squads" || prev === "teams" || prev === "pool" ? prev : "leaderboard"));
     }
-  }, []);
+  }, [normalizedRoomId]);
 
   const handleSessionRevoked = useCallback((message: string) => {
     if (typeof window !== "undefined") {
@@ -125,6 +131,7 @@ export function useAuctionRoom(roomId: string) {
   const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,
     participantId,
+    enabled: identityReadyRoom === normalizedRoomId,
     applyRoomState,
     onViewerSeatId: setViewerSeatId,
     onSessionRevoked: handleSessionRevoked,
@@ -133,28 +140,44 @@ export function useAuctionRoom(roomId: string) {
   });
 
   const fetchRoomSnapshot = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setNotFound(false);
+    setLoadError("");
     setRequiresPasscode(false);
     try {
       const state = await api.room(normalizedRoomId);
+      if (sequence !== loadSequence.current) return;
       applyRoomState(state);
       const firstOpen = state.teams.find((t) => !t.ownerParticipantId);
       if (firstOpen) setJoinTeam(firstOpen.code);
     } catch (err) {
+      if (sequence !== loadSequence.current) return;
       if (err instanceof ApiError && err.requiresPasscode) {
         setRequiresPasscode(true);
-      } else {
+      } else if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
+      } else {
+        setLoadError(err instanceof Error ? err.message : "Unable to reach the auction server.");
       }
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, [normalizedRoomId, applyRoomState]);
 
   useEffect(() => {
-    void fetchRoomSnapshot();
-  }, [fetchRoomSnapshot]);
+    // A successful create already returned the authorized snapshot. Render it
+    // immediately; the socket join and disconnected polling reconcile fresh state.
+    const created = takeCreatedRoom(normalizedRoomId);
+    if (created) {
+      applyRoomState(created);
+      setRequiresPasscode(false);
+      setLoading(false);
+    } else {
+      void fetchRoomSnapshot();
+    }
+    return () => { loadSequence.current++; };
+  }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot]);
 
   useEffect(() => {
     if (connected || !room) return;
@@ -289,13 +312,15 @@ export function useAuctionRoom(roomId: string) {
         playAuctionSound("sold", muted);
         try { window.navigator?.vibrate?.([22, 36, 30]); } catch { /* ignore unsupported */ }
       } else if (auction.status === "unsold" && prev.auctionStatus !== "unsold") playAuctionSound("unsold", muted);
-      else if (auction.bidCount > prev.bidCount) {
-        const justClickedOwnBid = Date.now() - lastMyBidAtRef.current < 450;
-        if (!justClickedOwnBid) playAuctionSound("bid", muted);
+      else if (auction.player.id === prev.playerId && auction.bidCount > prev.bidCount) {
+        const myCode = room?.teams.find((t) => t.ownerParticipantId && t.ownerParticipantId === viewerSeatId)?.code;
+        const ownBid = Boolean(myCode && auction.highestTeamCode === myCode);
+        playAuctionSound(ownBid ? "myBid" : "bid", muted);
+        if (ownBid) { try { window.navigator?.vibrate?.(14); } catch { /* unsupported */ } }
       }
     }
-    prevStateRef.current = { bidCount: auction.bidCount, auctionStatus: auction.status, lastEventId: topEvent?.id };
-  }, [room?.currentAuction, room?.events, muted]);
+    prevStateRef.current = { bidCount: auction.bidCount, playerId: auction.player.id, auctionStatus: auction.status, lastEventId: topEvent?.id };
+  }, [room?.currentAuction, room?.events, room?.teams, viewerSeatId, muted]);
 
   const activeSeatId = viewerSeatId || participantId;
   const myParticipant = useMemo(
@@ -440,9 +465,8 @@ export function useAuctionRoom(roomId: string) {
     if (!myTeam || busy || room?.paused || !lot || lot.status !== "active" || lot.highestTeamCode === myTeam.code) return;
     const amountLakh = lot.nextBidLakh ?? lot.player.basePrice;
     unlockAuctionAudio();
-    lastMyBidAtRef.current = Date.now();
-    playAuctionSound("myBid", muted);
-    try { window.navigator?.vibrate?.(14); } catch { /* ignore unsupported */ }
+    if (myTeam.squad.length >= myTeam.maxSquadSize || myTeam.purseLakh < amountLakh) return;
+    if (lot.player.isOverseas && myTeam.squad.filter((p) => p.isOverseas).length >= myTeam.maxOverseasPlayers) return;
     void emitWsOrRest(
       "auction:bid",
       { roomId: normalizedRoomId, teamCode: myTeam.code, playerId: lot.player.id, amountLakh },
@@ -459,8 +483,11 @@ export function useAuctionRoom(roomId: string) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!window.matchMedia("(min-width: 1200px)").matches || desktopSection !== "live") return;
+      if (controlsOpen || dossierPlayer || mediaModalQuery || insightTeamCode || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (target?.closest('input,textarea,select,button,a,[contenteditable],[role="button"],[role="tab"]')) return;
       if ((e.key === " " || e.key.toLowerCase() === "b") && room?.status === "active" && !room.paused && myTeam) {
         e.preventDefault();
         handleBid();
@@ -468,7 +495,7 @@ export function useAuctionRoom(roomId: string) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [room?.status, room?.paused, myTeam, handleBid]);
+  }, [room?.status, room?.paused, myTeam, handleBid, desktopSection, controlsOpen, dossierPlayer, mediaModalQuery, insightTeamCode]);
 
   const auction = room?.currentAuction || null;
   const nextBidLakh =
@@ -551,7 +578,7 @@ export function useAuctionRoom(roomId: string) {
   );
 
   return {
-    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected,
+    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, loadError, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected,
     clockOffsetMs, participantId, joinName, setJoinName, joinTeam, setJoinTeam, joinBusy,
     newTeamCode, setNewTeamCode, newTeamName, setNewTeamName, newTeamColor, setNewTeamColor,
     busy, setBusy, applyRoomState, activeTab, setActiveTab, desktopSection, setDesktopSection,

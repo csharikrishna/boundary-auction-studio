@@ -300,10 +300,12 @@ export function registerRoomRoutes(
   registerTradeRoutes(app, { engine, restoreRoom, coordinator });
 
   app.post("/api/rooms", asyncRoute(async (req, res) => {
+    const started = performance.now();
     const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
     if (!(await cache.consumeRateLimit("create:" + clientIp, 8, 10 * 60 * 1000))) {
       return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
     }
+    const rateMs = performance.now() - started;
     if ((deps.persistenceStatus?.().pending ?? 0) >= 500) return res.status(503).json({ error: "Room creation paused while storage recovers." });
     const parsed = roomCreateSchema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Invalid room settings.", details: parsed.error.flatten() });
@@ -317,7 +319,10 @@ export function registerRoomRoutes(
       roomId = generateRoomCode();
     }
     try {
+      const recoveryStarted = performance.now();
       if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+      const recoveryMs = performance.now() - recoveryStarted;
+      const mutationStarted = performance.now();
       const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? hashRoomPasscode(roomId, parsed.data.roomPasscode) : undefined;
       const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       const out = await runMutate(roomId, () => {
@@ -346,6 +351,8 @@ export function registerRoomRoutes(
         }
         return { ...state, ...(roomAccessToken ? { roomAccessToken } : {}) };
       });
+      const mutationMs = performance.now() - mutationStarted;
+      res.setHeader("Server-Timing", `rate;dur=${rateMs.toFixed(1)}, recovery;dur=${recoveryMs.toFixed(1)}, mutation;dur=${mutationMs.toFixed(1)}, total;dur=${(performance.now()-started).toFixed(1)}`);
       res.setHeader("Cache-Control", "no-store");
       res.status(201).json(out);
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }

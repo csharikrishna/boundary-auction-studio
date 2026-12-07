@@ -1,5 +1,5 @@
 /* =========================================================
-   DESKTOP 360° ELLIPTICAL BROADCAST ARENA SHELL (>= 1024px)
+   DESKTOP 360° ELLIPTICAL BROADCAST ARENA SHELL (>= 1200px)
    Dark & Light Theme Skinning + Inspector + Chat + Footer
 ========================================================= */
 
@@ -394,3 +394,13 @@
 }
 
 .desk-subview-wrap { padding: 14px 18px 28px; }
+
+/* Keep the navigation usable on smaller desktops instead of pushing host controls off-screen. */
+@media (min-width: 1200px) and (max-width: 1399px) {
+  .desk-topbar-left { flex: 1 1 auto; overflow-x: auto; scrollbar-width: thin; }
+  .desk-nav-pills { flex-shrink: 0; }
+}
+.feed-filter-bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--border); flex-shrink:0; }
+.feed-filter-bar button { border:1px solid var(--border); background:var(--surface-2); color:var(--text); padding:6px 10px; min-height:32px; border-radius:8px; font:600 12px 'DM Sans',sans-serif; cursor:pointer; }
+.feed-filter-bar button[aria-pressed="true"] { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.feed-filter-bar button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

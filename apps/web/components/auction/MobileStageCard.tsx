@@ -291,7 +291,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                 type="button"
                 className="host-btn danger"
                 disabled={busy}
-                onClick={() => void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId))}
+                onClick={() => { if (window.confirm("End this auction and finalize the franchise rankings?")) void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId)); }}
               >
                 <Flag size={12} /> End Auction &amp; Rank
               </button>

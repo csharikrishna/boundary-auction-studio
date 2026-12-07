@@ -166,6 +166,7 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
                   className="host-btn danger"
                   disabled={busy}
                   onClick={() => {
+                    if (!window.confirm("End this auction and finalize the franchise rankings?")) return;
                     setControlsOpen(false);
                     void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId));
                   }}

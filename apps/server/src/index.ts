@@ -133,10 +133,19 @@ async function restoreRoom(roomId: string): Promise<void> {
   if (inflight) return inflight;
 
   const task = (async () => {
-    const fromRedis = dirty.get(id) ?? await cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id);
-    let fromSupabase: PersistedRoomSnapshot | null = null;
-    try { fromSupabase = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id); }
-    catch (error) { if (!fromRedis) throw error; console.error("Using cached room while database is unavailable:", id); }
+    // Independent reads: preserve newest-version selection and existing recovery
+    // semantics, but do not make the DB wait for a cache round-trip.
+    const [redisRead, dbRead] = await Promise.allSettled([
+      dirty.has(id) ? Promise.resolve(dirty.get(id)!) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
+      supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id),
+    ]);
+    if (redisRead.status === "rejected") throw redisRead.reason;
+    const fromRedis = dirty.get(id) ?? redisRead.value;
+    const fromSupabase = dbRead.status === "fulfilled" ? dbRead.value : null;
+    if (dbRead.status === "rejected") {
+      if (!fromRedis) throw dbRead.reason;
+      console.error("Using cached room while database is unavailable:", id);
+    }
     const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
     if (latest) {
       engine.hydrateRoomSnapshot(latest);

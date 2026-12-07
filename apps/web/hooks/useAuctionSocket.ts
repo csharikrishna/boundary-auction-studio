@@ -10,6 +10,7 @@ type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null };
 interface UseAuctionSocketArgs {
   normalizedRoomId: string;
   participantId: string;
+  enabled: boolean;
   applyRoomState: (state: RoomState, reset?: boolean) => void;
   onViewerSeatId?: (seatId: string) => void;
   onSessionRevoked?: (message: string) => void;
@@ -20,6 +21,7 @@ interface UseAuctionSocketArgs {
 export function useAuctionSocket({
   normalizedRoomId,
   participantId,
+  enabled,
   applyRoomState,
   onViewerSeatId,
   onSessionRevoked,
@@ -32,6 +34,7 @@ export function useAuctionSocket({
   const versionRef = useRef(0);
 
   useEffect(() => {
+    if (!enabled) return;
     const readAccessToken = () =>
       typeof window !== "undefined" ? window.sessionStorage.getItem(`boundary-access-${normalizedRoomId}`) || "" : "";
 
@@ -64,7 +67,7 @@ export function useAuctionSocket({
     socket.on("room:bid_tick", (delta: BidTickDelta) => {
       if (delta.roomId !== normalizedRoomId || delta.version <= versionRef.current) return;
       if (!versionRef.current || delta.version !== versionRef.current + 1) {
-        socket.emit("room:join", { roomId: normalizedRoomId, participantId });
+        socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() });
         return;
       }
       versionRef.current = delta.version;
@@ -119,7 +122,7 @@ export function useAuctionSocket({
       socketRef.current = null;
       setConnected(false);
     };
-  }, [normalizedRoomId, participantId, applyRoomState, onViewerSeatId, onSessionRevoked, setRoom, showToast]);
+  }, [enabled, normalizedRoomId, participantId, applyRoomState, onViewerSeatId, onSessionRevoked, setRoom, showToast]);
 
   const emitWsOrRest = useCallback(
     async (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<RoomState>) => {
@@ -139,7 +142,7 @@ export function useAuctionSocket({
         } catch (err) {
           if (err instanceof Error && err.message === "ws-timeout") {
             showToast("Action confirmation lost. Refreshing room; check the result before retrying.");
-            socket.emit("room:join", { roomId: normalizedRoomId, participantId });
+            socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: window.sessionStorage.getItem(`boundary-access-${normalizedRoomId}`) || "" });
           } else showToast(err instanceof Error ? err.message : "Action failed.");
           return;
         } finally {

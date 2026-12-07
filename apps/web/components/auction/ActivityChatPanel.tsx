@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Download, Gavel, MessageSquare, Send, Share2 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { QUICK_CHEERS, formatRelativeAgo } from "../../lib/squadUtils";
@@ -15,25 +15,32 @@ interface ActivityChatPanelProps {
 export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelProps) {
   const { room, feedItems, teamLookup, myParticipant, chatText, setChatText, sendChat, shareWhatsApp } = ctrl;
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
-  const chronologicalFeed = feedItems.slice(0, 75).reverse();
+  const [filter, setFilter] = useState<"all" | "auction" | "chat">("all");
+  const [awayFromLive, setAwayFromLive] = useState(false);
+  const pinnedRef = useRef(true);
+  const chronologicalFeed = feedItems.filter((item) => filter === "all" || (filter === "chat" ? item.kind === "chat" : item.kind === "event")).slice(0, 75).reverse();
   const latestItemKey = chronologicalFeed.length ? chronologicalFeed[chronologicalFeed.length - 1].id : "";
 
   useEffect(() => {
     const el = feedScrollRef.current;
-    if (!el) return;
+    if (!el || !pinnedRef.current) return;
     const raf = window.requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [chronologicalFeed.length, latestItemKey]);
+  }, [chronologicalFeed.length, latestItemKey, filter]);
 
   if (!room) return null;
 
   const content = (
     <>
-      <div className="feed-scroll" ref={feedScrollRef}>
+      <div className="feed-filter-bar" aria-label="Activity filters">
+        {(["all","auction","chat"] as const).map((key) => <button key={key} type="button" aria-pressed={filter===key} onClick={() => { pinnedRef.current=true; setAwayFromLive(false); setFilter(key); }}>{key==="all"?"All":key==="auction"?"Auction":"Chat"}</button>)}
+        {awayFromLive && <button type="button" onClick={() => { const el=feedScrollRef.current; if(el)el.scrollTop=el.scrollHeight; pinnedRef.current=true;setAwayFromLive(false); }}>Jump to live ↓</button>}
+      </div>
+      <div className="feed-scroll" ref={feedScrollRef} onScroll={() => { const el=feedScrollRef.current; if(!el)return; const near=el.scrollHeight-el.scrollTop-el.clientHeight<48; pinnedRef.current=near;setAwayFromLive(!near); }}>
         {chronologicalFeed.length === 0 ? (
-          <div className="feed-empty">Activity and live manager chat will appear here.</div>
+          <div className="feed-empty">{filter === "all" ? "Activity and live manager chat will appear here." : filter === "chat" ? "No chat messages yet." : "No auction activity yet."}</div>
         ) : (
           chronologicalFeed.map((item) => {
             if (item.kind === "chat") {

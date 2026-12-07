@@ -24,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { rememberCreatedRoom } from "../lib/roomBootstrap";
 import { EXPANSION_TEAM_PRESETS, IPL_TEAMS } from "../lib/teams";
 import type { CustomTeamConfig } from "../lib/types";
 import { AppleScrollWheel, InteractiveStepper } from "./ScrollWheelPicker";
@@ -67,6 +68,7 @@ export default function RoomLobby() {
   const [webhookUrl, setWebhookUrl] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const creatingRef = useRef(false);
   const [error, setError] = useState("");
   const joinInputRef = useRef<HTMLInputElement | null>(null);
   const themeReadyRef = useRef(false);
@@ -147,6 +149,7 @@ export default function RoomLobby() {
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (creatingRef.current) return;
     const cleanName = managerName.trim();
     if (cleanName.length < 2) {
       setError("Enter your manager name (at least 2 characters).");
@@ -156,6 +159,7 @@ export default function RoomLobby() {
       setError("Private rooms require a passcode of at least 4 characters.");
       return;
     }
+    creatingRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -177,9 +181,11 @@ export default function RoomLobby() {
         extraTeams,
         creator: {managerName:cleanName,teamCode},
       });
+      rememberCreatedRoom(room);
       router.push(`/room/${room.roomId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create auction room.");
+      creatingRef.current = false;
       setBusy(false);
     }
   };
@@ -597,9 +603,9 @@ export default function RoomLobby() {
 
             {error && <div className="lobby-error" role="alert">{error}</div>}
 
-            <button type="submit" className="lobby-cta-primary" disabled={busy}>
+            <button type="submit" className="lobby-cta-primary" disabled={busy} aria-busy={busy}>
               <Gavel size={17} className="cta-gavel-gold" />
-              <span>{busy ? "CREATING AUCTION ROOM..." : `CREATE AUCTION ROOM (${allTeams.length} TEAMS)`}</span>
+              <span>{busy ? "CREATING ROOM · KEEP THIS PAGE OPEN" : `CREATE AUCTION ROOM (${allTeams.length} TEAMS)`}</span>
               <ArrowRight size={16} />
               <span className="cta-gold-stripes" aria-hidden="true" />
             </button>

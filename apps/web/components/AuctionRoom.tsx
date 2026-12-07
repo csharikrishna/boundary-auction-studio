@@ -9,12 +9,12 @@ import { MobileArenaView } from "./auction/MobileArenaView";
 
 export default function AuctionRoom({ roomId }: { roomId: string }) {
   const ctrl = useAuctionRoom(roomId);
-  const { matches: isDesktop, mounted } = useMediaQuery("(min-width: 1024px)");
+  const { matches: isDesktop, mounted } = useMediaQuery("(min-width: 1200px)");
 
   if (ctrl.loading || !mounted) {
     return (
       <main className="arena-shell arena-center" data-theme={ctrl.theme}>
-        <div className="arena-loading-card">Loading Auction War Room {ctrl.normalizedRoomId}...</div>
+        <div className="arena-loading-card"><div role="status" aria-live="polite">Opening auction room {ctrl.normalizedRoomId}…</div></div>
       </main>
     );
   }
@@ -47,6 +47,10 @@ export default function AuctionRoom({ roomId }: { roomId: string }) {
         </form>
       </main>
     );
+  }
+
+  if (ctrl.loadError && !ctrl.room) {
+    return <main className="arena-shell arena-center" data-theme={ctrl.theme}><div className="arena-empty-card"><h2>Could not connect to the room</h2><p role="alert">{ctrl.loadError}</p><button type="button" className="primary-cta" onClick={() => void ctrl.fetchRoomSnapshot()}>Retry connection</button><Link href="/" className="secondary-button">Back to Lobby</Link></div></main>;
   }
 
   if (ctrl.notFound || !ctrl.room) {
