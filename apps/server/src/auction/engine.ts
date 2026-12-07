@@ -1,3 +1,4 @@
+import { deliverWebhook } from "../infra/webhookDelivery.js";
 import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
 import { EventEmitter } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
@@ -685,7 +686,12 @@ export class AuctionEngine extends EventEmitter {
     return this.next(id, participantId);
   }
 
-  bid(roomId: string, teamCode: string, participantId: AuctionActor): RoomState {
+  bid(roomId: string, teamCode: string, participantId: AuctionActor, expected?: { playerId: string; amountLakh: number }): RoomState {
+    this.bidRealtime(roomId, teamCode, participantId, expected);
+    return this.getState(roomId, typeof participantId === "string" ? participantId : undefined);
+  }
+
+  bidRealtime(roomId: string, teamCode: string, participantId: AuctionActor, expected?: { playerId: string; amountLakh: number }): void {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const auction = state.currentAuction;
@@ -706,7 +712,7 @@ export class AuctionEngine extends EventEmitter {
         if (!pid || team.ownerParticipantId !== pid) {
           throw new Error(`Only ${team.name} (${team.code}) manager can bid for ${team.code}.`);
         }
-      } else if ((state.participants?.length || 0) > 0) {
+      } else {
         throw new Error(`Claim ${team.code} before placing bids on its behalf.`);
       }
     }
@@ -718,6 +724,9 @@ export class AuctionEngine extends EventEmitter {
     }
 
     const nextBid = computeNextBidLakh(auction, state.settings);
+    if (expected && (expected.playerId !== auction.player.id || expected.amountLakh !== nextBid)) {
+      throw new Error("The lot or bid price changed. Review the current bid before retrying.");
+    }
     if (team.purseLakh < nextBid) throw new Error(`${team.name} does not have enough purse for this bid.`);
 
     auction.currentBidLakh = nextBid;
@@ -738,7 +747,6 @@ export class AuctionEngine extends EventEmitter {
       { teamCode: team.code, playerName: auction.player.name, priceLakh: nextBid },
     );
     this.publishBidDelta(id);
-    return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
   next(roomId: string, participantId: AuctionActor): RoomState {
@@ -980,7 +988,7 @@ export class AuctionEngine extends EventEmitter {
       return;
     }
 
-    try { this.bid(state.roomId, chosen.code, SYSTEM_ACTOR); }
+    try { this.bidRealtime(state.roomId, chosen.code, SYSTEM_ACTOR); }
     catch { this.aiNextActionAt.set(state.roomId, now + 2000); }
   }
 
@@ -1103,13 +1111,9 @@ export class AuctionEngine extends EventEmitter {
     const summary = event === "PLAYER_SOLD"
       ? `🔨 SOLD: ${data.playerName} → ${data.teamCode} for ₹${Number(data.priceCrore || 0).toFixed(2)} Cr`
       : `🏆 Auction Completed in Room ${state.roomId}`;
-    void fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event, content: summary, text: summary, data, at: new Date().toISOString() }),
-      signal: AbortSignal.timeout(4000),
-      redirect: "error",
-    }).then(async (res) => { await res.body?.cancel(); }).catch(() => {}).finally(() => { this.webhookInFlight -= 1; });
+    void deliverWebhook(url, JSON.stringify({ event, content: summary, text: summary, data, at: new Date().toISOString() }))
+      .catch(() => { console.warn("Webhook delivery failed for room", state.roomId); })
+      .finally(() => { this.webhookInFlight -= 1; });
   }
 
   private publishBidDelta(roomId: string): void {

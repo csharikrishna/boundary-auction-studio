@@ -57,8 +57,11 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   const first=await open(), second=await open();
   assert.equal((await first.timeout(2000).emitWithAck("room:start",{roomId:"ROOM-B"})).ok,false);
   assert.equal((await first.timeout(2000).emitWithAck("room:start",{roomId:"ROOM-A"})).ok,true);
-  assert.equal((await first.timeout(2000).emitWithAck("auction:bid",{roomId:"ROOM-A",teamCode:"MI"})).ok,false);
-  assert.equal((await second.timeout(2000).emitWithAck("auction:bid",{roomId:"ROOM-A",teamCode:"CSK"})).ok,true);
+  const lot=engine.getState("ROOM-A").currentAuction!;
+  const bid={roomId:"ROOM-A",playerId:lot.player.id,amountLakh:lot.nextBidLakh};
+  assert.equal((await first.timeout(2000).emitWithAck("auction:bid",{...bid,teamCode:"MI"})).ok,false);
+  assert.equal((await second.timeout(2000).emitWithAck("auction:bid",{...bid,teamCode:"CSK"})).ok,true);
+  assert.equal((await second.timeout(2000).emitWithAck("auction:bid",{...bid,teamCode:"CSK"})).ok,false);
   first.disconnect();
   await new Promise(resolve=>setTimeout(resolve,100));
   assert.equal(engine.getState("ROOM-A").participants?.[0].connected,true);

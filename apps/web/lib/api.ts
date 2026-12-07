@@ -215,7 +215,7 @@ export const api = {
   endAuction: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/end`, { method: "POST" }),
   updateSettings: (roomId: string, payload: { bidTimerSeconds: number; participantId?: string }) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/settings`, { method: "PATCH", body: JSON.stringify(payload) }),
-  bid: (roomId: string, teamCode: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/bid`, { method: "POST", body: JSON.stringify({ teamCode }) }),
+  bid: (roomId: string, teamCode: string, playerId: string, amountLakh: number) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/bid`, { method: "POST", body: JSON.stringify({ teamCode, playerId, amountLakh }) }),
   next: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/next`, { method: "POST" }),
   skip: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/skip`, { method: "POST" }),
   listTradePlayer: (

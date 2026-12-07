@@ -356,17 +356,19 @@ export function useAuctionRoom(roomId: string) {
   };
 
   const handleBid = useCallback(() => {
-    if (!myTeam || busy) return;
+    const lot = room?.currentAuction;
+    if (!myTeam || busy || room?.paused || !lot || lot.status !== "active" || lot.highestTeamCode === myTeam.code) return;
+    const amountLakh = lot.nextBidLakh ?? lot.player.basePrice;
     unlockAuctionAudio();
     lastMyBidAtRef.current = Date.now();
     playAuctionSound("myBid", muted);
     try { window.navigator?.vibrate?.(14); } catch { /* ignore unsupported */ }
     void emitWsOrRest(
       "auction:bid",
-      { roomId: normalizedRoomId, teamCode: myTeam.code },
-      () => api.bid(normalizedRoomId, myTeam.code),
+      { roomId: normalizedRoomId, teamCode: myTeam.code, playerId: lot.player.id, amountLakh },
+      () => api.bid(normalizedRoomId, myTeam.code, lot.player.id, amountLakh),
     );
-  }, [myTeam, busy, muted, emitWsOrRest, normalizedRoomId]);
+  }, [myTeam, busy, muted, emitWsOrRest, normalizedRoomId, room?.currentAuction, room?.paused]);
 
   const sendChat = async (messageOverride?: string) => {
     const text = (messageOverride ?? chatText).trim();

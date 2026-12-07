@@ -321,10 +321,10 @@ export function registerRoomRoutes(
     catch (error) { res.status(403).json({ error: getErrorMessage(error) }); }
   });
   app.post("/api/rooms/:roomId/bid", (req, res) => {
-    const schema = z.object({ teamCode: z.string().min(2).max(5).toUpperCase() });
+    const schema = z.object({ teamCode: z.string().min(2).max(5).toUpperCase(), playerId: z.string().min(1).max(120), amountLakh: z.number().int().positive() });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "teamCode is required." });
-    try { res.json(engine.bid(req.params.roomId, parsed.data.teamCode, readParticipantId(req))); }
+    try { res.json(engine.bid(req.params.roomId, parsed.data.teamCode, readParticipantId(req), {playerId:parsed.data.playerId,amountLakh:parsed.data.amountLakh})); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   });
   app.post("/api/rooms/:roomId/next", (req, res) => {

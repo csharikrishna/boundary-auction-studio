@@ -104,14 +104,15 @@ export function registerSocketGateway(
       }
     };
 
-    socket.on("auction:bid", (payload: { roomId?: string; teamCode?: string; participantId?: string }, ack?: SocketAck) => {
+    socket.on("auction:bid", (payload: { roomId?: string; teamCode?: string; participantId?: string; playerId?: string; amountLakh?: number }, ack?: SocketAck) => {
       if (!allowBurst(bidTimestamps, 12, 2000)) {
         ack?.({ ok: false, error: "Slow down — too many rapid bids." });
         return;
       }
       const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.bid(boundRoomId, String(payload?.teamCode || ""), actorPid);
+        if (typeof payload?.playerId !== "string" || typeof payload?.amountLakh !== "number" || !Number.isSafeInteger(payload.amountLakh)) throw new Error("Provide the current lot and bid price.");
+        engine.bidRealtime(boundRoomId, String(payload?.teamCode || "").toUpperCase(), actorPid, {playerId:payload.playerId,amountLakh:payload.amountLakh});
       }, ack);
     });
 

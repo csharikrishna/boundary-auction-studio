@@ -29,7 +29,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
   };
 
   const memSet = (key: string, value: unknown, ttlSeconds = 300) => {
-    if (memoryFallback.size > 500) {
+    if (!memoryFallback.has(key) && memoryFallback.size >= 500) {
       const oldestKey = memoryFallback.keys().next().value;
       if (oldestKey) memoryFallback.delete(oldestKey);
     }

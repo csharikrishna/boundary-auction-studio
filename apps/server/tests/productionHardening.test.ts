@@ -4,6 +4,7 @@ import test from "node:test";
 import { AuctionEngine } from "../src/auction/engine.js";
 import { isAllowedWebhookDestination } from "../src/auction/rules.js";
 import { issueParticipantCredential, verifyParticipantCredential } from "../src/infra/participantSession.js";
+import { isPublicAddress } from "../src/infra/webhookDelivery.js";
 import { createSupabaseStore } from "../src/infra/supabaseStore.js";
 import type { AuctionSnapshot, RoomState } from "../src/types.js";
 
@@ -51,4 +52,10 @@ test("persistence HTTP failure is observable rather than silently successful", a
   await assert.rejects(db.saveRoomSnapshot("ROOM1",{},"ready"), /403/);
   assert.ok(db.health().lastErrorAt);
   assert.equal(db.health().lastSuccessAt,null);
+});
+
+test("webhook DNS validation rejects nonpublic IPv4 and IPv6", () => {
+  for (const address of ["127.0.0.1","169.254.169.254","10.0.0.1","::1","::ffff:127.0.0.1","fc00::1","2001:db8::1","192.0.2.1"]) assert.equal(isPublicAddress(address),false,address);
+  assert.equal(isPublicAddress("8.8.8.8"),true);
+  assert.equal(isPublicAddress("2606:4700::1111"),true);
 });

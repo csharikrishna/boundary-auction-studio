@@ -116,7 +116,7 @@ export default function AuctionStudio() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -154,7 +154,10 @@ export default function AuctionStudio() {
   };
 
   const handleStart = () => runAction(() => api.start(ROOM_ID), "Auction started.");
-  const handleBid = () => runAction(() => api.bid(ROOM_ID, selectedTeam), `${selectedTeam} bid placed.`);
+  const handleBid = () => {
+    const lot = room?.currentAuction;
+    if (lot) void runAction(() => api.bid(ROOM_ID, selectedTeam, lot.player.id, lot.nextBidLakh ?? lot.player.basePrice), `${selectedTeam} bid placed.`);
+  };
   const handleNext = () => runAction(() => api.next(ROOM_ID), "Next player loaded.");
   const handleWorkbookUpload = async (file?: File) => {
     if (!file) return;

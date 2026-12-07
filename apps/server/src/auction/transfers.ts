@@ -40,7 +40,7 @@ function assertTeamActor(state: RoomState, teamCode: string, participantId: Auct
     if (!pid || team.ownerParticipantId !== pid) {
       throw new Error(`Only ${team.name} (${team.code}) manager can perform this trade action.`);
     }
-  } else if ((state.participants?.length || 0) > 0) {
+  } else {
     throw new Error(`Claim or manage ${team.code} before acting on its behalf.`);
   }
   return team;
