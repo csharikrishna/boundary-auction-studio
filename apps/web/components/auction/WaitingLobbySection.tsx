@@ -52,13 +52,12 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   return (
     <>
       {!myParticipant && room.status !== "complete" && (
-        <section className="arena-card join-gate-card">
+        <section className={`arena-card join-gate-card ${!hasOpenTeam&&room.status!=="waiting"?"spectator-compact":""}`}>
           {!hasOpenTeam ? (
             <div className="join-gate-head">
-              <h2>Spectator Watch Mode · Room {room.roomId}</h2>
+              <h2>Spectator mode · Room {room.roomId}</h2>
               <p>
-                All {room.teams.length} franchise tables are currently claimed. Enjoy the live broadcast, inspect
-                squads, and track bidding below.
+                Watch live bidding and inspect squads. No manager controls.
               </p>
             </div>
           ) : (

@@ -129,7 +129,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                 <strong>{formatMoney(auction.currentBidLakh)}</strong>
                 {leadingMeta ? (
                   <span className="leading-team-badge" style={{ background: leadingMeta.color }}>
-                    {leadingMeta.shortName} ({leadingMeta.code})
+                    {leadingMeta.code}{ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}
                   </span>
                 ) : (
                   <span className="no-bid-tag hero-wait">Awaiting opening paddle</span>
@@ -303,6 +303,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
       <FranchiseRing
         teams={room.teams}
         highestTeamCode={auction.highestTeamCode}
+        activityCodes={room.events.filter(e=>e.teamCode&&(e.type==="BID_PLACED"||e.type==="PLAYER_SOLD")).map(e=>e.teamCode!)}
         myTeamCode={myTeam?.code}
         onSelectTeam={(code) => setInsightTeamCode(code)}
       />

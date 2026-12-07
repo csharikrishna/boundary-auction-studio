@@ -38,7 +38,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
   const extraUpcoming = Math.max(0, liveStats.remainingCount - stackUpcoming.length);
 
   return (
-    <main className="desk-arena-shell" data-theme={theme}>
+    <main className={`desk-arena-shell ${isLiveRunning&&desktopSection==="live"&&(myParticipant||room.teams.every(t=>t.ownerParticipantId))?"desk-live-fit":""}`} data-theme={theme}>
       <RoomHeader ctrl={ctrl} variant="desktop" />
 
       {desktopSection !== "live" && isLiveRunning && auction && activePlayer && (
@@ -47,14 +47,14 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
           <PlayerAvatar playerName={activePlayer.name} imageUrl={activePlayer.primaryImage?.url} className="desk-next-avatar" decorative />
           <div className="desk-ticker-player"><strong>{activePlayer.name}</strong><small>{getPlayerSubline(activePlayer)}</small></div>
           <div className="desk-ticker-price"><small>{auction.highestTeamCode ? "Current bid" : "Opening price"}</small><strong>{formatMoney(auction.currentBidLakh)}</strong></div>
-          <span className="desk-ticker-leader">{auction.highestTeamCode ? `${auction.highestTeamCode} ${auction.status === "sold" ? "won" : "leading"}` : "Open floor"}</span>
+          <span className="desk-ticker-leader">{auction.highestTeamCode ? `${auction.highestTeamCode}${ctrl.teamLookup.get(auction.highestTeamCode)?.ownerName?` (${ctrl.teamLookup.get(auction.highestTeamCode)?.ownerName})`:""} ${auction.status === "sold" ? "won" : "leading"}` : "Open floor"}</span>
           {auction.status === "active" && <AuctionTimerPill deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active clockOffsetMs={ctrl.clockOffsetMs} />}
           <button className="secondary-button" type="button" onClick={() => setDesktopSection("live")}>Return to arena <ChevronRight size={14} /></button>
         </section>
       )}
 
       {(!myParticipant || room.status === "waiting") && (
-        <div className="desk-subview-wrap">
+        <div className={`desk-subview-wrap ${isLiveRunning&&room.teams.every(t=>t.ownerParticipantId)?"desk-spectator-wrap":""}`}>
           <WaitingLobbySection ctrl={ctrl} />
         </div>
       )}
