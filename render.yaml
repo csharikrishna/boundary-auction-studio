@@ -1,14 +1,14 @@
 services:
   - type: keyvalue
     name: boundary-redis
-    plan: starter
+    plan: free
     ipAllowList: []
     maxmemoryPolicy: allkeys-lru
 
   - type: web
     name: boundary-auction-api
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci --include=dev && npm run build --workspace @boundary/server
     startCommand: npm run start --workspace @boundary/server
     healthCheckPath: /health
