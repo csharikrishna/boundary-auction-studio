@@ -40,10 +40,10 @@ test("trade cannot consume funds or squad slots reserved by live leading bid", (
   engine.bid("STARTER","MI","buyer");
   const buyer = state.teams.find(t=>t.code==="MI")!;
   buyer.purseLakh = state.currentAuction!.currentBidLakh + 499;
-  assert.throws(()=>engine.buyTradeListingDirect("STARTER",{listingId:listing.id,buyerTeamCode:"MI",participantId:"buyer"}), /available purse/);
+  assert.throws(()=>engine.buyTradeListingDirect("STARTER",{listingId:listing.id,buyerTeamCode:"MI",participantId:"buyer",expectedPriceLakh:listing.askingPriceLakh,expectedRevision:listing.revision??listing.updatedAt}), /available purse/);
   buyer.purseLakh = 12000;
   buyer.maxSquadSize = 1;
-  assert.throws(()=>engine.buyTradeListingDirect("STARTER",{listingId:listing.id,buyerTeamCode:"MI",participantId:"buyer"}), /squad slots/);
+  assert.throws(()=>engine.buyTradeListingDirect("STARTER",{listingId:listing.id,buyerTeamCode:"MI",participantId:"buyer",expectedPriceLakh:listing.askingPriceLakh,expectedRevision:listing.revision??listing.updatedAt}), /squad slots/);
   assert.equal(state.transfers![0].status,"open");
 });
 test("persistence HTTP failure is observable rather than silently successful", async (t) => {

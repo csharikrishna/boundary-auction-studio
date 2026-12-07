@@ -309,7 +309,7 @@ export const api = {
   buyTradeListing: (
     roomId: string,
     listingId: string,
-    payload: { buyerTeamCode: string; participantId?: string },
+    payload: { buyerTeamCode: string; participantId?: string; expectedPriceLakh?:number; expectedRevision?:string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/buy`, {
       method: "POST",
@@ -330,7 +330,8 @@ export const api = {
     offerId: string,
     payload: {
       actorTeamCode: string;
-      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
+      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter" | "confirm" | "cancel_agreement";
+      expectedPriceLakh?:number;expectedRevision?:string;
       counterPriceLakh?: number;
       participantId?: string;
     },

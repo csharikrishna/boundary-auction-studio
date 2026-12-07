@@ -28,6 +28,8 @@ const cancelSchema = z.object({
 });
 
 const buySchema = z.object({
+  expectedPriceLakh:z.number().int().min(20).max(50000),
+  expectedRevision:z.string().min(1).max(100),
   buyerTeamCode: z.string().min(2).max(5).toUpperCase(),
   participantId: z.string().max(80).optional(),
 });
@@ -41,7 +43,9 @@ const offerSchema = z.object({
 
 const respondSchema = z.object({
   actorTeamCode: z.string().min(2).max(5).toUpperCase(),
-  action: z.enum(["accept", "counter", "reject", "withdraw", "accept_counter"]),
+  action: z.enum(["accept", "counter", "reject", "withdraw", "accept_counter","confirm","cancel_agreement"]),
+  expectedPriceLakh:z.number().int().min(20).max(50000).optional(),
+  expectedRevision:z.string().min(1).max(100).optional(),
   counterPriceLakh: z.number().int().min(20).max(50000).optional(),
   participantId: z.string().max(80).optional(),
 });

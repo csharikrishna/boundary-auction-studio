@@ -46,6 +46,8 @@ export type TeamSummary = {
 };
 
 export type Purchase = {
+  auctionPriceLakh?: number;
+  auctionTeamCode?: string;
   playerIndex: number;
   playerId: string;
   playerName: string;
@@ -85,6 +87,7 @@ export type Franchise = {
 };
 
 export type TransferOffer = {
+  revision?: string;
   id: string;
   buyerTeamCode: string;
   buyerTeamName: string;
@@ -97,7 +100,12 @@ export type TransferOffer = {
   updatedAt: string;
 };
 
+export type TradeAgreement = { id:string; buyerTeamCode:string; priceLakh:number; offerId?:string; sellerConfirmed:boolean; buyerConfirmed:boolean; sellerSeat:string; buyerSeat:string; createdAt:string };
+
 export type TransferListing = {
+  revision?: string;
+  auctionPriceLakh?: number;
+  agreement?: TradeAgreement;
   id: string;
   playerId: string;
   playerIndex: number;

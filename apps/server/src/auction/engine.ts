@@ -848,6 +848,7 @@ export class AuctionEngine extends EventEmitter {
     for (const listing of state.transfers || []) {
       if (listing.status === "open") {
         listing.status = "cancelled";
+        delete listing.agreement;
         listing.updatedAt = new Date().toISOString();
         for (const offer of listing.offers) {
           if (offer.status === "pending" || offer.status === "countered") {
@@ -1071,7 +1072,7 @@ export class AuctionEngine extends EventEmitter {
 
   buyTradeListingDirect(
     roomId: string,
-    payload: { listingId: string; buyerTeamCode: string; participantId: AuctionActor },
+    payload: { listingId: string; buyerTeamCode: string; participantId: AuctionActor; expectedPriceLakh?:number; expectedRevision?:string },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -1107,7 +1108,9 @@ export class AuctionEngine extends EventEmitter {
       listingId: string;
       offerId: string;
       actorTeamCode: string;
-      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
+      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter" | "confirm" | "cancel_agreement";
+      expectedPriceLakh?:number;
+      expectedRevision?:string;
       counterPriceLakh?: number;
       participantId: AuctionActor;
     },
@@ -1245,6 +1248,8 @@ export class AuctionEngine extends EventEmitter {
         managerLabel: team.ownerName || undefined,
         role: p.role,
         priceLakh,
+        auctionPriceLakh:priceLakh,
+        auctionTeamCode:team.code,
         priceCrore: priceLakh / 100,
         basePriceLakh: p.basePrice,
         basePriceCrore: p.basePrice / 100,
