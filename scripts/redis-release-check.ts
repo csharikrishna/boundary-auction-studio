@@ -5,6 +5,7 @@ import {DataRepository} from "../apps/server/src/data/repository.js";
 import {RoomCoordinator} from "../apps/server/src/infra/roomCoordinator.js";
 import {createSupabaseStore} from "../apps/server/src/infra/supabaseStore.js";
 import {SYSTEM_ACTOR} from "../apps/server/src/auction/actor.js";
+async function main(){
 const url=process.env.TEST_REDIS_URL;
 if(!url)throw Error("Disposable TEST_REDIS_URL is required.");
 const a=await createCacheClient(url),b=await createCacheClient(url);
@@ -30,3 +31,6 @@ try{
  const after=await a.getSharedJson!<NonNullable<ReturnType<AuctionEngine["exportRoomSnapshot"]>>>(key);assert.equal(after?.state.currentAuction?.bidCount,1);
  console.log("Real Redis: exclusive lock, ownership fence, stale version rejection and two-coordinator concurrent bid passed.");
 }finally{await c1.close();await c2.close();await a.del(key);await a.del(lock);await a.close();await b.close();}
+
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
