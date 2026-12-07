@@ -133,7 +133,8 @@ export function previewAuctionWorkbook(bytes:Buffer){
   const purchases=getSheet("All Purchases"),summary=getSheet("Team Summary");
   const header=(rows:Rows,index:number,title:string)=>[...(rows.get(index)||[])].find(([,value])=>value===title)?.[0];
   const nameCol=header(purchases,4,"Player Name"),teamCol=header(purchases,4,"Team Code"),idCol=header(purchases,4,"Player ID");
-  const countCol=header(summary,3,"Players Bought");
+  const summaryHeader=header(summary,4,"Players Bought") ? 4 : 3;
+  const countCol=header(summary,summaryHeader,"Players Bought");
   if(!nameCol||!teamCol||!idCol||!countCol)throw new Error("Workbook header row is missing required columns.");
   const warnings:string[]=[];let count=0,summaryTotal=0;const seen=new Set<string>();
   for(const [index,row] of purchases){
@@ -143,7 +144,7 @@ export function previewAuctionWorkbook(bytes:Buffer){
     if(id&&seen.has(id))warnings.push("Duplicate player ID in purchases.");
     seen.add(id);
   }
-  for(let i=4;i<=13;i++){
+  for(let i=summaryHeader+1;i<=summaryHeader+10;i++){
     const raw=summary.get(i)?.get(countCol)||"0",value=Number(raw);
     if(!Number.isSafeInteger(value)||value<0)throw new Error("Invalid team summary player count.");
     summaryTotal+=value;
