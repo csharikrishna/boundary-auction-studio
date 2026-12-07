@@ -13,10 +13,10 @@ export function buildAuctionAnalytics(room:RoomState){
  const teams=room.teams.map(t=>{
    const signed=known.filter(p=>p.originalTeam===t.code);
    const prices=signed.map(p=>p.auctionPrice);
-   return {code:t.code,manager:t.ownerName??"",net:t.spentLakh,purse:t.purseLakh,count:t.squad.length,auctionCount:prices.length,auctionSpend:sum(prices),average:prices.length?sum(prices)/prices.length:null,highest:prices.length?Math.max(...prices):null,lowest:prices.length?Math.min(...prices):null,bids:room.auctionBidCounts?.[t.code]??room.events.filter(e=>e.type==="BID_PLACED"&&e.teamCode===t.code).length};
+   return {code:t.code,manager:t.ownerName??"",net:t.spentLakh,tradeNet:t.tradeNetLakh??0,purse:t.purseLakh,count:t.squad.length,auctionCount:prices.length,auctionSpend:sum(prices),average:prices.length?sum(prices)/prices.length:null,highest:prices.length?Math.max(...prices):null,lowest:prices.length?Math.min(...prices):null,bids:room.auctionBidCounts?.[t.code]??room.events.filter(e=>e.type==="BID_PLACED"&&e.teamCode===t.code).length};
  });
  const total=room.stats?.totalBids??sum(players.map(p=>p.bids));
  const processed=room.stats?.processedCount??players.length;
  const started=processed+(room.currentAuction?.status==="active"?1:0);
- return {players,known,sorted,teams,roles:[...roleMap.entries()].sort((a,b)=>b[1]-a[1]),mostContested:[...players].sort((a,b)=>b.bids-a.bids),bestValue:[...known].filter(p=>p.base>0).sort((a,b)=>a.auctionPrice/a.base-b.auctionPrice/b.base),trend:[...known].sort((a,b)=>a.lot-b.lot),avgBids:started?total/started:null,total,processed,completeBidCounts:!!room.auctionBidCounts,tradeCount:completedTrades.length,auctionSpend:sum(known.map(p=>p.auctionPrice)),missing:players.length-known.length};
+ return {players,known,sorted,teams,roles:[...roleMap.entries()].sort((a,b)=>b[1]-a[1]),mostContested:[...players].sort((a,b)=>b.bids-a.bids),bestValue:[...known].filter(p=>p.base>0).sort((a,b)=>a.auctionPrice/a.base-b.auctionPrice/b.base),trend:[...known].sort((a,b)=>a.lot-b.lot),avgBids:started?total/started:null,total,processed,completeBidCounts:!!room.auctionBidCounts,tradeCount:completedTrades.length,tradeVolume:sum(completedTrades.map(t=>t.soldPriceLakh||0)),auctionSpend:sum(known.map(p=>p.auctionPrice)),missing:players.length-known.length};
 }

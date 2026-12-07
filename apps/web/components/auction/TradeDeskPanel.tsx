@@ -33,6 +33,16 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const [offerCroreById, setOfferCroreById] = useState<Record<string, string>>({});
   const [offerNoteById, setOfferNoteById] = useState<Record<string, string>>({});
   const [counterCroreById, setCounterCroreById] = useState<Record<string, string>>({});
+  const [confirmModal, setConfirmModal] = useState<{ listingId: string; agreementId: string; priceLakh: number } | null>(null);
+
+  useEffect(() => {
+    if (!confirmModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setConfirmModal(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmModal]);
 
   const transfers = room?.transfers || [];
   const openListings = useMemo(() => transfers.filter((t) => t.status === "open"), [transfers]);
@@ -302,7 +312,10 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   const reserved=room.currentAuction?.status==="active"&&room.currentAuction.highestTeamCode===a.buyerTeamCode?room.currentAuction.currentBidLakh:0;
                   const invoke=(action:"confirm"|"cancel_agreement")=>{
                     if(!myTeam||!mine)return;
-                    if(action==="confirm"&&!window.confirm(`Confirm ${listing.playerName}: ${listing.sellerTeamCode} → ${a.buyerTeamCode} for ${formatMoney(a.priceLakh)}? Both confirmations are required.`))return;
+                    if(action==="confirm"){
+                      setConfirmModal({listingId:listing.id,agreementId:a.id,priceLakh:a.priceLakh});
+                      return;
+                    }
                     const payload={actorTeamCode:myTeam.code,action,expectedPriceLakh:a.priceLakh,participantId};
                     void emitWsOrRest("trade:respond",{roomId:normalizedRoomId,listingId:listing.id,offerId:a.id,...payload},()=>api.respondTradeOffer(normalizedRoomId,listing.id,a.id,payload));
                   };
@@ -675,6 +688,58 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           </div>
         </section>
       )}
+
+      {confirmModal && (() => {
+        const listing = openListings.find((l) => l.id === confirmModal.listingId && l.agreement?.id === confirmModal.agreementId);
+        const a = listing?.agreement;
+        if (!listing || !a || !myTeam) return null;
+        const seller = teamLookup.get(listing.sellerTeamCode);
+        const buyer = teamLookup.get(a.buyerTeamCode);
+        const buyerPurse = buyer?.purseLakh ?? 0;
+        const sellerPurse = seller?.purseLakh ?? 0;
+        const reserved = room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === a.buyerTeamCode ? room.currentAuction.currentBidLakh : 0;
+        const submitConfirm = () => {
+          const payload = { actorTeamCode: myTeam.code, action: "confirm" as const, expectedPriceLakh: a.priceLakh, participantId };
+          setConfirmModal(null);
+          void emitWsOrRest("trade:respond", { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload }, () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload));
+        };
+        return (
+          <div className="modal-backdrop" role="presentation" onClick={() => setConfirmModal(null)}>
+            <div className="arena-card trade-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="trade-confirm-title" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520, width: "92vw", padding: 20 }}>
+              <div className="trade-agreement-title">
+                <span id="trade-confirm-title">CONFIRM FINAL TRADE AGREEMENT</span>
+                <strong>{formatMoney(a.priceLakh)}</strong>
+              </div>
+              <p style={{ marginTop: 8 }}>
+                <strong>{listing.playerName}</strong> · {listing.role}{listing.isOverseas ? " · OVERSEAS" : ""}
+              </p>
+              <div className="trade-agreement-grid" style={{ marginTop: 10 }}>
+                <div>
+                  <small>Seller · {listing.sellerTeamCode}{seller?.ownerName ? ` (${seller.ownerName})` : ""}</small>
+                  <strong>{formatMoney(sellerPurse)} → {formatMoney(sellerPurse + a.priceLakh)}</strong>
+                  <span>{a.sellerConfirmed ? "Confirmed" : myTeam.code === listing.sellerTeamCode ? "Confirming now" : "Awaiting confirmation"}</span>
+                </div>
+                <div>
+                  <small>Buyer · {a.buyerTeamCode}{buyer?.ownerName ? ` (${buyer.ownerName})` : ""}</small>
+                  <strong>{formatMoney(buyerPurse)} → {formatMoney(buyerPurse - a.priceLakh)}</strong>
+                  <span>{a.buyerConfirmed ? "Confirmed" : myTeam.code === a.buyerTeamCode ? "Confirming now" : "Awaiting confirmation"}</span>
+                </div>
+              </div>
+              <p style={{ marginTop: 10, fontSize: "0.85rem" }}>
+                Original auction: {listing.auctionPriceLakh === undefined ? "Not verified" : formatMoney(listing.auctionPriceLakh)} · Final agreed: {formatMoney(a.priceLakh)} · Buyer available after trade &amp; live bid: {formatMoney(buyerPurse - a.priceLakh - reserved)}.
+              </p>
+              <div className="trade-agreement-actions" style={{ marginTop: 14 }}>
+                <button type="button" className="primary-cta" disabled={busy || buyerPurse - reserved < a.priceLakh} onClick={submitConfirm}>
+                  <Check size={14} /> Confirm Final Trade ({formatMoney(a.priceLakh)})
+                </button>
+                <button type="button" className="secondary-button" onClick={() => setConfirmModal(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 }
