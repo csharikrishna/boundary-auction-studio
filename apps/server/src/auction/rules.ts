@@ -51,6 +51,15 @@ export function isSafeWebhookUrl(raw?: string): boolean {
   }
 }
 
+/** Only explicitly supported webhook providers may receive server-side requests. */
+export function isAllowedWebhookDestination(raw?: string): boolean {
+  if (!isSafeWebhookUrl(raw)) return false;
+  const u = new URL(raw!);
+  if (u.port || u.hash || u.search) return false;
+  return (u.hostname === "discord.com" && /^\/api\/webhooks\/[^/]+\/[^/]+$/.test(u.pathname)) ||
+    (u.hostname === "hooks.slack.com" && /^\/services\/[^/]+\/[^/]+\/[^/]+$/.test(u.pathname));
+}
+
 export function computeNextBidLakh(auction: CurrentAuction, settings: RoomSettings): number {
   if (!auction.highestTeamCode) return auction.player.basePrice;
   const current = auction.currentBidLakh;

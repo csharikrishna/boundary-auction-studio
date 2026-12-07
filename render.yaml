@@ -20,9 +20,13 @@ services:
       - key: FRONTEND_ORIGIN
         sync: false
       - key: CORS_ALLOW_VERCEL_PREVIEWS
-        value: "true"
+        value: "false"
       - key: IMPORT_ADMIN_KEY
         generateValue: true
+      - key: PARTICIPANT_SESSION_SECRET
+        generateValue: true
+      - key: TRUST_PROXY_HOPS
+        value: 1
       - key: REDIS_URL
         fromService:
           type: keyvalue

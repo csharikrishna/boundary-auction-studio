@@ -211,7 +211,9 @@ export function syncRoomPlayerData(
   if (queue) {
     const idx = queue.findIndex((item) => item.id === updated.id);
     if (idx >= 0) {
-      queue[idx] = { ...queue[idx], ...enriched, auctionIndex: queue[idx].auctionIndex };
+      const existing = queue[idx];
+      queue[idx] = { ...existing, ...enriched, auctionIndex: existing.auctionIndex,
+        ...(idx <= state.currentPlayerIndex ? { basePrice: existing.basePrice, isOverseas: existing.isOverseas } : {}) };
       changed = true;
     } else if (isNew && state.status !== "complete") {
       queue.push(enriched);
@@ -228,6 +230,8 @@ export function syncRoomPlayerData(
       ...state.currentAuction.player,
       ...enriched,
       auctionIndex: state.currentAuction.player.auctionIndex,
+      basePrice: state.currentAuction.player.basePrice,
+      isOverseas: state.currentAuction.player.isOverseas,
     };
     changed = true;
   }
@@ -244,7 +248,7 @@ export function syncRoomPlayerData(
         member.playerName = enriched.name;
         member.role = enriched.role;
         member.country = enriched.country;
-        member.isOverseas = enriched.isOverseas;
+
         member.specialization = enriched.specialization;
         member.bowlingCategory = enriched.bowlingCategory ?? null;
         if (enriched.primaryImage) member.primaryImage = enriched.primaryImage;
@@ -258,7 +262,7 @@ export function syncRoomPlayerData(
       listing.playerName = enriched.name;
       listing.role = enriched.role;
       listing.country = enriched.country;
-      listing.isOverseas = enriched.isOverseas;
+
       listing.specialization = enriched.specialization;
       if (enriched.primaryImage) listing.primaryImage = enriched.primaryImage;
       changed = true;
@@ -271,7 +275,7 @@ export function syncRoomPlayerData(
         item.playerName = enriched.name;
         item.role = enriched.role;
         item.country = enriched.country;
-        item.isOverseas = enriched.isOverseas;
+
         item.specialization = enriched.specialization;
         item.bowlingCategory = enriched.bowlingCategory ?? null;
       }

@@ -1,4 +1,5 @@
 import type { Server } from "socket.io";
+import { verifyParticipantCredential } from "../infra/participantSession.js";
 import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
 
@@ -23,9 +24,40 @@ export function registerSocketGateway(
     if (hasListeners(roomId)) io.to(roomId).emit("room:chat", message);
   });
 
+  const presence = new Map<string, Set<string>>();
+  const participantWindows = new Map<string,{count:number;until:number}>();
+  function allowParticipant(key:string):boolean {
+    const now=Date.now();let entry=participantWindows.get(key);
+    if(!entry||entry.until<=now){
+      if(participantWindows.size>=2000)for(const [k,v] of participantWindows)if(v.until<=now)participantWindows.delete(k);
+      if(!participantWindows.has(key)&&participantWindows.size>=2000)return false;
+      entry={count:0,until:now+5000};participantWindows.set(key,entry);
+    }
+    if(entry.count>=30)return false;entry.count++;return true;
+  }
   io.on("connection", (socket) => {
+    if (io.engine.clientsCount > 1500) { socket.disconnect(true); return; }
     let boundRoomId = "";
     let boundParticipantId = "";
+    let joinGeneration = 0;
+    const actionTimestamps: number[] = [];
+    const joinTimestamps: number[] = [];
+    const presenceKey = (room: string, pid: string) => JSON.stringify([room, pid]);
+    const detach = () => {
+      if (!boundRoomId) return;
+      if (boundParticipantId) {
+        const key = presenceKey(boundRoomId, boundParticipantId);
+        const sockets = presence.get(key);
+        sockets?.delete(socket.id);
+        if (!sockets?.size) {
+          presence.delete(key);
+          engine.setParticipantConnection(boundRoomId, boundParticipantId, false);
+        }
+      }
+      void socket.leave(boundRoomId);
+      boundRoomId = "";
+      boundParticipantId = "";
+    };
     const bidTimestamps: number[] = [];
     const chatTimestamps: number[] = [];
 
@@ -38,18 +70,29 @@ export function registerSocketGateway(
     };
 
     socket.on("room:join", async (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
-      const roomId = String(payload?.roomId || "STARTER").toUpperCase();
-      const participantId = String(payload?.participantId || "").trim();
+      if (!allowBurst(joinTimestamps, 10, 10000)) { ack?.({ ok: false, error: "Too many room joins." }); return; }
+      const roomId = String(payload?.roomId || "STARTER").trim().toUpperCase();
+      const participantId = verifyParticipantCredential(roomId, payload?.participantId);
+      const generation = ++joinGeneration;
       try {
         if (restoreRoom && !engine.hasRoom(roomId)) {
           await restoreRoom(roomId);
         }
-        if (boundRoomId && boundRoomId !== roomId) socket.leave(boundRoomId);
+        if (generation !== joinGeneration || !socket.connected) return;
+        const state = engine.getState(roomId, participantId || undefined);
+        if (boundRoomId !== roomId || boundParticipantId !== participantId) detach();
         boundRoomId = roomId;
         boundParticipantId = participantId;
-        socket.join(roomId);
-        if (participantId) engine.setParticipantConnection(roomId, participantId, true);
-        socket.emit("room:state", engine.getState(roomId, participantId || undefined));
+        await socket.join(roomId);
+        if (generation !== joinGeneration || !socket.connected) return;
+        if (participantId) {
+          const key = presenceKey(roomId, participantId);
+          const sockets = presence.get(key) || new Set<string>();
+          sockets.add(socket.id);
+          presence.set(key, sockets);
+          engine.setParticipantConnection(roomId, participantId, true);
+        }
+        socket.emit("room:state", engine.getState(state.roomId, participantId || undefined));
         ack?.({ ok: true, viewerSeatId: engine.getSeatId(participantId) });
       } catch (error) {
         const msg = getErrorMessage(error);
@@ -60,6 +103,8 @@ export function registerSocketGateway(
 
     const runWsAction = (fn: () => void, ack?: SocketAck) => {
       try {
+        if (!boundRoomId || !boundParticipantId) throw new Error("Join a team before performing this action.");
+        if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId,boundParticipantId))) throw new Error("Too many room actions.");
         fn();
         ack?.({ ok: true });
       } catch (error) {
@@ -69,14 +114,15 @@ export function registerSocketGateway(
       }
     };
 
-    socket.on("auction:bid", (payload: { roomId?: string; teamCode?: string; participantId?: string }, ack?: SocketAck) => {
+    socket.on("auction:bid", (payload: { roomId?: string; teamCode?: string; participantId?: string; playerId?: string; amountLakh?: number }, ack?: SocketAck) => {
       if (!allowBurst(bidTimestamps, 12, 2000)) {
         ack?.({ ok: false, error: "Slow down — too many rapid bids." });
         return;
       }
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.bid(String(payload?.roomId || boundRoomId || "STARTER"), String(payload?.teamCode || ""), actorPid);
+        if (typeof payload?.playerId !== "string" || typeof payload?.amountLakh !== "number" || !Number.isSafeInteger(payload.amountLakh)) throw new Error("Provide the current lot and bid price.");
+        engine.bidRealtime(boundRoomId, String(payload?.teamCode || "").toUpperCase(), actorPid, {playerId:payload.playerId,amountLakh:payload.amountLakh});
       }, ack);
     });
 
@@ -85,10 +131,10 @@ export function registerSocketGateway(
         ack?.({ ok: false, error: "Slow down — chat rate limit reached." });
         return;
       }
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.postChat(
-          String(payload?.roomId || boundRoomId || "STARTER"),
+          boundRoomId,
           actorPid,
           String(payload?.message || ""),
         );
@@ -96,42 +142,42 @@ export function registerSocketGateway(
     });
 
     socket.on("room:start", (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
-      runWsAction(() => { engine.start(String(payload?.roomId || boundRoomId || "STARTER"), actorPid); }, ack);
+      const actorPid = boundParticipantId;
+      runWsAction(() => { engine.start(boundRoomId, actorPid); }, ack);
     });
     socket.on("room:pause", (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
-      runWsAction(() => { engine.pause(String(payload?.roomId || boundRoomId || "STARTER"), actorPid); }, ack);
+      const actorPid = boundParticipantId;
+      runWsAction(() => { engine.pause(boundRoomId, actorPid); }, ack);
     });
     socket.on("room:resume", (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
-      runWsAction(() => { engine.resume(String(payload?.roomId || boundRoomId || "STARTER"), actorPid); }, ack);
+      const actorPid = boundParticipantId;
+      runWsAction(() => { engine.resume(boundRoomId, actorPid); }, ack);
     });
     socket.on("room:next", (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
-      runWsAction(() => { engine.next(String(payload?.roomId || boundRoomId || "STARTER"), actorPid); }, ack);
+      const actorPid = boundParticipantId;
+      runWsAction(() => { engine.next(boundRoomId, actorPid); }, ack);
     });
     socket.on("room:skip", (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
-      runWsAction(() => { engine.skip(String(payload?.roomId || boundRoomId || "STARTER"), actorPid); }, ack);
+      const actorPid = boundParticipantId;
+      runWsAction(() => { engine.skip(boundRoomId, actorPid); }, ack);
     });
     socket.on("room:end", (payload: { roomId?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
-      runWsAction(() => { engine.endAuction(String(payload?.roomId || boundRoomId || "STARTER"), actorPid); }, ack);
+      const actorPid = boundParticipantId;
+      runWsAction(() => { engine.endAuction(boundRoomId, actorPid); }, ack);
     });
     socket.on("room:update_settings", (payload: { roomId?: string; bidTimerSeconds?: number; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.updateSettings(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.updateSettings(boundRoomId, {
           bidTimerSeconds: Number(payload?.bidTimerSeconds || 10),
           participantId: actorPid,
         });
       }, ack);
     });
     socket.on("room:add_team", (payload: { roomId?: string; code?: string; name?: string; color?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.addExpansionTeam(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.addExpansionTeam(boundRoomId, {
           code: String(payload?.code || ""),
           name: String(payload?.name || ""),
           color: payload?.color,
@@ -149,9 +195,9 @@ export function registerSocketGateway(
       note?: string;
       participantId?: string;
     }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.listPlayerForTrade(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.listPlayerForTrade(boundRoomId, {
           sellerTeamCode: String(payload?.sellerTeamCode || ""),
           playerId: String(payload?.playerId || ""),
           askingPriceLakh: Number(payload?.askingPriceLakh || 0),
@@ -171,9 +217,9 @@ export function registerSocketGateway(
       note?: string;
       participantId?: string;
     }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.updateTradeListingPrice(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.updateTradeListingPrice(boundRoomId, {
           listingId: String(payload?.listingId || ""),
           sellerTeamCode: String(payload?.sellerTeamCode || ""),
           askingPriceLakh: Number(payload?.askingPriceLakh || 0),
@@ -185,9 +231,9 @@ export function registerSocketGateway(
     });
 
     socket.on("trade:cancel", (payload: { roomId?: string; listingId?: string; sellerTeamCode?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.cancelTradeListing(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.cancelTradeListing(boundRoomId, {
           listingId: String(payload?.listingId || ""),
           sellerTeamCode: String(payload?.sellerTeamCode || ""),
           participantId: actorPid,
@@ -196,9 +242,9 @@ export function registerSocketGateway(
     });
 
     socket.on("trade:buy", (payload: { roomId?: string; listingId?: string; buyerTeamCode?: string; participantId?: string }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.buyTradeListingDirect(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.buyTradeListingDirect(boundRoomId, {
           listingId: String(payload?.listingId || ""),
           buyerTeamCode: String(payload?.buyerTeamCode || ""),
           participantId: actorPid,
@@ -214,9 +260,9 @@ export function registerSocketGateway(
       note?: string;
       participantId?: string;
     }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.submitTradeOffer(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.submitTradeOffer(boundRoomId, {
           listingId: String(payload?.listingId || ""),
           buyerTeamCode: String(payload?.buyerTeamCode || ""),
           offerPriceLakh: Number(payload?.offerPriceLakh || 0),
@@ -235,9 +281,9 @@ export function registerSocketGateway(
       counterPriceLakh?: number;
       participantId?: string;
     }, ack?: SocketAck) => {
-      const actorPid = boundParticipantId || String(payload?.participantId || "");
+      const actorPid = boundParticipantId;
       runWsAction(() => {
-        engine.respondToTradeOffer(String(payload?.roomId || boundRoomId || "STARTER"), {
+        engine.respondToTradeOffer(boundRoomId, {
           listingId: String(payload?.listingId || ""),
           offerId: String(payload?.offerId || ""),
           actorTeamCode: String(payload?.actorTeamCode || ""),
@@ -248,10 +294,22 @@ export function registerSocketGateway(
       }, ack);
     });
 
-    socket.on("disconnect", () => {
-      if (boundRoomId && boundParticipantId) {
-        engine.setParticipantConnection(boundRoomId, boundParticipantId, false);
+    socket.use(([event, payload, ack], next) => {
+      const reject = (message: string) => {
+        if (typeof ack === "function") ack({ ok: false, error: message });
+        else socket.emit("room:error", { message });
+      };
+      if (ack !== undefined && typeof ack !== "function") return reject("Invalid acknowledgement.");
+      if (payload !== undefined && (typeof payload !== "object" || payload === null || Array.isArray(payload))) return reject("Invalid event payload.");
+      if (event !== "room:join" && payload?.roomId && String(payload.roomId).trim().toUpperCase() !== boundRoomId) {
+        return reject("Socket is bound to another room.");
       }
+      if (event === "trade:respond" && !["accept", "counter", "reject", "withdraw", "accept_counter"].includes(payload?.action)) {
+        return reject("Invalid trade action.");
+      }
+      next();
     });
+    socket.on("error", (error) => { socket.emit("room:error", { message: getErrorMessage(error) }); });
+    socket.on("disconnect", () => { joinGeneration++; detach(); });
   });
 }

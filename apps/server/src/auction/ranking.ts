@@ -82,7 +82,7 @@ function scoreStarXI(bestXI: Purchase[], squad: Purchase[]): number {
 
 function scoreEfficiency(spentLakh: number, startingPurseLakh: number, playersCount: number): number {
   if (!playersCount || startingPurseLakh <= 0) return 0;
-  const spentRatio = spentLakh / startingPurseLakh;
+  const spentRatio = Math.max(0, spentLakh / startingPurseLakh);
   const utilization = spentRatio >= 0.72 && spentRatio <= 0.99 ? 10 : spentRatio >= 0.45 ? 7 : spentRatio * 10;
   const squadFactor = Math.min(1, playersCount / 15) * 5;
   return Math.round((utilization + squadFactor) * 10) / 10;

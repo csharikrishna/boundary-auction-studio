@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AuctionEngine } from "../auction/engine.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
+import type { SupabaseStore } from "../infra/supabaseStore.js";
 import type { CacheClient } from "../infra/redisCache.js";
 import { ensurePlayerRecord, loadImageManifest, saveImageManifest } from "../media/imageManifest.js";
 import { asyncRoute, getErrorMessage, isAuthorizedAdmin } from "./utils.js";
@@ -30,11 +31,12 @@ export function registerPlayerAdminRoutes(
     repository: DataRepository;
     engine: AuctionEngine;
     cache: CacheClient;
+    supabase: SupabaseStore;
     manifestPath: string;
     manifestWriteChainRef: { current: Promise<void> };
   },
 ): void {
-  const { env, repository, engine, cache, manifestPath, manifestWriteChainRef } = deps;
+  const { env, repository, engine, cache, manifestPath, manifestWriteChainRef, supabase } = deps;
 
   const normalizeInput = (data: z.infer<typeof playerUpsertSchema>) => {
     const cleanCountry = data.country.trim().toUpperCase();
@@ -66,7 +68,7 @@ export function registerPlayerAdminRoutes(
     }
 
     try {
-      const { player, isNew } = await repository.upsertPlayer(normalizeInput(parsed.data));
+      const { player, isNew } = await repository.upsertPlayer(normalizeInput(parsed.data), { persist: !supabase.enabled, beforeCommit: player => supabase.savePlayer(player) });
       const { record, totals } = await syncManifestRecord(player.id, player.name);
       engine.syncUpsertedPlayer(player, isNew);
       await cache.del("boundary:api:dashboard");
@@ -87,7 +89,7 @@ export function registerPlayerAdminRoutes(
     }
 
     try {
-      const { player, isNew } = await repository.upsertPlayer(normalizeInput(parsed.data), { playerId });
+      const { player, isNew } = await repository.upsertPlayer(normalizeInput(parsed.data), { playerId, persist: !supabase.enabled, beforeCommit: player => supabase.savePlayer(player) });
       const { record, totals } = await syncManifestRecord(player.id, player.name);
       engine.syncUpsertedPlayer(player, isNew);
       await cache.del("boundary:api:dashboard");

@@ -1,11 +1,16 @@
-import type { Purchase } from "../types.js";
+import type { ManifestPlayerRecord } from "../media/imageManifest.js";
+import type { Player, Purchase } from "../types.js";
 
 export interface SupabaseStore {
   enabled: boolean;
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
   loadRoomSnapshot<T>(roomId: string): Promise<T | null>;
   recordPurchase(roomId: string, purchase: Purchase): Promise<void>;
-  saveImageOverride(playerId: string, playerName: string, manifestRecord: unknown): Promise<void>;
+  saveImageOverride(playerId: string, playerName: string, manifestRecord: unknown, assets?: Record<string, string>): Promise<void>;
+  loadImageOverrides(): Promise<Array<{record_json: ManifestPlayerRecord; assets_json: Record<string, string>}>>;
+  savePlayer(player: Player): Promise<void>;
+  loadPlayers(): Promise<Player[]>;
+  health(): { lastSuccessAt: string | null; lastErrorAt: string | null };
   ping(): Promise<boolean>;
 }
 
@@ -24,15 +29,46 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     ...(prefer ? { Prefer: prefer } : {}),
   });
 
+  let lastSuccessAt: string | null = null;
+  let lastErrorAt: string | null = null;
+  const health = () => ({ lastSuccessAt, lastErrorAt });
+  async function checkedFetch(url: string, init: RequestInit): Promise<Response> {
+    let error: unknown;
+    for (let i = 0; i < 3; i++) {
+      try {
+        const response = await fetch(url, { ...init, signal: AbortSignal.timeout(3500) });
+        if (response.ok) { lastSuccessAt = new Date().toISOString(); return response; }
+        await response.body?.cancel();
+        error = new Error("Supabase HTTP " + response.status);
+        if (response.status < 500 && response.status !== 429) break;
+      } catch (e) { error = e; }
+      if (i < 2) await new Promise(resolve => setTimeout(resolve, 200 * 2 ** i));
+    }
+    lastErrorAt = new Date().toISOString();
+    throw error instanceof Error ? error : new Error("Supabase request failed");
+  }
+  async function readAll<T>(path: string): Promise<T[]> {
+    const out: T[] = [];
+    for (let offset = 0; ; offset += 100) {
+      const response = await checkedFetch(restRoot + path + "&limit=100&offset=" + offset, { headers: headers() });
+      const rows = await response.json() as T[];
+      out.push(...rows);
+      if (rows.length < 100) return out;
+    }
+  }
   if (!enabled) {
     return {
       enabled: false,
+      health,
       async saveRoomSnapshot() {},
       async loadRoomSnapshot() {
         return null;
       },
       async recordPurchase() {},
       async saveImageOverride() {},
+      async loadImageOverrides() { return []; },
+      async savePlayer() {},
+      async loadPlayers() { return []; },
       async ping() {
         return false;
       },
@@ -41,25 +77,17 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
 
   return {
     enabled: true,
+    health,
     async saveRoomSnapshot(roomId, snapshot, status) {
-      try {
-        await fetch(`${restRoot}/auction_rooms?on_conflict=room_id`, {
-          method: "POST",
-          headers: headers("resolution=merge-duplicates,return=minimal"),
-          body: JSON.stringify({
-            room_id: roomId,
-            status,
-            snapshot_json: snapshot,
-            updated_at: new Date().toISOString(),
-          }),
-          signal: AbortSignal.timeout(3500),
-        });
-      } catch { /* non-blocking persistence write */ }
+      const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
+        method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot })
+      });
+      await response.body?.cancel();
     },
 
     async loadRoomSnapshot<T>(roomId: string): Promise<T | null> {
       try {
-        const res = await fetch(
+        const res = await checkedFetch(
           `${restRoot}/auction_rooms?room_id=eq.${encodeURIComponent(roomId)}&select=snapshot_json&limit=1`,
           {
             method: "GET",
@@ -67,17 +95,16 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
             signal: AbortSignal.timeout(3500),
           },
         );
-        if (!res.ok) return null;
         const rows = (await res.json()) as Array<{ snapshot_json?: T }>;
         return rows?.[0]?.snapshot_json || null;
-      } catch {
-        return null;
+      } catch (error) {
+        throw error;
       }
     },
 
     async recordPurchase(roomId, purchase) {
       try {
-        await fetch(`${restRoot}/auction_purchases?on_conflict=room_id,player_id`, {
+        await checkedFetch(`${restRoot}/auction_purchases?on_conflict=room_id,player_id`, {
           method: "POST",
           headers: headers("resolution=merge-duplicates,return=minimal"),
           body: JSON.stringify({
@@ -92,28 +119,43 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
           }),
           signal: AbortSignal.timeout(3500),
         });
-      } catch { /* non-blocking persistence write */ }
+      } catch (error) { throw error; }
     },
 
-    async saveImageOverride(playerId, playerName, manifestRecord) {
+    async saveImageOverride(playerId, playerName, manifestRecord, assets = {}) {
       try {
-        await fetch(`${restRoot}/player_image_overrides?on_conflict=player_id`, {
+        await checkedFetch(`${restRoot}/player_image_overrides?on_conflict=player_id`, {
           method: "POST",
           headers: headers("resolution=merge-duplicates,return=minimal"),
           body: JSON.stringify({
             player_id: playerId,
             player_name: playerName,
             record_json: manifestRecord,
+            assets_json: assets,
             updated_at: new Date().toISOString(),
           }),
           signal: AbortSignal.timeout(3500),
         });
-      } catch { /* non-blocking persistence write */ }
+      } catch (error) { throw error; }
     },
 
+    async loadImageOverrides() {
+      return readAll("/player_image_overrides?select=record_json,assets_json&order=player_id");
+    },
+    async savePlayer(player) {
+      const response = await checkedFetch(restRoot + "/auction_player_overrides?on_conflict=player_id", {
+        method: "POST", headers: headers("resolution=merge-duplicates,return=minimal"),
+        body: JSON.stringify({ player_id: player.id, player_json: player })
+      });
+      await response.body?.cancel();
+    },
+    async loadPlayers() {
+      const rows = await readAll<{player_json: Player}>("/auction_player_overrides?select=player_json&order=player_id");
+      return rows.map(row => row.player_json);
+    },
     async ping() {
       try {
-        const res = await fetch(`${restRoot}/auction_rooms?select=room_id&limit=1`, {
+        const res = await checkedFetch(`${restRoot}/auction_rooms?select=room_id&limit=1`, {
           method: "GET",
           headers: headers(),
           signal: AbortSignal.timeout(2500),

@@ -259,6 +259,7 @@ export type RoomState = {
   roomId: string;
   status: "waiting" | "active" | "ready" | "complete";
   version?: number;
+  poolVersion?: number;
   serverNow?: number;
   paused?: boolean;
   pausedRemainingMs?: number | null;
@@ -272,6 +273,8 @@ export type RoomState = {
   participants?: RoomParticipant[];
   hostParticipantId?: string | null;
   viewerSeatId?: string | null;
+  /** Returned only to the joining client; never broadcast. */
+  participantCredential?: string;
   events: AuctionEvent[];
   chat?: ChatMessage[];
   transfers?: TransferListing[];
@@ -304,6 +307,7 @@ export type PlayerImageAsset = {
   licenseUrl: string;
   attribution: string;
   verifiedLicense: boolean;
+  reviewStatus?: "approved" | "pending";
   width: number | null;
   height: number | null;
   sha256: string | null;

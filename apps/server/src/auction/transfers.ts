@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
 import { randomUUID } from "node:crypto";
 import type {
   Franchise,
@@ -29,17 +30,17 @@ function assertTradeWindowOpen(state: RoomState): void {
   }
 }
 
-function assertTeamActor(state: RoomState, teamCode: string, participantId?: string): Franchise {
+function assertTeamActor(state: RoomState, teamCode: string, participantId: AuctionActor): Franchise {
   const code = teamCode.trim().toUpperCase();
   const team = state.teams.find((t) => t.code === code);
   if (!team) throw new Error("Select a valid franchise.");
-  if (participantId === undefined) return team;
-  const pid = participantId.trim();
+  if (participantId === SYSTEM_ACTOR) return team;
+  const pid = typeof participantId === "string" ? participantId.trim() : "";
   if (team.ownerParticipantId) {
     if (!pid || team.ownerParticipantId !== pid) {
       throw new Error(`Only ${team.name} (${team.code}) manager can perform this trade action.`);
     }
-  } else if ((state.participants?.length || 0) > 0) {
+  } else {
     throw new Error(`Claim or manage ${team.code} before acting on its behalf.`);
   }
   return team;
@@ -53,18 +54,20 @@ function assertTradePrice(lakh: number, label = "Trade price"): number {
   return clean;
 }
 
-function assertBuyerEligible(buyer: Franchise, isOverseas: boolean, priceLakh: number): void {
-  if (buyer.squad.length >= buyer.maxSquadSize) {
+function assertBuyerEligible(state: RoomState, buyer: Franchise, isOverseas: boolean, priceLakh: number): void {
+  const lot = state.status === "active" && state.currentAuction?.status === "active" && state.currentAuction.highestTeamCode === buyer.code ? state.currentAuction : null;
+  const reserved = lot?.currentBidLakh ?? 0;
+  if (buyer.squad.length + (lot ? 1 : 0) >= buyer.maxSquadSize) {
     throw new Error(`${buyer.name} has already filled all ${buyer.maxSquadSize} squad slots.`);
   }
   if (isOverseas) {
-    const osCount = buyer.squad.filter((p) => p.isOverseas).length;
+    const osCount = buyer.squad.filter((p) => p.isOverseas).length + (lot?.player.isOverseas ? 1 : 0);
     if (osCount >= buyer.maxOverseasPlayers) {
       throw new Error(`${buyer.name} has reached its ${buyer.maxOverseasPlayers} overseas player limit.`);
     }
   }
-  if (buyer.purseLakh < priceLakh) {
-    throw new Error(`${buyer.name} only has ${formatCrore(buyer.purseLakh)} remaining purse.`);
+  if (buyer.purseLakh - reserved < priceLakh) {
+    throw new Error(`${buyer.name} only has ${formatCrore(buyer.purseLakh - reserved)} available purse after reserving the live bid.`);
   }
 }
 
@@ -94,7 +97,7 @@ function settleTransfer(
     throw new Error(`${listing.playerName} is no longer in ${seller.code}'s squad.`);
   }
 
-  assertBuyerEligible(buyer, listing.isOverseas, priceLakh);
+  assertBuyerEligible(state, buyer, listing.isOverseas, priceLakh);
 
   const [existingPurchase] = seller.squad.splice(squadIdx, 1);
   const transferredPurchase: Purchase = {
@@ -112,7 +115,7 @@ function settleTransfer(
   buyer.tradeNetLakh = (buyer.tradeNetLakh || 0) - priceLakh;
 
   seller.purseLakh += priceLakh;
-  seller.spentLakh = Math.max(0, seller.spentLakh - priceLakh);
+  seller.spentLakh -= priceLakh;
   seller.tradeNetLakh = (seller.tradeNetLakh || 0) + priceLakh;
 
   buyer.squad.push(transferredPurchase);
@@ -156,7 +159,7 @@ export function createTransferListing(
     askingPriceLakh: number;
     allowNegotiation?: boolean;
     note?: string;
-    participantId?: string;
+    participantId: AuctionActor;
   },
   resolveImage?: (playerId: string, playerName?: string) => PlayerPrimaryImage | null,
 ): TradeEventSpec {
@@ -200,7 +203,10 @@ export function createTransferListing(
   };
 
   transfers.unshift(listing);
-  if (transfers.length > 60) state.transfers = transfers.slice(0, 60);
+  if (transfers.length > 60) {
+    const open = transfers.filter((item) => item.status === "open");
+    state.transfers = [...open, ...transfers.filter((item) => item.status !== "open").slice(0, Math.max(0, 60 - open.length))];
+  }
 
   return {
     type: "TRADE_LISTED",
@@ -219,7 +225,7 @@ export function updateTransferListingPrice(
     askingPriceLakh: number;
     allowNegotiation?: boolean;
     note?: string;
-    participantId?: string;
+    participantId: AuctionActor;
   },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
@@ -249,7 +255,7 @@ export function updateTransferListingPrice(
 
 export function cancelTransferListing(
   state: RoomState,
-  payload: { listingId: string; sellerTeamCode: string; participantId?: string },
+  payload: { listingId: string; sellerTeamCode: string; participantId: AuctionActor },
 ): TradeEventSpec {
   const seller = assertTeamActor(state, payload.sellerTeamCode, payload.participantId);
   const listing = requireOpenListing(state, payload.listingId);
@@ -276,7 +282,7 @@ export function cancelTransferListing(
 export function buyTransferListingDirect(
   state: RoomState,
   purchases: Purchase[],
-  payload: { listingId: string; buyerTeamCode: string; participantId?: string },
+  payload: { listingId: string; buyerTeamCode: string; participantId: AuctionActor },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
   const buyer = assertTeamActor(state, payload.buyerTeamCode, payload.participantId);
@@ -291,7 +297,7 @@ export function submitTransferOffer(
     buyerTeamCode: string;
     offerPriceLakh: number;
     note?: string;
-    participantId?: string;
+    participantId: AuctionActor;
   },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
@@ -304,7 +310,7 @@ export function submitTransferOffer(
     throw new Error("Seller marked this listing fixed-price only (Buy Now).");
   }
   const offerPrice = assertTradePrice(payload.offerPriceLakh, "Offer price");
-  assertBuyerEligible(buyer, listing.isOverseas, offerPrice);
+  assertBuyerEligible(state, buyer, listing.isOverseas, offerPrice);
 
   const nowIso = new Date().toISOString();
   const cleanNote = payload.note?.trim().slice(0, 100) || undefined;
@@ -355,7 +361,7 @@ export function respondToTransferOffer(
     actorTeamCode: string;
     action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
     counterPriceLakh?: number;
-    participantId?: string;
+    participantId: AuctionActor;
   },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);

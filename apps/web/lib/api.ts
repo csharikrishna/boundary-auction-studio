@@ -81,6 +81,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ...init,
         headers: { "Content-Type": "application/json", ...pidHeaders, ...(init?.headers || {}) },
         cache: "no-store",
+        signal: init?.signal ?? AbortSignal.timeout(10000),
       });
       if (!response.ok) {
         if (method === "GET" && (response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
@@ -185,7 +186,8 @@ export const api = {
     request<RoomPoolResponse>(
       `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
     ),
-  createRoom: (payload: {
+  createRoom: async (payload: {
+    creator?: {managerName:string;teamCode:string};
     roomId?: string;
     bidTimerSeconds: number;
     startingPurseLakh: number;
@@ -198,11 +200,18 @@ export const api = {
     aiBotsEnabled: boolean;
     webhookUrl?: string;
     extraTeams?: CustomTeamConfig[];
-  }) => request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) }),
+  }) => {
+    const state=await request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) });
+    if(state.participantCredential&&typeof window!=="undefined")window.localStorage.setItem("boundary-pid-"+state.roomId,state.participantCredential);
+    return state;
+  },
   addExpansionTeam: (roomId: string, payload: CustomTeamConfig) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/teams`, { method: "POST", body: JSON.stringify(payload) }),
-  joinRoom: (roomId: string, payload: { participantId: string; managerName: string; teamCode: string }) =>
-    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify(payload) }),
+  joinRoom: async (roomId: string, payload: { participantId: string; managerName: string; teamCode: string }) => {
+    const state = await request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify({ managerName: payload.managerName, teamCode: payload.teamCode }) });
+    if (state.participantCredential && typeof window !== "undefined") window.localStorage.setItem(`boundary-pid-${roomId.toUpperCase()}`, state.participantCredential);
+    return state;
+  },
   postChat: (roomId: string, payload: { participantId: string; message: string }) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/chat`, { method: "POST", body: JSON.stringify(payload) }),
   start: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/start`, { method: "POST" }),
@@ -211,7 +220,7 @@ export const api = {
   endAuction: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/end`, { method: "POST" }),
   updateSettings: (roomId: string, payload: { bidTimerSeconds: number; participantId?: string }) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/settings`, { method: "PATCH", body: JSON.stringify(payload) }),
-  bid: (roomId: string, teamCode: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/bid`, { method: "POST", body: JSON.stringify({ teamCode }) }),
+  bid: (roomId: string, teamCode: string, playerId: string, amountLakh: number) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/bid`, { method: "POST", body: JSON.stringify({ teamCode, playerId, amountLakh }) }),
   next: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/next`, { method: "POST" }),
   skip: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/skip`, { method: "POST" }),
   listTradePlayer: (

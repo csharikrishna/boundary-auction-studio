@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from "../src/auction/actor.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -66,19 +67,19 @@ test("IPL dynamic bid increments, pause/resume, and endAuction leaderboard ranki
   engine.joinRoom("DYN123", { participantId: "p1", managerName: "Hari", teamCode: "PBKS" });
   engine.joinRoom("DYN123", { participantId: "p2", managerName: "Vert", teamCode: "MI" });
 
-  engine.start("DYN123");
-  const b1 = engine.bid("DYN123", "PBKS"); // 200L (2 Cr)
+  engine.start("DYN123", SYSTEM_ACTOR);
+  const b1 = engine.bid("DYN123", "PBKS", SYSTEM_ACTOR); // 200L (2 Cr)
   assert.equal(b1.currentAuction?.currentBidLakh, 200);
-  const b2 = engine.bid("DYN123", "MI"); // 220L (+20L in 2-5Cr tier)
+  const b2 = engine.bid("DYN123", "MI", SYSTEM_ACTOR); // 220L (+20L in 2-5Cr tier)
   assert.equal(b2.currentAuction?.currentBidLakh, 220);
 
-  const paused = engine.pause("DYN123");
+  const paused = engine.pause("DYN123", SYSTEM_ACTOR);
   assert.equal(paused.paused, true);
-  assert.throws(() => engine.bid("DYN123", "PBKS"), /paused/);
-  const resumed = engine.resume("DYN123");
+  assert.throws(() => engine.bid("DYN123", "PBKS", SYSTEM_ACTOR), /paused/);
+  const resumed = engine.resume("DYN123", SYSTEM_ACTOR);
   assert.equal(resumed.paused, false);
 
-  const ended = engine.endAuction("DYN123");
+  const ended = engine.endAuction("DYN123", SYSTEM_ACTOR);
   assert.equal(ended.status, "complete");
   assert.equal(ended.leaderboard?.length, 10);
   assert.equal(ended.leaderboard?.[0].teamCode, "MI");
@@ -103,9 +104,9 @@ test("skip advances unbid active player and resolves primaryImage inline", () =>
     autoAdvanceSeconds: 0,
     aiBotsEnabled: false,
   });
-  const started = engine.start("SKIP12");
+  const started = engine.start("SKIP12", SYSTEM_ACTOR);
   assert.equal(started.currentAuction?.player.primaryImage?.url, "/player-images/pat-cummins/01.jpg");
-  const skipped = engine.skip("SKIP12");
+  const skipped = engine.skip("SKIP12", SYSTEM_ACTOR);
   assert.equal(skipped.currentPlayerIndex, 1);
   assert.equal(skipped.status, "active");
 });
@@ -128,16 +129,16 @@ test("supports 10 default teams plus up to 5 expansion teams (max 15) and tracks
     ],
   });
   assert.equal(created.teams.length, 12);
-  engine.addExpansionTeam("EXP15", { code: "RPS", name: "Rising Pune" });
-  engine.addExpansionTeam("EXP15", { code: "GL", name: "Gujarat Lions" });
-  const at15 = engine.addExpansionTeam("EXP15", { code: "DEC", name: "Deccan Chargers" });
+  engine.addExpansionTeam("EXP15", { code: "RPS", name: "Rising Pune", participantId: SYSTEM_ACTOR });
+  engine.addExpansionTeam("EXP15", { code: "GL", name: "Gujarat Lions", participantId: SYSTEM_ACTOR });
+  const at15 = engine.addExpansionTeam("EXP15", { code: "DEC", name: "Deccan Chargers", participantId: SYSTEM_ACTOR });
   assert.equal(at15.teams.length, 15);
-  assert.throws(() => engine.addExpansionTeam("EXP15", { code: "SIX", name: "Team 16" }), /Maximum of 15/);
+  assert.throws(() => engine.addExpansionTeam("EXP15", { code: "SIX", name: "Team 16", participantId: SYSTEM_ACTOR }), /Maximum of 15/);
 
   engine.joinRoom("EXP15", { participantId: "u1", managerName: "Kiran", teamCode: "KTK" });
-  engine.start("EXP15");
-  engine.bid("EXP15", "KTK");
-  const ended = engine.endAuction("EXP15");
+  engine.start("EXP15", SYSTEM_ACTOR);
+  engine.bid("EXP15", "KTK", SYSTEM_ACTOR);
+  const ended = engine.endAuction("EXP15", SYSTEM_ACTOR);
   assert.equal(ended.leaderboard?.length, 15);
   assert.equal(ended.leaderboard?.[0].teamCode, "KTK");
   assert.equal(ended.lastLot?.teamCode, "KTK");
@@ -157,10 +158,10 @@ test("handles simultaneous concurrent bid bursts without corrupting purse or bid
     autoAdvanceSeconds: 0,
     aiBotsEnabled: false,
   });
-  engine.start("BURST1");
+  engine.start("BURST1", SYSTEM_ACTOR);
   const codes = ["MI", "CSK", "RCB", "KKR", "DC", "PBKS", "RR", "SRH", "GT", "LSG"];
   const results = await Promise.allSettled(
-    codes.map((code) => Promise.resolve().then(() => engine.bid("BURST1", code))),
+    codes.map((code) => Promise.resolve().then(() => engine.bid("BURST1", code, SYSTEM_ACTOR))),
   );
   const succeeded = results.filter((r) => r.status === "fulfilled").length;
   assert.equal(succeeded, 10);

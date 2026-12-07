@@ -1,6 +1,8 @@
 import dotenv from "dotenv";
 import { createServer } from "node:http";
 import path from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -14,13 +16,14 @@ import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
-import { getCompactImageMap, resolveCachedPlayerImage, type CompactPlayerImage } from "./media/imageManifest.js";
-import type { Purchase } from "./types.js";
+import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
+
 import { registerSocketGateway } from "./ws/socketGateway.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
 const env = loadServerEnv();
+if (env.nodeEnv === "production" && !env.importAdminKey) throw new Error("IMPORT_ADMIN_KEY is required in production.");
 const repository = new DataRepository();
 const snapshot = await repository.load();
 const playerImageManifestPath = fileURLToPath(new URL("../../../data/player-images/index.json", import.meta.url));
@@ -32,81 +35,86 @@ const resolvePrimary = (playerId: string, playerName?: string) =>
 
 const cache = await createCacheClient(env.redisUrl);
 const supabase = createSupabaseStore(env.supabaseUrl, env.supabaseServiceKey);
+if (supabase.enabled) {
+  for (const player of await supabase.loadPlayers()) {
+    const idx = snapshot.players.findIndex(p => p.id === player.id);
+    if (idx < 0) snapshot.players.push(player); else snapshot.players[idx] = player;
+  }
+  const manifest = structuredClone(await loadImageManifest(playerImageManifestPath));
+  for (const { record_json: record, assets_json: assets } of await supabase.loadImageOverrides()) {
+    if (!/^[a-z0-9-]{1,100}$/i.test(record.playerId)) continue;
+    for (const [url, encoded] of Object.entries(assets || {})) {
+      if (!url.startsWith("/player-images/" + record.playerId + "/") || !/^custom-[a-f0-9]{10}\.webp$/.test(path.basename(url)) || encoded.length > 1_000_000) continue;
+      const target = path.resolve(webPublicRoot, url.slice(1));
+      if (path.dirname(target) !== path.join(webPublicRoot, "player-images", record.playerId)) continue;
+      const bytes = Buffer.from(encoded, "base64");
+      if (path.basename(target) !== "custom-" + createHash("sha256").update(bytes).digest("hex").slice(0,10) + ".webp") continue;
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, bytes);
+    }
+    manifest.players[record.playerId] = record;
+  }
+  manifest.totals = computeManifestTotals(manifest.players);
+  await saveImageManifest(playerImageManifestPath, manifest);
+  latestImageMap = await getCompactImageMap(playerImageManifestPath);
+}
 const engine = new AuctionEngine(snapshot, resolvePrimary);
 
-// Persist live room snapshots into Redis (hot cache) + Supabase (durable storage) without blocking WebSocket ticks
-const persistTimers = new Map<string, NodeJS.Timeout>();
-const lastSnapshots = new Map<string, PersistedRoomSnapshot>();
-engine.on("persist", (roomId: string, roomSnapshot: PersistedRoomSnapshot | null) => {
-  if (!roomSnapshot) return;
-  const hasActivity =
-    (roomSnapshot.state.participants?.length || 0) > 0 ||
-    roomSnapshot.totalBids > 0 ||
-    roomSnapshot.purchases.length > 0 ||
-    roomSnapshot.state.status !== "waiting";
-  if (!hasActivity) return;
-
-  lastSnapshots.set(roomId, roomSnapshot);
-  void cache.setJson(`boundary:room:${roomId}`, roomSnapshot, 6 * 3600);
-  if (supabase.enabled) {
-    const existing = persistTimers.get(roomId);
-    if (existing) clearTimeout(existing);
-    const delayMs = roomSnapshot.state.status === "ready" || roomSnapshot.state.status === "complete" ? 10 : 750;
-    persistTimers.set(
-      roomId,
-      setTimeout(() => {
-        persistTimers.delete(roomId);
-        void supabase.saveRoomSnapshot(roomId, roomSnapshot, roomSnapshot.state.status);
-      }, delayMs),
-    );
-  }
-});
-
-engine.on("evict", (roomId: string) => {
-  const existing = persistTimers.get(roomId);
-  if (existing) {
-    clearTimeout(existing);
-    persistTimers.delete(roomId);
-  }
-  lastSnapshots.delete(roomId);
-});
-
-engine.on("purchase", (roomId: string, purchase: Purchase) => {
-  if (!supabase.enabled) return;
-  void (async () => {
-    const latest = lastSnapshots.get(roomId);
-    if (latest) {
-      const pending = persistTimers.get(roomId);
-      if (pending) {
-        clearTimeout(pending);
-        persistTimers.delete(roomId);
-      }
-      await supabase.saveRoomSnapshot(roomId, latest, latest.state.status);
+// Serialize durable writes per room, retaining failed snapshots for retry.
+const dirty = new Map<string, PersistedRoomSnapshot>();
+const inFlight = new Map<string, Promise<void>>();
+const lastPersistError = new Map<string, number>();
+async function flushRoom(roomId: string): Promise<void> {
+  const current = inFlight.get(roomId);
+  if (current) return current;
+  const snap = dirty.get(roomId);
+  if (!snap || !supabase.enabled) return;
+  const work = (async () => {
+    try {
+      await supabase.saveRoomSnapshot(roomId, snap, snap.state.status);
+      if (dirty.get(roomId) === snap) dirty.delete(roomId);
+      lastPersistError.delete(roomId);
+    } catch {
+      lastPersistError.set(roomId, Date.now());
+      console.error("Room persistence failed:", roomId);
     }
-    await supabase.recordPurchase(roomId, purchase);
-  })();
+  })().finally(() => inFlight.delete(roomId));
+  inFlight.set(roomId, work);
+  return work;
+}
+engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
+  if (!snap) return;
+  void cache.setJson("boundary:room:" + roomId, snap, 6 * 3600);
+  if (supabase.enabled) {
+    dirty.set(roomId, snap);
+    if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
+  }
 });
+const persistenceInterval = setInterval(() => {
+  for (const roomId of dirty.keys()) {
+    if (inFlight.size >= 4) break;
+    if (Date.now() - (lastPersistError.get(roomId) || 0) >= 5000) void flushRoom(roomId);
+  }
+}, 750).unref();
 
 const restoreInFlight = new Map<string, Promise<void>>();
 
 async function restoreRoom(roomId: string): Promise<void> {
   const id = roomId.trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,16}$/.test(id) || engine.hasRoom(id)) return;
+  if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
   const inflight = restoreInFlight.get(id);
   if (inflight) return inflight;
 
   const task = (async () => {
-    const fromRedis = await cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
-    if (fromRedis) {
-      engine.hydrateRoomSnapshot(fromRedis);
-      return;
-    }
-    if (supabase.enabled) {
-      const fromSupabase = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
-      if (fromSupabase) {
-        engine.hydrateRoomSnapshot(fromSupabase);
-        await cache.setJson(`boundary:room:${id}`, fromSupabase, 6 * 3600);
-      }
+    const fromRedis = dirty.get(id) ?? await cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id);
+    let fromSupabase: PersistedRoomSnapshot | null = null;
+    try { fromSupabase = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id); }
+    catch (error) { if (!fromRedis) throw error; console.error("Using cached room while database is unavailable:", id); }
+    const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
+    if (latest) {
+      engine.hydrateRoomSnapshot(latest);
+      if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
     }
   })().finally(() => {
     restoreInFlight.delete(id);
@@ -117,11 +125,13 @@ async function restoreRoom(roomId: string): Promise<void> {
 
 const app = express();
 app.disable("x-powered-by");
-app.set("trust proxy", 1);
+app.set("trust proxy", process.env.TRUST_PROXY_HOPS ? Number(process.env.TRUST_PROXY_HOPS) : false);
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (env.nodeEnv === "production") res.setHeader("Strict-Transport-Security", "max-age=31536000");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   next();
 });
@@ -168,12 +178,19 @@ registerRoomRoutes(app, {
   supabase,
   resolvePrimary,
   restoreRoom,
+  persistenceStatus: () => ({pending:dirty.size,failed:lastPersistError.size}),
 });
 
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: { origin: corsOrigin, methods: ["GET", "POST"] },
   transports: ["websocket", "polling"],
+  maxHttpBufferSize: 32 * 1024,
+  allowRequest: (req, callback) => {
+    const origin = req.headers.origin;
+    if (typeof corsOrigin === "function") corsOrigin(origin, (error, allowed) => callback(error?.message ?? null, Boolean(allowed)));
+    else callback(null, true);
+  },
   perMessageDeflate: { threshold: 2048 },
   pingInterval: 15000,
   pingTimeout: 8000,
@@ -186,27 +203,23 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if (msg.includes("CORS policy")) return res.status(403).json({ error: msg });
   console.error(error);
   if (error instanceof multer.MulterError) return res.status(400).json({ error: error.message });
-  res.status(500).json({ error: msg });
+  res.status(500).json({ error: "Unexpected server error." });
 });
 
 const tickInterval = setInterval(() => engine.tick(), 250).unref();
 
 const shutdown = async () => {
   clearInterval(tickInterval);
-  const dirtyRooms = [...persistTimers.keys()];
-  for (const timer of persistTimers.values()) clearTimeout(timer);
-  persistTimers.clear();
-  if (dirtyRooms.length > 0 && supabase.enabled) {
-    await Promise.race([
-      Promise.allSettled(
-        dirtyRooms.map((roomId) => {
-          const snap = lastSnapshots.get(roomId);
-          return snap ? supabase.saveRoomSnapshot(roomId, snap, snap.state.status) : Promise.resolve();
-        }),
-      ),
-      new Promise((resolve) => setTimeout(resolve, 4000)),
-    ]);
-  }
+  clearInterval(persistenceInterval);
+  await Promise.race([
+    (async () => {
+      await Promise.allSettled(inFlight.values());
+      await Promise.allSettled([...dirty.keys()].map(flushRoom));
+    })(),
+    new Promise(resolve => setTimeout(resolve, 8000))
+  ]);
+  if (dirty.size) console.error("Shutdown with unsaved rooms:", dirty.size);
+  io.disconnectSockets(true);
   await cache.close();
   httpServer.close(() => process.exit(0));
 };

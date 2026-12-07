@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from "../src/auction/actor.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -11,7 +12,7 @@ const snapshot = JSON.parse(
 type EngineInternals = { rooms: Map<string, RoomState> };
 
 function buyCurrentPlayer(engine: AuctionEngine, roomId: string, buyerCode: string) {
-  engine.bid(roomId, buyerCode);
+  engine.bid(roomId, buyerCode, SYSTEM_ACTOR);
   const rooms = (engine as unknown as EngineInternals).rooms;
   const room = rooms.get(roomId.toUpperCase());
   assert.ok(room?.currentAuction);
@@ -23,7 +24,7 @@ test("team can list a player open, edit asking price, and another team can buy o
   const engine = new AuctionEngine(snapshot);
   engine.joinRoom("STARTER", { participantId: "p-csk", managerName: "Dhoni", teamCode: "CSK" });
   engine.joinRoom("STARTER", { participantId: "p-mi", managerName: "Rohit", teamCode: "MI" });
-  engine.start("STARTER");
+  engine.start("STARTER", SYSTEM_ACTOR);
 
   buyCurrentPlayer(engine, "STARTER", "CSK");
   const boughtState = engine.getState("STARTER");
@@ -40,6 +41,7 @@ test("team can list a player open, edit asking price, and another team can buy o
     participantId: "p-csk",
   });
   const listing = listed.transfers?.[0];
+  assert.equal(listed.viewerSeatId, engine.getSeatId("p-csk"));
   assert.ok(listing && listing.status === "open");
   assert.equal(listing.askingPriceLakh, 450);
 
@@ -94,7 +96,7 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
   const engine = new AuctionEngine(snapshot);
   engine.joinRoom("STARTER", { participantId: "p-rcb", managerName: "Virat", teamCode: "RCB" });
   engine.joinRoom("STARTER", { participantId: "p-gt", managerName: "Shubman", teamCode: "GT" });
-  engine.start("STARTER");
+  engine.start("STARTER", SYSTEM_ACTOR);
   buyCurrentPlayer(engine, "STARTER", "RCB");
 
   const player = engine.getState("STARTER").teams.find((t) => t.code === "RCB")!.squad[0];
@@ -158,7 +160,7 @@ test("trade validation enforces overseas cap, purse limits, and listing withdraw
   const engine = new AuctionEngine(snapshot);
   engine.joinRoom("STARTER", { participantId: "p-srh", managerName: "Pat", teamCode: "SRH" });
   engine.joinRoom("STARTER", { participantId: "p-dc", managerName: "Axar", teamCode: "DC" });
-  engine.start("STARTER");
+  engine.start("STARTER", SYSTEM_ACTOR);
   buyCurrentPlayer(engine, "STARTER", "SRH"); // Pat Cummins (Overseas)
 
   const cummins = engine.getState("STARTER").teams.find((t) => t.code === "SRH")!.squad[0];

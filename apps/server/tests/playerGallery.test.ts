@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from "../src/auction/actor.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -24,7 +25,7 @@ test("repository creates & updates players cleanly and syncs live AuctionEngine 
     const initialCount = loaded.players.length;
 
     const engine = new AuctionEngine(loaded);
-    engine.start("STARTER");
+    engine.start("STARTER", SYSTEM_ACTOR);
 
     const duplicateSlug = await repo.upsertPlayer({
       name: "Priyansh Arya",

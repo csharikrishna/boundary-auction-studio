@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from "../src/auction/actor.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -19,16 +20,16 @@ function expireCurrentPlayer(engine: AuctionEngine, roomId: string) {
 
 test("auction starts, increments bids and finalizes a purchase exactly once", () => {
   const engine = new AuctionEngine(snapshot);
-  const started = engine.start("starter");
+  const started = engine.start("starter", SYSTEM_ACTOR);
   assert.equal(started.status, "active");
   assert.equal(started.currentAuction?.player.name, "Pat Cummins");
   assert.equal(started.currentAuction?.currentBidLakh, 200);
 
-  const firstBid = engine.bid("starter", "PBKS");
+  const firstBid = engine.bid("starter", "PBKS", SYSTEM_ACTOR);
   assert.equal(firstBid.currentAuction?.currentBidLakh, 200);
   assert.equal(firstBid.currentAuction?.highestTeamCode, "PBKS");
 
-  const secondBid = engine.bid("STARTER", "CSK");
+  const secondBid = engine.bid("STARTER", "CSK", SYSTEM_ACTOR);
   assert.equal(secondBid.currentAuction?.currentBidLakh, 220);
   assert.equal(secondBid.currentAuction?.highestTeamCode, "CSK");
   assert.equal(secondBid.currentAuction?.bidCount, 2);
@@ -45,14 +46,14 @@ test("auction starts, increments bids and finalizes a purchase exactly once", ()
   assert.equal(csk?.squad.length, 1);
   assert.equal(pbks?.squad.length, 0);
 
-  const next = engine.next("starter");
+  const next = engine.next("starter", SYSTEM_ACTOR);
   assert.equal(next.status, "active");
   assert.equal(next.currentPlayerIndex, 1);
 });
 
 test("an auction with no bids resolves as unsold", () => {
   const engine = new AuctionEngine(snapshot);
-  engine.start("STARTER");
+  engine.start("STARTER", SYSTEM_ACTOR);
   expireCurrentPlayer(engine, "STARTER");
   const result = engine.getState("STARTER");
   assert.equal(result.status, "ready");
@@ -66,8 +67,8 @@ test("team purse and squad limits are enforced on the server", () => {
   const room = internals.rooms.get("STARTER");
   assert.ok(room);
   room.teams.find((team) => team.code === "PBKS")!.purseLakh = 100;
-  engine.start("STARTER");
-  assert.throws(() => engine.bid("STARTER", "PBKS"), /does not have enough purse/);
+  engine.start("STARTER", SYSTEM_ACTOR);
+  assert.throws(() => engine.bid("STARTER", "PBKS", SYSTEM_ACTOR), /does not have enough purse/);
 
   const secondEngine = new AuctionEngine(snapshot);
   const secondRoom = (secondEngine as unknown as EngineInternals).rooms.get("STARTER");
@@ -78,8 +79,8 @@ test("team purse and squad limits are enforced on the server", () => {
     priceCrore: 0.01, basePriceLakh: 1, basePriceCrore: 0.01, bidCount: 1,
     country: "IND", isOverseas: false, isCapped: true, auctionSet: "TEST",
   })));
-  secondEngine.start("STARTER");
-  assert.throws(() => secondEngine.bid("STARTER", "PBKS"), /filled its squad slots/);
+  secondEngine.start("STARTER", SYSTEM_ACTOR);
+  assert.throws(() => secondEngine.bid("STARTER", "PBKS", SYSTEM_ACTOR), /filled its squad slots/);
 });
 
 test("getPool and finalized squads enrich players with wired primaryImage", () => {
@@ -89,12 +90,12 @@ test("getPool and finalized squads enrich players with wired primaryImage", () =
     provider: "Admin Upload",
     attribution: "Uploaded by Auction Admin",
   }));
-  engine.start("STARTER");
+  engine.start("STARTER", SYSTEM_ACTOR);
   const pool = engine.getPool("STARTER", { status: "all", limit: 20 });
   assert.ok(pool.items.length > 0);
   assert.equal(pool.items[0].primaryImage?.url, `/player-images/${pool.items[0].id}/mock.webp`);
 
-  engine.bid("STARTER", "MI");
+  engine.bid("STARTER", "MI", SYSTEM_ACTOR);
   expireCurrentPlayer(engine, "STARTER");
   const mi = engine.getState("STARTER").teams.find((t) => t.code === "MI");
   assert.equal(mi?.squad[0]?.primaryImage?.url, `/player-images/${mi?.squad[0]?.playerId}/mock.webp`);
@@ -104,7 +105,7 @@ test("room owner can edit live bid timer between 5s and 60s while rivals are blo
   const engine = new AuctionEngine(snapshot);
   engine.joinRoom("STARTER", { participantId: "host-1", managerName: "HostMgr", teamCode: "CSK" });
   engine.joinRoom("STARTER", { participantId: "guest-1", managerName: "RivalMgr", teamCode: "MI" });
-  engine.start("STARTER");
+  engine.start("STARTER", SYSTEM_ACTOR);
 
   assert.throws(
     () => engine.updateSettings("STARTER", { bidTimerSeconds: 22, participantId: "guest-1" }),
@@ -128,11 +129,11 @@ test("bid emits compact bidTick delta with monotonically incremented version", a
     bidDeltas.push(delta);
   });
 
-  engine.start("STARTER");
+  engine.start("STARTER", SYSTEM_ACTOR);
   await new Promise((r) => setTimeout(r, 10));
   const updatesBeforeBids = fullUpdates.length;
 
-  const afterBid = engine.bid("STARTER", "CSK");
+  const afterBid = engine.bid("STARTER", "CSK", SYSTEM_ACTOR);
   assert.equal(bidDeltas.length, 1);
   assert.equal(bidDeltas[0].bidCount, 1);
   assert.equal(bidDeltas[0].currentBidLakh, afterBid.currentAuction?.currentBidLakh);
