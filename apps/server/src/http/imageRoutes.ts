@@ -90,6 +90,7 @@ export function registerImageRoutes(
   }));
 
   app.get("/api/admin/player-images", asyncRoute(async (req, res) => {
+    if (!isAuthorizedAdmin(req, res, env)) return;
     const query = String(req.query.q || "").trim().toLowerCase();
     const filter = String(req.query.filter || "with-images").trim().toLowerCase();
     const roleFilter = String(req.query.role || "all").trim().toLowerCase();
@@ -99,7 +100,7 @@ export function registerImageRoutes(
     const galleryVer = (await cache.getJson<number>("boundary:images:gallery:ver")) ?? 1;
     const cacheKey = `boundary:images:gallery:v${galleryVer}:${query}:${filter}:${roleFilter}:${limit}:${offset}`;
     const cached = await cache.getJson<Record<string, unknown>>(cacheKey);
-    res.setHeader("Cache-Control", "public, max-age=120, stale-while-revalidate=600");
+    res.setHeader("Cache-Control", "no-store");
     if (cached) {
       res.json(cached);
       return;

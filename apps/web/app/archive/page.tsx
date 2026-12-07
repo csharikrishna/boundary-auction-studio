@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Historical Archive has been streamlined out; redirect legacy bookmarks to Player Gallery. */
+/** Legacy archive bookmarks redirect back to the main lobby. */
 export default function ArchivePage() {
-  redirect("/images");
+  redirect("/");
 }

@@ -116,9 +116,7 @@ export const api = {
   playerImageStatus: () => edgeRequest<PlayerImageStatus>("/api/player-images/status"),
   adminPlayerImages: (query = "", filter = "with-images", limit = 12, offset = 0, adminKey = "", role = "all") => {
     const path = `/api/admin/player-images?q=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}&role=${encodeURIComponent(role)}&limit=${limit}&offset=${offset}`;
-    return adminKey
-      ? request<AdminPlayerImagesResponse>(path, { headers: { "x-admin-key": adminKey } })
-      : edgeRequest<AdminPlayerImagesResponse>(path);
+    return request<AdminPlayerImagesResponse>(path, adminKey ? { headers: { "x-admin-key": adminKey } } : undefined);
   },
   createPlayer: (payload: PlayerUpsertPayload, adminKey = "") =>
     request<{ player: Player; record: PlayerImageCollection; totals: PlayerImageStatus["totals"] }>(

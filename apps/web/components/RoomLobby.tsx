@@ -148,7 +148,6 @@ export default function RoomLobby() {
           </div>
         </div>
         <div className="lobby-header-actions">
-          <Link href="/images" className="lobby-ghost-link">Player Gallery</Link>
           <button
             type="button"
             className="theme-toggle"

@@ -8,7 +8,6 @@
 const EDGE_API_RULES = [
   { prefix: "/edge-api/player-images/compact", ttl: 300, swr: 3600 },
   { prefix: "/edge-api/player-images/status", ttl: 120, swr: 600 },
-  { prefix: "/edge-api/admin/player-images", ttl: 60, swr: 300 },
   { prefix: "/edge-api/players/", ttl: 300, swr: 3600 },
   { prefix: "/edge-api/players", ttl: 120, swr: 600 },
   { prefix: "/edge-api/teams", ttl: 60, swr: 300 },

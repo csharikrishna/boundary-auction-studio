@@ -216,9 +216,6 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
                 <small>Select primary portrait from scraped candidates or upload a custom photo — syncs live.</small>
               </div>
               <div className="media-modal-head-actions">
-                <Link href="/images" className="secondary-button" onClick={() => setMediaModalQuery(null)}>
-                  Full Studio
-                </Link>
                 <button
                   type="button"
                   className="arena-icon-btn"
