@@ -12,9 +12,7 @@ import {
   Info,
   Layers,
   Link2,
-  Minus,
   Moon,
-  Plus,
   Sun,
   Ticket,
   Trophy,
@@ -27,9 +25,9 @@ import {
 import { api } from "../lib/api";
 import { EXPANSION_TEAM_PRESETS, IPL_TEAMS } from "../lib/teams";
 import type { CustomTeamConfig } from "../lib/types";
-import { AppleScrollWheel } from "./ScrollWheelPicker";
+import { AppleScrollWheel, InteractiveStepper } from "./ScrollWheelPicker";
 
-const BUDGET_LAKH_OPTIONS = Array.from({ length: 31 }, (_, idx) => (50 + idx * 5) * 100);
+const BUDGET_LAKH_OPTIONS = Array.from({ length: 41 }, (_, idx) => (20 + idx * 10) * 100);
 const TIMER_SEC_OPTIONS = Array.from({ length: 56 }, (_, idx) => idx + 5);
 
 const FORMAT_META: Record<"mega" | "mini" | "quick", { label: string; sub: string; count: number }> = {
@@ -105,14 +103,6 @@ export default function RoomLobby() {
 
   const budgetCr = Math.round(startingPurseLakh / 100);
   const selectedFormat = FORMAT_META[auctionMode];
-
-  const stepBudget = (deltaCr: number) => {
-    setStartingPurseLakh((prev) => Math.max(5000, Math.min(20000, prev + deltaCr * 100)));
-  };
-
-  const stepTimer = (deltaSec: number) => {
-    setBidTimerSeconds((prev) => Math.max(5, Math.min(60, prev + deltaSec)));
-  };
 
   const addPresetTeam = (preset: { code: string; fullName: string; color: string }) => {
     if (extraTeams.length >= 5) return;
@@ -437,58 +427,35 @@ export default function RoomLobby() {
                   </div>
                 </div>
 
-                <div className="config-group dial-desktop-only">
-                  <label>
+                <div className="config-group">
+                  <label htmlFor="budget-cr-input">
                     <Wallet size={13} /> Initial Budget (₹ Cr)
                   </label>
-                  <div className="stepper-box">
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => stepBudget(-5)}
-                      disabled={budgetCr <= 50}
-                      aria-label="Decrease budget"
-                    >
-                      <Minus size={14} />
-                    </button>
-                    <span className="stepper-val">{budgetCr}</span>
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => stepBudget(5)}
-                      disabled={budgetCr >= 200}
-                      aria-label="Increase budget"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
+                  <InteractiveStepper
+                    id="budget-cr-input"
+                    value={budgetCr}
+                    min={10}
+                    max={500}
+                    step={5}
+                    onChange={(nextCr) => setStartingPurseLakh(nextCr * 100)}
+                    ariaLabel="Initial budget in crore"
+                  />
                 </div>
 
-                <div className="config-group dial-desktop-only">
-                  <label>
+                <div className="config-group">
+                  <label htmlFor="bid-timer-input">
                     <Clock size={13} /> Bid Timer
                   </label>
-                  <div className="stepper-box">
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => stepTimer(-1)}
-                      disabled={bidTimerSeconds <= 5}
-                      aria-label="Decrease bid timer"
-                    >
-                      <Minus size={14} />
-                    </button>
-                    <span className="stepper-val">{bidTimerSeconds}s</span>
-                    <button
-                      type="button"
-                      className="stepper-btn"
-                      onClick={() => stepTimer(1)}
-                      disabled={bidTimerSeconds >= 60}
-                      aria-label="Increase bid timer"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
+                  <InteractiveStepper
+                    id="bid-timer-input"
+                    value={bidTimerSeconds}
+                    min={5}
+                    max={60}
+                    step={1}
+                    suffix="s"
+                    onChange={setBidTimerSeconds}
+                    ariaLabel="Bid timer in seconds"
+                  />
                 </div>
 
                 <div className="config-group config-increment">
