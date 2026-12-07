@@ -235,8 +235,8 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
         )}
 
         {isHost && (
-          <div className="host-bar">
-            <span>AUCTIONEER CONTROLS</span>
+          <details className="host-bar mobile-host-details">
+            <summary>Auctioneer controls</summary>
             <div className="host-bar-btns">
               {room.status === "active" && (
                 <>
@@ -296,7 +296,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                 <Flag size={12} /> End Auction &amp; Rank
               </button>
             </div>
-          </div>
+          </details>
         )}
       </section>
 

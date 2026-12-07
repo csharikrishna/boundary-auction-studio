@@ -230,7 +230,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
             </div>
           )}
 
-          <div className="waiting-teams-grid">
+          <div className="waiting-teams-grid waiting-franchise-cards">
             {room.teams.map((team) => {
               const meta = getTeamMeta(team.code, team);
               const owner = (room.participants || []).find((p) => p.id === team.ownerParticipantId);

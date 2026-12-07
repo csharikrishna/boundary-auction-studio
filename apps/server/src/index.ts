@@ -26,23 +26,29 @@ dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) }
 const env = loadServerEnv();
 if (env.nodeEnv === "production" && !env.importAdminKey) throw new Error("IMPORT_ADMIN_KEY is required in production.");
 const repository = new DataRepository();
-const snapshot = await repository.load();
 const playerImageManifestPath = fileURLToPath(new URL("../../../data/player-images/index.json", import.meta.url));
 const webPublicRoot = fileURLToPath(new URL("../../../apps/web/public", import.meta.url));
 
-let latestImageMap: Map<string, CompactPlayerImage> = await getCompactImageMap(playerImageManifestPath);
+const [snapshot, initialImages, cache] = await Promise.all([
+  repository.load(),
+  getCompactImageMap(playerImageManifestPath),
+  createCacheClient(env.redisUrl),
+]);
+let latestImageMap: Map<string, CompactPlayerImage> = initialImages;
 const resolvePrimary = (playerId: string, playerName?: string) =>
   latestImageMap.get(playerId) || resolveCachedPlayerImage(playerId, playerName) || null;
 
-const cache = await createCacheClient(env.redisUrl);
 const supabase = createSupabaseStore(env.supabaseUrl, env.supabaseServiceKey);
 if (supabase.enabled) {
-  for (const player of await supabase.loadPlayers()) {
+  const [players, storedManifest, imageOverrides] = await Promise.all([
+    supabase.loadPlayers(), loadImageManifest(playerImageManifestPath), supabase.loadImageOverrides(),
+  ]);
+  for (const player of players) {
     const idx = snapshot.players.findIndex(p => p.id === player.id);
     if (idx < 0) snapshot.players.push(player); else snapshot.players[idx] = player;
   }
-  const manifest = structuredClone(await loadImageManifest(playerImageManifestPath));
-  for (const { record_json: record, assets_json: assets } of await supabase.loadImageOverrides()) {
+  const manifest = structuredClone(storedManifest);
+  for (const { record_json: record, assets_json: assets } of imageOverrides) {
     if (!/^[a-z0-9-]{1,100}$/i.test(record.playerId)) continue;
     for (const [url, encoded] of Object.entries(assets || {})) {
       if (!url.startsWith("/player-images/" + record.playerId + "/") || !/^custom-[a-f0-9]{10}\.webp$/.test(path.basename(url)) || encoded.length > 1_000_000) continue;

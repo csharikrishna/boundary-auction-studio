@@ -365,3 +365,10 @@
 .note-good { color: var(--accent-2); }
 .note-gap { color: var(--muted); }
 
+
+@media (min-width: 1200px) {
+  .waiting-teams-grid.waiting-franchise-cards { grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+  .waiting-franchise-cards .waiting-team-tile { min-height:76px; padding:12px; }
+  .waiting-franchise-cards .waiting-team-info { min-width:0; }
+  .waiting-franchise-cards .waiting-team-info small { overflow-wrap:anywhere; }
+}
