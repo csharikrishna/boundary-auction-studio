@@ -388,7 +388,7 @@ export default function ImageReviewPanel({
                             )}
                             <span className="review-rank-tag">{image.rank === 1 ? "#1 PRIMARY" : `#${image.rank}`}</span>
                             <span className={`review-license-tag ${image.verifiedLicense ? "verified" : "unverified"}`}>
-                              {image.verifiedLicense ? "LICENSED" : "REVIEW"}
+                              {image.verifiedLicense ? "LICENSED" : image.reviewStatus === "approved" ? "APPROVED · RIGHTS UNVERIFIED" : "REVIEW"}
                             </span>
                           </div>
                           <div className="review-slot-meta">
@@ -412,7 +412,7 @@ export default function ImageReviewPanel({
                             >
                               <Star size={12} /> Primary
                             </button>
-                            {!image.verifiedLicense && (
+                            {!image.verifiedLicense && image.reviewStatus !== "approved" && (
                               <button
                                 type="button"
                                 className="review-btn approve"

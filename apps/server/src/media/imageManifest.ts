@@ -396,6 +396,18 @@ export async function saveImageManifest(manifestPath: string, manifest: PlayerIm
 }
 
 /** Deletes a rejected local cached file only if no other player references it and path is confined. */
+export async function collectCustomImageAssets(webPublicRoot: string, record: ManifestPlayerRecord): Promise<Record<string, string>> {
+  const assets: Record<string, string> = {};
+  for (const image of record.images) {
+    const url = image.localUrl;
+    if (!url || !url.startsWith("/player-images/" + record.playerId + "/") || !/^custom-[a-f0-9]{10}\.webp$/.test(path.basename(url))) continue;
+    const target = path.resolve(webPublicRoot, url.slice(1));
+    if (path.dirname(target) !== path.join(webPublicRoot, "player-images", record.playerId)) continue;
+    assets[url] = (await readFile(target)).toString("base64");
+  }
+  return assets;
+}
+
 export async function removeUnusedLocalAsset(
   webPublicRoot: string,
   manifest: PlayerImageManifest,

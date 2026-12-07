@@ -8,6 +8,7 @@ import type { CacheClient } from "../infra/redisCache.js";
 import type { SupabaseStore } from "../infra/supabaseStore.js";
 import {
   applyCustomImageUpload,
+  collectCustomImageAssets,
   applyCustomImageUrl,
   applyImageReviewAction,
   getCompactImageMap,
@@ -24,7 +25,7 @@ const imageReviewActionSchema = z.object({
   rank: z.number().int().min(1).max(5),
 });
 
-const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+const imageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0, parts: 1 } });
 
 export function registerImageRoutes(
   app: Express,
@@ -184,15 +185,15 @@ export function registerImageRoutes(
     let resultRecord: unknown = null;
     let updatedTotals: unknown = null;
     const task = manifestWriteChainRef.current.then(async () => {
-      const manifest = await loadImageManifest(manifestPath);
+      const manifest = structuredClone(await loadImageManifest(manifestPath));
       const { record, removedLocalUrl } = applyImageReviewAction(manifest, playerId, parsed.data.action, parsed.data.rank);
+      if (supabase.enabled) await supabase.saveImageOverride(record.playerId, record.playerName, record, await collectCustomImageAssets(webPublicRoot, record));
       await saveImageManifest(manifestPath, manifest);
       await removeUnusedLocalAsset(webPublicRoot, manifest, playerId, removedLocalUrl);
       const nextMap = await getCompactImageMap(manifestPath);
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
       await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
-      await supabase.saveImageOverride(playerId, record.playerName, record);
       engine.refreshPlayerImage(playerId);
       resultRecord = record;
       updatedTotals = manifest.totals;
@@ -217,7 +218,7 @@ export function registerImageRoutes(
     let resultRecord: unknown = null;
     let updatedTotals: unknown = null;
     const task = manifestWriteChainRef.current.then(async () => {
-      const manifest = await loadImageManifest(manifestPath);
+      const manifest = structuredClone(await loadImageManifest(manifestPath));
       const { record, droppedLocalUrls } = await applyCustomImageUpload(
         manifest,
         webPublicRoot,
@@ -226,6 +227,7 @@ export function registerImageRoutes(
         req.file!.buffer,
         req.file!.originalname,
       );
+      if (supabase.enabled) await supabase.saveImageOverride(record.playerId, record.playerName, record, await collectCustomImageAssets(webPublicRoot, record));
       await saveImageManifest(manifestPath, manifest);
       for (const oldUrl of droppedLocalUrls) {
         await removeUnusedLocalAsset(webPublicRoot, manifest, player.id, oldUrl);
@@ -234,7 +236,6 @@ export function registerImageRoutes(
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
       await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
-      await supabase.saveImageOverride(player.id, player.name, record);
       engine.refreshPlayerImage(player.id);
       resultRecord = record;
       updatedTotals = manifest.totals;
@@ -261,7 +262,7 @@ export function registerImageRoutes(
     let resultRecord: unknown = null;
     let updatedTotals: unknown = null;
     const task = manifestWriteChainRef.current.then(async () => {
-      const manifest = await loadImageManifest(manifestPath);
+      const manifest = structuredClone(await loadImageManifest(manifestPath));
       const { record, droppedLocalUrls } = applyCustomImageUrl(
         manifest,
         player.id,
@@ -269,6 +270,7 @@ export function registerImageRoutes(
         parsed.data.url,
         parsed.data.title,
       );
+      if (supabase.enabled) await supabase.saveImageOverride(record.playerId, record.playerName, record, await collectCustomImageAssets(webPublicRoot, record));
       await saveImageManifest(manifestPath, manifest);
       for (const oldUrl of droppedLocalUrls) {
         await removeUnusedLocalAsset(webPublicRoot, manifest, player.id, oldUrl);
@@ -277,7 +279,6 @@ export function registerImageRoutes(
       setCompactMap(nextMap);
       await cache.del("boundary:images:compact");
       await cache.setJson("boundary:images:gallery:ver", Date.now(), 86400);
-      await supabase.saveImageOverride(player.id, player.name, record);
       engine.refreshPlayerImage(player.id);
       resultRecord = record;
       updatedTotals = manifest.totals;
@@ -299,5 +300,6 @@ export function registerImageRoutes(
     cache,
     manifestPath,
     manifestWriteChainRef,
+    supabase,
   });
 }

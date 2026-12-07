@@ -13,7 +13,7 @@ import type { CompactPlayerImage } from "../media/imageManifest.js";
 import { registerTradeRoutes } from "./tradeRoutes.js";
 import { asyncRoute, generateRoomCode, getErrorMessage, isAuthorizedAdmin, readCell, requireAdmin, uploadCapacity } from "./utils.js";
 
-const workbookUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1 } });
+const workbookUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1, fields: 0, parts: 1 } });
 
 const roomCreateSchema = z.object({
   roomId: z.string().min(4).max(16).regex(/^[a-zA-Z0-9-]+$/).optional(),

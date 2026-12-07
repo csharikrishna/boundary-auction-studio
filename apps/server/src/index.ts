@@ -1,6 +1,8 @@
 import dotenv from "dotenv";
 import { createServer } from "node:http";
 import path from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express, { type NextFunction, type Request, type Response } from "express";
@@ -14,7 +16,7 @@ import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
-import { getCompactImageMap, resolveCachedPlayerImage, type CompactPlayerImage } from "./media/imageManifest.js";
+import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
 
 import { registerSocketGateway } from "./ws/socketGateway.js";
 
@@ -33,6 +35,29 @@ const resolvePrimary = (playerId: string, playerName?: string) =>
 
 const cache = await createCacheClient(env.redisUrl);
 const supabase = createSupabaseStore(env.supabaseUrl, env.supabaseServiceKey);
+if (supabase.enabled) {
+  for (const player of await supabase.loadPlayers()) {
+    const idx = snapshot.players.findIndex(p => p.id === player.id);
+    if (idx < 0) snapshot.players.push(player); else snapshot.players[idx] = player;
+  }
+  const manifest = structuredClone(await loadImageManifest(playerImageManifestPath));
+  for (const { record_json: record, assets_json: assets } of await supabase.loadImageOverrides()) {
+    if (!/^[a-z0-9-]{1,100}$/i.test(record.playerId)) continue;
+    for (const [url, encoded] of Object.entries(assets || {})) {
+      if (!url.startsWith("/player-images/" + record.playerId + "/") || !/^custom-[a-f0-9]{10}\.webp$/.test(path.basename(url)) || encoded.length > 1_000_000) continue;
+      const target = path.resolve(webPublicRoot, url.slice(1));
+      if (path.dirname(target) !== path.join(webPublicRoot, "player-images", record.playerId)) continue;
+      const bytes = Buffer.from(encoded, "base64");
+      if (path.basename(target) !== "custom-" + createHash("sha256").update(bytes).digest("hex").slice(0,10) + ".webp") continue;
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, bytes);
+    }
+    manifest.players[record.playerId] = record;
+  }
+  manifest.totals = computeManifestTotals(manifest.players);
+  await saveImageManifest(playerImageManifestPath, manifest);
+  latestImageMap = await getCompactImageMap(playerImageManifestPath);
+}
 const engine = new AuctionEngine(snapshot, resolvePrimary);
 
 // Serialize durable writes per room, retaining failed snapshots for retry.

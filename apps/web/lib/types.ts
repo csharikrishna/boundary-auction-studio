@@ -307,6 +307,7 @@ export type PlayerImageAsset = {
   licenseUrl: string;
   attribution: string;
   verifiedLicense: boolean;
+  reviewStatus?: "approved" | "pending";
   width: number | null;
   height: number | null;
   sha256: string | null;

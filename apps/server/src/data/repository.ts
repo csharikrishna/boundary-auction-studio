@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, rename } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { AuctionSnapshot, Player } from "../types.js";
 
@@ -46,6 +46,7 @@ function slugifyPlayerId(name: string, existingIds: Set<string>): string {
 export class DataRepository {
   private snapshot: AuctionSnapshot | null = null;
   private persistChain: Promise<void> = Promise.resolve();
+  private mutationChain: Promise<unknown> = Promise.resolve();
   private readonly seedPath: string;
   private readonly profilesPath: string;
 
@@ -82,8 +83,14 @@ export class DataRepository {
   /** Creates or updates a canonical auction player and optionally persists changes to JSON seed files. */
   async upsertPlayer(
     input: PlayerUpsertInput,
-    opts?: { playerId?: string; persist?: boolean },
+    opts?: { playerId?: string; persist?: boolean; beforeCommit?: (player: Player) => Promise<void> },
   ): Promise<{ player: Player; isNew: boolean }> {
+    const task = this.mutationChain.then(() => this.applyPlayerMutation(input, opts));
+    this.mutationChain = task.catch(() => {});
+    return task;
+  }
+
+  private async applyPlayerMutation(input: PlayerUpsertInput, opts?: { playerId?: string; persist?: boolean; beforeCommit?: (player: Player) => Promise<void> }): Promise<{player: Player; isNew: boolean}> {
     const snapshot = this.get();
     const cleanName = input.name.trim().replace(/\s+/g, " ");
     if (cleanName.length < 2 || cleanName.length > 60) {
@@ -118,7 +125,7 @@ export class DataRepository {
         specialization: input.specialization !== undefined ? input.specialization : prev.specialization,
         lastLoScore: input.lastLoScore !== undefined ? input.lastLoScore : prev.lastLoScore,
       };
-      snapshot.players[existingIndex] = updatedPlayer;
+
     } else {
       isNew = true;
       const existingIds = new Set(snapshot.players.map((item) => item.id));
@@ -140,9 +147,12 @@ export class DataRepository {
         lastLoScore: input.lastLoScore ?? 78,
         auctionStatus: "pending",
       };
-      snapshot.players.push(updatedPlayer);
+
     }
 
+    await opts?.beforeCommit?.(updatedPlayer);
+    if (existingIndex >= 0) snapshot.players[existingIndex] = updatedPlayer;
+    else snapshot.players.push(updatedPlayer);
     if (opts?.persist !== false) {
       await this.persistPlayerMutation(snapshot, updatedPlayer);
     }
@@ -151,7 +161,8 @@ export class DataRepository {
 
   private persistPlayerMutation(snapshot: AuctionSnapshot, player: Player): Promise<void> {
     const task = this.persistChain.then(async () => {
-      await writeFile(this.seedPath, JSON.stringify(snapshot, null, 2), "utf8");
+      await writeFile(this.seedPath + ".tmp", JSON.stringify(snapshot, null, 2), "utf8");
+      await rename(this.seedPath + ".tmp", this.seedPath);
       try {
         const profilesRaw = await readFile(this.profilesPath, "utf8");
         const parsed = JSON.parse(profilesRaw) as { profiles?: Record<string, ProfileEntry>; [key: string]: unknown };

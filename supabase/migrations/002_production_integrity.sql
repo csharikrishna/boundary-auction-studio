@@ -22,3 +22,13 @@ begin
 end; $$;
 revoke all on function public.save_auction_snapshot(text,text,jsonb) from public, anon, authenticated;
 grant execute on function public.save_auction_snapshot(text,text,jsonb) to service_role;
+
+-- Durable catalog and media overrides (small optimized WebP assets only).
+alter table public.player_image_overrides add column if not exists assets_json jsonb not null default '{}'::jsonb;
+create table if not exists public.auction_player_overrides (
+  player_id text primary key,
+  player_json jsonb not null
+);
+alter table public.auction_player_overrides enable row level security;
+revoke all on public.auction_player_overrides from public, anon, authenticated;
+grant all on public.auction_player_overrides to service_role;
