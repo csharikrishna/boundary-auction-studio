@@ -808,7 +808,7 @@ export class AuctionEngine extends EventEmitter {
     const ev = createTransferListing(state, payload, this.resolveImage);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
   /** Lets the selling franchise edit asking price, negotiation toggle, or note live. */
@@ -828,7 +828,7 @@ export class AuctionEngine extends EventEmitter {
     const ev = updateTransferListingPrice(state, payload);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
   cancelTradeListing(
@@ -840,7 +840,7 @@ export class AuctionEngine extends EventEmitter {
     const ev = cancelTransferListing(state, payload);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
   buyTradeListingDirect(
@@ -852,7 +852,7 @@ export class AuctionEngine extends EventEmitter {
     const ev = buyTransferListingDirect(state, this.purchases.get(id) || [], payload);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
   submitTradeOffer(
@@ -870,7 +870,7 @@ export class AuctionEngine extends EventEmitter {
     const ev = submitTransferOffer(state, payload);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
   respondToTradeOffer(
@@ -889,7 +889,7 @@ export class AuctionEngine extends EventEmitter {
     const ev = respondToTransferOffer(state, this.purchases.get(id) || [], payload);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id);
-    return this.getState(id);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
   getPool(

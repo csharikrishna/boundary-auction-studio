@@ -41,6 +41,7 @@ test("team can list a player open, edit asking price, and another team can buy o
     participantId: "p-csk",
   });
   const listing = listed.transfers?.[0];
+  assert.equal(listed.viewerSeatId, engine.getSeatId("p-csk"));
   assert.ok(listing && listing.status === "open");
   assert.equal(listing.askingPriceLakh, 450);
 

@@ -153,7 +153,7 @@ export function useAuctionSocket({
   const sendChatWsOrRest = useCallback(
     async (text: string) => {
       const socket = socketRef.current;
-      if (socket && socket.connected) {
+      if (socket && socket.connected && connected) {
         socket.emit("room:chat", { roomId: normalizedRoomId, participantId, message: text }, (ack?: WsAck) => {
           if (ack && !ack.ok) showToast(ack.error || "Could not send message.");
         });
@@ -166,7 +166,7 @@ export function useAuctionSocket({
         showToast(err instanceof Error ? err.message : "Could not send message.");
       }
     },
-    [normalizedRoomId, participantId, applyRoomState, showToast],
+    [normalizedRoomId, participantId, connected, applyRoomState, showToast],
   );
 
   const emitRoomJoin = useCallback(() => {
