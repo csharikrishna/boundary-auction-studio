@@ -56,7 +56,7 @@ export default function RoomLobby() {
   const [startingPurseLakh, setStartingPurseLakh] = useState(12000);
   const [bidTimerSeconds, setBidTimerSeconds] = useState(10);
   const [bidIncrementMode, setBidIncrementMode] = useState<"ipl" | "fixed">("ipl");
-  const [aiBotsEnabled, setAiBotsEnabled] = useState(true);
+  const [aiBotsEnabled, setAiBotsEnabled] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showCustomTeam, setShowCustomTeam] = useState(false);
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
@@ -515,17 +515,17 @@ export default function RoomLobby() {
                   <span className="subopt-label">Unclaimed teams:</span>
                   <button
                     type="button"
-                    className={`subopt-pill ${aiBotsEnabled ? "active" : ""}`}
-                    onClick={() => setAiBotsEnabled(true)}
-                  >
-                    AI Rivals On
-                  </button>
-                  <button
-                    type="button"
                     className={`subopt-pill ${!aiBotsEnabled ? "active" : ""}`}
                     onClick={() => setAiBotsEnabled(false)}
                   >
                     Friends Only
+                  </button>
+                  <button
+                    type="button"
+                    className={`subopt-pill ${aiBotsEnabled ? "active" : ""}`}
+                    onClick={() => setAiBotsEnabled(true)}
+                  >
+                    AI Rivals (Optional)
                   </button>
                 </div>
                 <button

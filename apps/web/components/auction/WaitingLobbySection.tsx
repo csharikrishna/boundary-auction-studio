@@ -1,10 +1,13 @@
 "use client";
 
-import type { CSSProperties } from "react";
-import { Copy, Play, Plus, Share2 } from "lucide-react";
+"use client";
+
+import { useState, type CSSProperties } from "react";
+import { Check, Copy, Link2, Play, Plus, Share2 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
 import { EXPANSION_TEAM_PRESETS, formatMoney, getTeamMeta } from "../../lib/teams";
+import { TeamLogo } from "./TeamLogo";
 
 export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   const {
@@ -36,8 +39,16 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
     showToast,
   } = ctrl;
 
+  const [linkCopied, setLinkCopied] = useState(false);
+
   if (!room) return null;
   const hasOpenTeam = room.teams.some((t) => !t.ownerParticipantId);
+
+  const handleCopyShareLink = () => {
+    void copyText(shareUrl, "Shareable room link copied!");
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 2000);
+  };
 
   return (
     <>
@@ -85,7 +96,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                         style={{ "--team-color": meta.color } as CSSProperties}
                         onClick={() => setJoinTeam(team.code)}
                       >
-                        <span className="team-pick-dot">{team.code.slice(0, 1)}</span>
+                        <TeamLogo code={team.code} team={team} size="sm" rounded="square" />
                         <div className="team-pick-copy">
                           <strong>{team.code}</strong>
                           <small>{taken ? team.ownerName : meta.shortName}</small>
@@ -111,11 +122,17 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                 WAITING ROOM · {room.teams.length} FRANCHISES · {room.settings.auctionMode?.toUpperCase() || "MEGA"} AUCTION
               </span>
               <h2>Invite friends &amp; lock in franchise tables</h2>
-              <p>
-                Initial Purse: <strong>{formatMoney(room.settings.startingPurseLakh)}</strong> · Timer:{" "}
-                <strong>{room.settings.bidTimerSeconds}s</strong> ·{" "}
-                {room.settings.aiBotsEnabled ? "AI Rivals Enabled" : "Human Managers Only"}
-              </p>
+              <div className="waiting-meta-pills">
+                <span className="waiting-meta-pill">
+                  Purse <strong>{formatMoney(room.settings.startingPurseLakh)}</strong>
+                </span>
+                <span className="waiting-meta-pill">
+                  Timer <strong>{room.settings.bidTimerSeconds}s</strong>
+                </span>
+                <span className={`waiting-meta-pill ${room.settings.aiBotsEnabled ? "is-ai" : "is-friends"}`}>
+                  {room.settings.aiBotsEnabled ? "AI Rivals Optional" : "Friends Only"}
+                </span>
+              </div>
             </div>
             {isHost && (
               <button
@@ -129,11 +146,29 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
             )}
           </div>
 
-          <div className="share-box">
-            <code>{shareUrl}</code>
+          <div className={`share-box kinetic-invite-box ${linkCopied ? "is-copied" : ""}`}>
+            <button
+              type="button"
+              className="kinetic-link-trigger"
+              onClick={handleCopyShareLink}
+              title="Click to copy invite link"
+            >
+              <span className="kinetic-live-pill">
+                <span className="kinetic-live-dot" aria-hidden="true" />
+                <Link2 size={11} />
+                {linkCopied ? "COPIED" : "ROOM LINK"}
+              </span>
+              <span className="kinetic-url-wrap">
+                <span className="kinetic-url-prefix">{shareUrl.replace(new RegExp(`${normalizedRoomId}$`), "")}</span>
+                <span className="kinetic-url-code" data-text={normalizedRoomId}>
+                  {normalizedRoomId}
+                </span>
+              </span>
+            </button>
             <div className="share-box-actions">
-              <button type="button" className="secondary-button" onClick={() => void copyText(shareUrl, "Shareable room link copied!")}>
-                <Copy size={13} /> Copy Link
+              <button type="button" className="secondary-button kinetic-copy-btn" onClick={handleCopyShareLink}>
+                {linkCopied ? <Check size={13} /> : <Copy size={13} />}
+                {linkCopied ? "Copied!" : "Copy Link"}
               </button>
               <button type="button" className="arena-share-wa" onClick={shareWhatsApp}>
                 <Share2 size={13} /> WhatsApp
@@ -202,12 +237,12 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                   className={`waiting-team-tile ${team.ownerParticipantId ? "claimed" : ""}`}
                   style={{ "--team-color": meta.color } as CSSProperties}
                 >
-                  <span className="team-pick-dot">{team.code.slice(0, 1)}</span>
+                  <TeamLogo code={team.code} team={team} size="sm" rounded="square" />
                   <div className="waiting-team-info">
                     <strong>
                       {meta.shortName} ({team.code})
                     </strong>
-                    <small>
+                    <small className={owner ? "status-claimed" : team.isAiControlled ? "status-ai" : "status-open"}>
                       {owner ? `${owner.name}${owner.isHost ? " · HOST" : ""}` : team.isAiControlled ? "AI Rival" : "Open Slot"}
                     </small>
                   </div>
