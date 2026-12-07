@@ -39,7 +39,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node scripts/verify-export-files.mjs
-      - run: python -m pip install openpyxl
+      - run: python -m pip install openpyxl==3.1.5 pypdf
       - run: |
           python - <<'PY'
           import openpyxl
@@ -49,10 +49,41 @@ jobs:
           assert w["Finances"]["B2"].value.startswith("'=")
           assert w["Finances"]["C2"].value==200
           print("XLSX independently parsed and verified")
+          from pypdf import PdfReader
+          p=PdfReader("release-check/final.pdf",strict=True)
+          assert len(p.pages)==6
+          assert "Virat Kohli" in "\n".join(page.extract_text() for page in p.pages)
+          print("PDF independently parsed and verified")
           PY
-          pdfinfo release-check/final.pdf
-          pdftotext release-check/final.pdf - | grep 'Virat Kohli'
       - uses: actions/upload-artifact@v4
         with:
           name: sample-final-auction-exports
           path: release-check/
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: |
+          mkdir -p release-browser
+          npm run start:server >release-browser/server.log 2>&1 &
+          npm run start:web >release-browser/web.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:4000/health >/dev/null && curl -fsS http://localhost:3000/ >/dev/null; then break; fi
+            sleep 1
+          done
+          python scripts/release-browser-check.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-browser-qa
+          path: release-browser/

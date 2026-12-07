@@ -674,6 +674,7 @@ export class AuctionEngine extends EventEmitter {
 
   setParticipantConnection(roomId: string, participantId: string, connected: boolean): void {
     const state = this.rooms.get(roomId.toUpperCase());
+    if (state?.status==="complete") return;
     if (!state || !state.participants) return;
     const participant = state.participants.find((item) => item.id === participantId);
     if (!participant || participant.connected === connected) return;

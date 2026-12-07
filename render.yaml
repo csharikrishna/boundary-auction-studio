@@ -3,7 +3,8 @@ services:
     name: boundary-redis
     plan: free
     ipAllowList: []
-    maxmemoryPolicy: allkeys-lru
+    # Coordination locks must not be evicted. Verify plan support before applying blueprint.
+    maxmemoryPolicy: noeviction
 
   - type: web
     name: boundary-auction-api

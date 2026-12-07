@@ -53,9 +53,10 @@ grant execute on function public.save_auction_snapshot(text,text,jsonb,integer) 
 alter table public.auction_room_events add column if not exists event_key text unique;
 create or replace function public.guard_expired_event() returns trigger language plpgsql set search_path=public,pg_temp as $$
 begin
+ perform 1 from public.auction_room_codes where room_id=new.room_id for share;
  if exists(select 1 from public.auction_room_codes where room_id=new.room_id and expired_at is not null) then return null; end if;
  return new;
-end; $$;
+end; $;
 drop trigger if exists trg_guard_expired_event on public.auction_room_events;
 create trigger trg_guard_expired_event before insert on public.auction_room_events for each row execute function public.guard_expired_event();
 create or replace function public.cleanup_auction_archives() returns jsonb language plpgsql security invoker set search_path=public,pg_temp as $$

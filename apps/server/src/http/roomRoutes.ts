@@ -197,7 +197,7 @@ export function registerRoomRoutes(
     const validPid = await readValidParticipantId(req);
     if(supabase.enabled && supabase.loadArchive && (!engine.hasRoom(roomId)||engine.getState(roomId).status==="complete")){
       const archived=await supabase.loadArchive<import("../auction/engine.js").PersistedRoomSnapshot>(roomId.toUpperCase());
-      if(archived){const s=archived.snapshot_json.state;const member=validPid&&s.participants?.some(p=>p.id===validPid);
+      if(archived){const s=archived.snapshot_json.state;const member=validPid&&s.teams.some(t=>t.ownerParticipantId===validPid);
         if(s.settings.isPrivate&&!member&&!verifyRoomAccessToken(roomId,req.headers["x-room-access"]))return res.status(403).json({error:"Private archive requires room access.",requiresPasscode:true});
         // Small transition state; detailed finalized data comes only from the archive projection.
         return res.json({roomId:s.roomId,status:"complete",version:s.version,settings:{...s.settings,webhookUrl:undefined},teams:[],events:[],currentAuction:null,currentPlayerIndex:s.currentPlayerIndex,queueLength:s.queueLength});

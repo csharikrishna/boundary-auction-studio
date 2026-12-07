@@ -11,3 +11,5 @@ This branch includes PR #3 and excludes PR #2. No experimental intelligence depe
 
 ## Release gates
 CI tests plus isolated PostgreSQL migration/retention and independent PDF/XLSX parsing; confirm final SHA. Browser visual QA at 360–1920px and production latency, Redis failover, actual deployment, and DB backups remain operator gates. Do not merge PR #2. No live traffic or migrations from this branch have been executed.
+
+Redis lock and commit checks now fail closed on configured Redis failure; room-cache writes compare versions. Change the Redis eviction policy to `noeviction` if supported by the selected Render plan. This reduces lock eviction risk but does not make multiple instances safe under all network partitions. Do not enable horizontal scaling before distributed failure and global presence tests. The integration workflow includes browser smoke and screenshots; actual results must be reviewed.

@@ -22,7 +22,7 @@ export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cac
  const s=stored.snapshot_json.state;
  if(s.status!=="complete")return res.status(409).json({error:"Auction is not complete."});
  const raw=verifyParticipantCredential(id,req.headers["x-participant-id"]);
- const member=Boolean(raw&&s.participants?.some(p=>p.id===raw)&&!(await deps.coordinator?.isTokenRevoked(raw))&&!(deps.supabase.enabled&&await deps.supabase.isSessionRevoked(getParticipantTokenId(raw))));
+ const member=Boolean(raw&&s.teams.some(t=>t.ownerParticipantId===raw)&&!(await deps.coordinator?.isTokenRevoked(raw))&&!(deps.supabase.enabled&&await deps.supabase.isSessionRevoked(getParticipantTokenId(raw))));
  const viewer=verifyRoomAccessToken(id,req.headers["x-room-access"]);
  if(s.settings.isPrivate&&!member&&!viewer)return res.status(403).json({error:"Private archive requires room access.",requiresPasscode:true});
  if(format&&!member&&!viewer)return res.status(403).json({error:"Only participants or authorized viewers may export."});

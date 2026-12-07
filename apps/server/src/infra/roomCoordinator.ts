@@ -106,8 +106,8 @@ export class RoomCoordinator {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return;
     this.revokedTokens.add(tokenId);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
-    await this.deps.cache.markRevoked(tokenId, 7 * 24 * 3600);
+    const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
     if (this.deps.supabase.enabled) {
       await this.deps.supabase.revokeSession({
         tokenId,
@@ -171,7 +171,7 @@ export class RoomCoordinator {
     let delayMs = 15;
 
     while (Date.now() < deadline) {
-      if (await this.deps.cache.acquireLock(lockKey, lockToken, 3500)) {
+      if (await this.deps.cache.acquireLock(lockKey, lockToken, 30000)) {
         acquired = true;
         break;
       }
@@ -184,7 +184,7 @@ export class RoomCoordinator {
 
     try {
       if (!opts?.skipPreRead) {
-        const sharedSnap = await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
+        const sharedSnap = this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(`boundary:room:${id}`) : await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
         if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
           this.deps.engine.replaceRoomSnapshot(sharedSnap);
         }
@@ -195,7 +195,9 @@ export class RoomCoordinator {
       if (updated) {
         // Finalization must reach durable storage before reporting success.
         if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
-        await this.deps.cache.setJson(`boundary:room:${id}`, updated, updated.state.status==="complete"?1200:6 * 3600);
+        const ttl=updated.state.status==="complete"?1200:6*3600;
+        if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,updated,ttl))throw new Error("Shared state confirmation failed; refresh before retrying.");}
+        else await this.deps.cache.setJson(`boundary:room:${id}`,updated,ttl);
       }
       return result;
     } finally {
