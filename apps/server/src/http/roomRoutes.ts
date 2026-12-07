@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import multer from "multer";
-import ExcelJS from "exceljs";
+import { previewAuctionWorkbook } from "../data/workbookPreview.js";
 import { z } from "zod";
 import type { AuctionEngine } from "../auction/engine.js";
 import { isAllowedWebhookDestination } from "../auction/rules.js";
@@ -11,7 +11,7 @@ import type { CacheClient } from "../infra/redisCache.js";
 import type { SupabaseStore } from "../infra/supabaseStore.js";
 import type { CompactPlayerImage } from "../media/imageManifest.js";
 import { registerTradeRoutes } from "./tradeRoutes.js";
-import { asyncRoute, generateRoomCode, getErrorMessage, isAuthorizedAdmin, readCell, requireAdmin, uploadCapacity } from "./utils.js";
+import { asyncRoute, generateRoomCode, getErrorMessage, isAuthorizedAdmin, requireAdmin, uploadCapacity } from "./utils.js";
 
 const workbookUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 1, fields: 0, parts: 2 } });
 
@@ -354,45 +354,17 @@ export function registerRoomRoutes(
     if (!req.file) return res.status(400).json({ error: "Upload an .xlsx file using form field 'file'." });
     if (!req.file.originalname.toLowerCase().endsWith(".xlsx")) return res.status(415).json({ error: "Only .xlsx files are supported." });
 
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(req.file.buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
-    const purchasesSheet = workbook.getWorksheet("All Purchases");
-    const summarySheet = workbook.getWorksheet("Team Summary");
-    if (!purchasesSheet || !summarySheet) return res.status(422).json({ error: "Workbook must contain 'All Purchases' and 'Team Summary' sheets." });
-
-    const headers = purchasesSheet.getRow(4).values as ExcelJS.CellValue[];
-    const headerMap = new Map<string, number>();
-    headers.forEach((value, index) => { if (index > 0 && value) headerMap.set(readCell(value), index); });
-    const playerNameColumn = headerMap.get("Player Name");
-    const teamColumn = headerMap.get("Team Code");
-    const playerIdColumn = headerMap.get("Player ID");
-    if (!playerNameColumn || !teamColumn || !playerIdColumn) return res.status(422).json({ error: "The All Purchases header row is missing required columns." });
-
-    const purchaseRows: Array<{ playerName: string; teamCode: string; playerId: string }> = [];
-    for (let rowNumber = 5; rowNumber <= purchasesSheet.rowCount; rowNumber += 1) {
-      const row = purchasesSheet.getRow(rowNumber);
-      const playerName = readCell(row.getCell(playerNameColumn).value);
-      if (!playerName) continue;
-      purchaseRows.push({ playerName, teamCode: readCell(row.getCell(teamColumn).value), playerId: readCell(row.getCell(playerIdColumn).value) });
+    try {
+      const { purchases, teamSummaryPlayers, warnings } = previewAuctionWorkbook(req.file.buffer);
+      res.json({
+        file: req.file.originalname,
+        parsed: { purchases, teamSummaryPlayers },
+        validForActivation: warnings.length === 0,
+        warnings,
+        message: warnings.length ? "Import preview completed with a reconciliation warning." : "Workbook structure and purchase totals validated.",
+      });
+    } catch (error) {
+      res.status(422).json({ error: error instanceof RangeError ? "Invalid or oversized XLSX archive." : getErrorMessage(error) });
     }
-    const summaryHeaders = summarySheet.getRow(3).values as ExcelJS.CellValue[];
-    const summaryMap = new Map<string, number>();
-    summaryHeaders.forEach((value, index) => { if (index > 0 && value) summaryMap.set(readCell(value), index); });
-    const countColumn = summaryMap.get("Players Bought");
-    let summaryPlayerTotal = 0;
-    if (countColumn) {
-      for (let rowNumber = 4; rowNumber <= 13; rowNumber += 1) summaryPlayerTotal += Number(summarySheet.getRow(rowNumber).getCell(countColumn).value || 0);
-    }
-    const warnings: string[] = [];
-    if (summaryPlayerTotal && summaryPlayerTotal !== purchaseRows.length) {
-      warnings.push(`All Purchases contains ${purchaseRows.length} detail rows, while Team Summary reports ${summaryPlayerTotal} players. The workbook was parsed but not activated.`);
-    }
-    res.json({
-      file: req.file.originalname,
-      parsed: { purchases: purchaseRows.length, teamSummaryPlayers: summaryPlayerTotal },
-      validForActivation: warnings.length === 0,
-      warnings,
-      message: warnings.length ? "Import preview completed with a reconciliation warning." : "Workbook structure and purchase totals validated.",
-    });
   }));
 }

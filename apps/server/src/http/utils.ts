@@ -1,6 +1,5 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
-import ExcelJS from "exceljs";
 import type { ServerEnv } from "../infra/env.js";
 
 export function generateRoomCode(): string {
@@ -58,12 +57,3 @@ export function limitConcurrentUploads(max = 2) {
 
 export const uploadCapacity = limitConcurrentUploads();
 
-export function readCell(value: ExcelJS.CellValue): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "object") {
-    if ("text" in value && typeof value.text === "string") return value.text;
-    if ("result" in value && value.result !== undefined) return String(value.result);
-    if ("richText" in value && Array.isArray(value.richText)) return value.richText.map((part) => part.text).join("");
-  }
-  return String(value);
-}
