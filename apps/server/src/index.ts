@@ -21,6 +21,7 @@ import { registerSocketGateway } from "./ws/socketGateway.js";
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
 const env = loadServerEnv();
+if (env.nodeEnv === "production" && !env.importAdminKey) throw new Error("IMPORT_ADMIN_KEY is required in production.");
 const repository = new DataRepository();
 const snapshot = await repository.load();
 const playerImageManifestPath = fileURLToPath(new URL("../../../data/player-images/index.json", import.meta.url));
@@ -176,6 +177,7 @@ const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: { origin: corsOrigin, methods: ["GET", "POST"] },
   transports: ["websocket", "polling"],
+  maxHttpBufferSize: 32 * 1024,
   perMessageDeflate: { threshold: 2048 },
   pingInterval: 15000,
   pingTimeout: 8000,

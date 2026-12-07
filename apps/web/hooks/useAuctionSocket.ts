@@ -27,9 +27,9 @@ export function useAuctionSocket({
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const socketRef = useRef<Socket | null>(null);
+  const versionRef = useRef(0);
 
   useEffect(() => {
-    if (!participantId) return;
     const socket = io(resolveSocketUrl(), {
       transports: ["websocket", "polling"],
       reconnectionAttempts: 20,
@@ -47,17 +47,25 @@ export function useAuctionSocket({
       });
     });
     socket.on("disconnect", () => setConnected(false));
-    socket.on("room:state", (state: RoomState) => applyRoomState(state));
+    versionRef.current = 0;
+    socket.on("room:state", (state: RoomState) => {
+      if (state.roomId !== normalizedRoomId || (state.version ?? 0) < versionRef.current) return;
+      versionRef.current = state.version ?? 0;
+      applyRoomState(state);
+    });
     socket.on("room:bid_tick", (delta: BidTickDelta) => {
-      let needsResync = false;
+      if (delta.roomId !== normalizedRoomId || delta.version <= versionRef.current) return;
+      if (!versionRef.current || delta.version !== versionRef.current + 1) {
+        socket.emit("room:join", { roomId: normalizedRoomId, participantId });
+        return;
+      }
+      versionRef.current = delta.version;
       setRoom((prev) => {
         if (!prev || prev.roomId !== delta.roomId || !prev.currentAuction) {
-          needsResync = true;
           return prev;
         }
         if (prev.version && delta.version <= prev.version) return prev;
         if (prev.version && delta.version !== prev.version + 1) {
-          needsResync = true;
           return prev;
         }
         const nextEvents =
@@ -80,9 +88,7 @@ export function useAuctionSocket({
           stats: prev.stats ? { ...prev.stats, totalBids: delta.totalBids } : prev.stats,
         };
       });
-      if (needsResync) {
-        socket.emit("room:join", { roomId: normalizedRoomId, participantId });
-      }
+
     });
     socket.on("room:chat", (msg: ChatMessage) => {
       setRoom((prev) => {
@@ -118,10 +124,11 @@ export function useAuctionSocket({
           });
           return;
         } catch (err) {
-          if (!(err instanceof Error && err.message === "ws-timeout")) {
-            showToast(err instanceof Error ? err.message : "Action failed.");
-            return;
-          }
+          if (err instanceof Error && err.message === "ws-timeout") {
+            showToast("Action confirmation lost. Refreshing room; check the result before retrying.");
+            socket.emit("room:join", { roomId: normalizedRoomId, participantId });
+          } else showToast(err instanceof Error ? err.message : "Action failed.");
+          return;
         } finally {
           setBusy(false);
         }
@@ -136,7 +143,7 @@ export function useAuctionSocket({
         setBusy(false);
       }
     },
-    [applyRoomState, showToast],
+    [applyRoomState, showToast, normalizedRoomId, participantId],
   );
 
   const sendChatWsOrRest = useCallback(

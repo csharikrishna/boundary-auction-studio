@@ -167,10 +167,8 @@ export default function RoomLobby() {
         webhookUrl: webhookUrl.trim() || undefined,
         extraTeams,
       });
-      const participantId =
-        window.crypto?.randomUUID?.() || `mgr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      window.localStorage.setItem(`boundary-pid-${room.roomId}`, participantId);
-      await api.joinRoom(room.roomId, { participantId, managerName: cleanName, teamCode });
+      window.localStorage.removeItem(`boundary-pid-${room.roomId}`);
+      await api.joinRoom(room.roomId, { participantId: "", managerName: cleanName, teamCode });
       router.push(`/room/${room.roomId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create auction room.");

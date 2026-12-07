@@ -6,6 +6,7 @@ import type { AuctionEngine } from "../auction/engine.js";
 import { isAllowedWebhookDestination } from "../auction/rules.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
+import { issueParticipantCredential, verifyParticipantCredential } from "../infra/participantSession.js";
 import type { CacheClient } from "../infra/redisCache.js";
 import type { SupabaseStore } from "../infra/supabaseStore.js";
 import type { CompactPlayerImage } from "../media/imageManifest.js";
@@ -152,10 +153,8 @@ export function registerRoomRoutes(
   });
 
 
-  const readParticipantId = (req: { headers?: Record<string, unknown>; body?: Record<string, unknown>; query?: Record<string, unknown> }) => {
-    const raw = req.headers?.["x-participant-id"] ?? req.body?.participantId ?? req.query?.participantId;
-    return typeof raw === "string" ? raw.trim() : "";
-  };
+  const readParticipantId = (req: { headers?: Record<string, unknown>; params: Record<string, unknown> }) =>
+    verifyParticipantCredential(String(req.params.roomId || ""), req.headers?.["x-participant-id"]);
 
   const roomCreateWindows = new Map<string, number[]>();
   const roomWriteWindows = new Map<string, number[]>();
@@ -208,7 +207,7 @@ export function registerRoomRoutes(
     }
   }));
 
-  app.use("/api/rooms/:roomId", (req, res, next) => {
+  app.use("/api/rooms/:roomId", async (req, res, next) => {
     if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
       next();
       return;
@@ -218,7 +217,13 @@ export function registerRoomRoutes(
       res.status(429).json({ error: "Too many room actions from this IP. Slow down briefly." });
       return;
     }
-    next();
+    try {
+      const roomId = String(req.params.roomId || "");
+      if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+      if (!engine.hasRoom(roomId)) { res.status(404).json({ error: "Room not found." }); return; }
+      if (req.path !== "/join" && !readParticipantId(req)) { res.status(401).json({ error: "Join the room before performing this action." }); return; }
+      next();
+    } catch (error) { next(error); }
   });
 
   registerTradeRoutes(app, { engine, restoreRoom });
@@ -253,6 +258,8 @@ export function registerRoomRoutes(
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   });
 
+
+
   app.post("/api/rooms/:roomId/teams", (req, res) => {
     const schema = z.object({
       code: z.string().min(2).max(5),
@@ -267,7 +274,7 @@ export function registerRoomRoutes(
 
   app.post("/api/rooms/:roomId/join", asyncRoute(async (req, res) => {
     const schema = z.object({
-      participantId: z.string().min(2).max(80),
+      participantId: z.string().max(80).optional(),
       managerName: z.string().min(2).max(24),
       teamCode: z.string().min(2).max(5).toUpperCase(),
     });
@@ -275,7 +282,12 @@ export function registerRoomRoutes(
     if (!parsed.success) return res.status(400).json({ error: "Provide managerName (2–24 chars) and a valid team." });
     const roomId = String(req.params.roomId || "");
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
-    try { res.json(engine.joinRoom(roomId, parsed.data)); }
+    try {
+      const participantId = readParticipantId(req) || issueParticipantCredential(roomId);
+      const state = engine.joinRoom(roomId, { ...parsed.data, participantId });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ...state, participantCredential: participantId });
+    }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
 
@@ -286,7 +298,7 @@ export function registerRoomRoutes(
     });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Message must be 1–280 characters." });
-    try { res.json(engine.postChat(req.params.roomId, parsed.data.participantId, parsed.data.message)); }
+    try { res.json(engine.postChat(req.params.roomId, readParticipantId(req), parsed.data.message)); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   });
 

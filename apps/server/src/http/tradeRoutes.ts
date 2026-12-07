@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import { z } from "zod";
+import { verifyParticipantCredential } from "../infra/participantSession.js";
 import type { AuctionEngine } from "../auction/engine.js";
 import { asyncRoute, getErrorMessage } from "./utils.js";
 
@@ -59,10 +60,8 @@ export function registerTradeRoutes(
     return roomId;
   };
 
-  const readPid = (req: { headers?: Record<string, unknown>; body?: Record<string, unknown>; query?: Record<string, unknown> }, fallback?: string) => {
-    const raw = req.headers?.["x-participant-id"] ?? fallback ?? req.body?.participantId ?? req.query?.participantId;
-    return typeof raw === "string" ? raw.trim() : "";
-  };
+  const readPid = (req: { headers?: Record<string, unknown>; params: Record<string, unknown> }, _fallback?: string) =>
+    verifyParticipantCredential(String(req.params.roomId || ""), req.headers?.["x-participant-id"]);
 
   app.post("/api/rooms/:roomId/transfers", asyncRoute(async (req, res) => {
     const parsed = listSchema.safeParse(req.body || {});

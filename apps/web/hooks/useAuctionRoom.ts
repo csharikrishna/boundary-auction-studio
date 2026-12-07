@@ -76,12 +76,8 @@ export function useAuctionRoom(roomId: string) {
     if (savedName) setJoinName(savedName);
 
     const pidKey = `boundary-pid-${normalizedRoomId}`;
-    let pid = window.localStorage.getItem(pidKey);
-    if (!pid) {
-      pid = window.crypto?.randomUUID?.() || `mgr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      window.localStorage.setItem(pidKey, pid);
-    }
-    setParticipantId(pid);
+    const pid = window.localStorage.getItem(pidKey) || "";
+    setParticipantId(/^p1\./.test(pid) ? pid : "");
     prefsReadyRef.current = true;
     return attachAudioUnlockListeners();
   }, [normalizedRoomId]);
@@ -329,9 +325,9 @@ export function useAuctionRoom(roomId: string) {
         managerName: clean,
         teamCode: joinTeam,
       });
+      if (updated.participantCredential) setParticipantId(updated.participantCredential);
       applyRoomState(updated);
       setInspectedTeamCodeState(joinTeam);
-      emitRoomJoin();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not join room.");
     } finally {

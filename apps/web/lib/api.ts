@@ -201,8 +201,11 @@ export const api = {
   }) => request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) }),
   addExpansionTeam: (roomId: string, payload: CustomTeamConfig) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/teams`, { method: "POST", body: JSON.stringify(payload) }),
-  joinRoom: (roomId: string, payload: { participantId: string; managerName: string; teamCode: string }) =>
-    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify(payload) }),
+  joinRoom: async (roomId: string, payload: { participantId: string; managerName: string; teamCode: string }) => {
+    const state = await request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify({ managerName: payload.managerName, teamCode: payload.teamCode }) });
+    if (state.participantCredential && typeof window !== "undefined") window.localStorage.setItem(`boundary-pid-${roomId.toUpperCase()}`, state.participantCredential);
+    return state;
+  },
   postChat: (roomId: string, payload: { participantId: string; message: string }) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/chat`, { method: "POST", body: JSON.stringify(payload) }),
   start: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/start`, { method: "POST" }),
