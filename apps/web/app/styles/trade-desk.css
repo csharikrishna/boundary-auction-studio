@@ -525,3 +525,14 @@
   border-color: var(--accent);
   background: var(--surface-2);
 }
+
+.trade-agreement {display:flex;flex-direction:column;gap:10px;border:1px solid var(--accent);border-radius:12px;padding:12px;background:var(--surface-2);}
+.trade-agreement-title {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;color:var(--text);}
+.trade-agreement-title span {font-size:11px;font-weight:800;color:var(--muted);}
+.trade-agreement-title strong {font-size:22px;}
+.trade-agreement-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:8px;}
+.trade-agreement-grid>div {background:var(--surface);border:1px solid var(--border);padding:10px;border-radius:8px;display:flex;flex-direction:column;gap:5px;overflow-wrap:anywhere;}
+.trade-agreement-grid small,.trade-agreement-grid span,.trade-agreement p {font-size:12px;color:var(--muted);}
+.trade-agreement-actions {display:flex;gap:8px;flex-wrap:wrap;}
+.trade-listings-grid>.feed-empty:only-child {grid-column:1/-1;}
+.trade-history-list {max-height:420px;overflow:auto;}

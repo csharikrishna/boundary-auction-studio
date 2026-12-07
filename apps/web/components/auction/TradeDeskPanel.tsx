@@ -25,7 +25,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   } = ctrl;
 
   const [selectedPlayerId, setSelectedPlayerId] = useState("");
-  const [askCrore, setAskCrore] = useState("2.00");
+  const [askCrore, setAskCrore] = useState("");
   const [allowNeg, setAllowNeg] = useState(true);
   const [sellNote, setSellNote] = useState("");
 
@@ -36,7 +36,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
   const transfers = room?.transfers || [];
   const openListings = useMemo(() => transfers.filter((t) => t.status === "open"), [transfers]);
-  const closedListings = useMemo(() => transfers.filter((t) => t.status !== "open").slice(0, 12), [transfers]);
+  const closedListings = useMemo(() => transfers.filter((t) => t.status !== "open").sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)), [transfers]);
 
   const openPlayerIds = useMemo(() => new Set(openListings.map((l) => l.playerId)), [openListings]);
   const listablePlayers = useMemo(
@@ -122,16 +122,15 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           <div className="trade-kicker">
             <ArrowLeftRight size={14} /> IN-SESSION OPEN TRANSFER DESK
           </div>
-          <h2>Sell, Negotiate &amp; Sign Squad Players Openly</h2>
+          <h2>Player transfer market</h2>
           <p>
-            List any player from your squad at your chosen asking price between auction lots. Rivals can buy outright
-            or propose negotiated prices — and sellers can edit asking prices or counter-offer live.
+            List players, negotiate a price, then confirm the same agreement on both devices. No purse or squad changes until both managers confirm.
           </p>
         </div>
 
         <div className="trade-summary-pills">
           <div className="trade-kpi-box">
-            <small>Open Market</small>
+            <small>Open market · {openListings.filter(l=>l.agreement).length} awaiting confirmation</small>
             <strong>{openListings.length} Listed</strong>
           </div>
           {myTeam && (
@@ -275,7 +274,8 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   <div className="trade-price-box">
                     <small>OPEN ASKING PRICE</small>
                     <strong>{formatMoney(listing.askingPriceLakh)}</strong>
-                    <span>Bought: {formatMoney(listing.originalPriceLakh)}</span>
+                    <span>Original auction: {listing.auctionPriceLakh===undefined?"Not verified for legacy record":formatMoney(listing.auctionPriceLakh)}</span>
+                    <span>Seller acquisition: {formatMoney(listing.originalPriceLakh)}</span>
                   </div>
                 </div>
 
@@ -294,7 +294,29 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
                 {listing.note && <p className="trade-listing-note">“{listing.note}”</p>}
 
-                {isSeller && isTradeWindow && (
+                {listing.agreement && (() => {
+                  const a=listing.agreement, buyer=teamLookup.get(a.buyerTeamCode), seller=teamLookup.get(listing.sellerTeamCode);
+                  const mine=myTeam?.code===a.buyerTeamCode||myTeam?.code===listing.sellerTeamCode;
+                  const confirmed=isSeller?a.sellerConfirmed:a.buyerConfirmed;
+                  const buyerPurse=buyer?.purseLakh??0,sellerPurse=seller?.purseLakh??0;
+                  const reserved=room.currentAuction?.status==="active"&&room.currentAuction.highestTeamCode===a.buyerTeamCode?room.currentAuction.currentBidLakh:0;
+                  const invoke=(action:"confirm"|"cancel_agreement")=>{
+                    if(!myTeam||!mine)return;
+                    if(action==="confirm"&&!window.confirm(`Confirm ${listing.playerName}: ${listing.sellerTeamCode} → ${a.buyerTeamCode} for ${formatMoney(a.priceLakh)}? Both confirmations are required.`))return;
+                    const payload={actorTeamCode:myTeam.code,action,expectedPriceLakh:a.priceLakh,participantId};
+                    void emitWsOrRest("trade:respond",{roomId:normalizedRoomId,listingId:listing.id,offerId:a.id,...payload},()=>api.respondTradeOffer(normalizedRoomId,listing.id,a.id,payload));
+                  };
+                  return <section className="trade-agreement" aria-label="Final trade agreement">
+                    <div className="trade-agreement-title"><span>AWAITING BOTH CONFIRMATIONS</span><strong>{formatMoney(a.priceLakh)}</strong></div>
+                    <div className="trade-agreement-grid">
+                      <div><small>Seller · {listing.sellerTeamCode}{seller?.ownerName?` (${seller.ownerName})`:""}</small><strong>{formatMoney(sellerPurse)} → {formatMoney(sellerPurse+a.priceLakh)}</strong><span>{a.sellerConfirmed?"Confirmed":"Awaiting confirmation"}</span></div>
+                      <div><small>Buyer · {a.buyerTeamCode}{buyer?.ownerName?` (${buyer.ownerName})`:""}</small><strong>{formatMoney(buyerPurse)} → {formatMoney(buyerPurse-a.priceLakh)}</strong><span>{a.buyerConfirmed?"Confirmed":"Awaiting confirmation"}</span></div>
+                    </div>
+                    <p>Locked final price. Buyer available purse after trade and reserved live bid: {formatMoney(buyerPurse-a.priceLakh-reserved)}. Eligibility is rechecked at settlement.</p>
+                    {mine&&isTradeWindow&&<div className="trade-agreement-actions"><button type="button" className="primary-cta" disabled={busy||confirmed||buyerPurse-reserved<a.priceLakh} onClick={()=>invoke("confirm")}>{confirmed?"Your confirmation recorded":`Confirm final trade · ${formatMoney(a.priceLakh)}`}</button><button type="button" className="secondary-button" disabled={busy} onClick={()=>invoke("cancel_agreement")}>Cancel agreement</button></div>}
+                  </section>;
+                })()}
+                {isSeller && isTradeWindow && !listing.agreement && (
                   <div className="trade-seller-controls">
                     <div className="trade-inline-edit">
                       <label htmlFor={`edit-ask-${listing.id}`}>Edit Open Price (₹ Cr)</label>
@@ -353,7 +375,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                     <div className="trade-offers-list">
                       <div className="trade-offers-title">Incoming Offers ({activeOffers.length})</div>
                       {activeOffers.length === 0 ? (
-                        <small className="trade-muted-hint">Awaiting rival franchise offers or instant purchase...</small>
+                        <small className="trade-muted-hint">Awaiting offers or a fixed-price request…</small>
                       ) : (
                         activeOffers.map((offer) => {
                           const buyerTeam = teamLookup.get(offer.buyerTeamCode);
@@ -365,7 +387,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                                 <TeamLogo code={offer.buyerTeamCode} team={buyerTeam} size="xs" rounded="circle" />
                                 <div>
                                   <strong>
-                                    {offer.buyerTeamCode} offers {formatMoney(offer.offerPriceLakh)}
+                                    {offer.buyerTeamCode}{buyerTeam?.ownerName?` (${buyerTeam.ownerName})`:""} offers {formatMoney(offer.offerPriceLakh)}
                                   </strong>
                                   <small>
                                     {offer.status === "countered" && offer.counterPriceLakh
@@ -389,19 +411,19 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                                           listingId: listing.id,
                                           offerId: offer.id,
                                           actorTeamCode: myTeam!.code,
-                                          action: "accept",
+                                          action: "accept",expectedPriceLakh:offer.offerPriceLakh,expectedRevision:offer.revision??offer.updatedAt,
                                           participantId,
                                         },
                                         () =>
                                           api.respondTradeOffer(normalizedRoomId, listing.id, offer.id, {
                                             actorTeamCode: myTeam!.code,
-                                            action: "accept",
+                                            action: "accept",expectedPriceLakh:offer.offerPriceLakh,expectedRevision:offer.revision??offer.updatedAt,
                                             participantId,
                                           }),
                                       )
                                     }
                                   >
-                                    <Check size={12} /> Accept
+                                    <Check size={12} /> Review agreement
                                   </button>
                                 )}
 
@@ -429,14 +451,14 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                                           listingId: listing.id,
                                           offerId: offer.id,
                                           actorTeamCode: myTeam!.code,
-                                          action: "counter",
+                                          action: "counter",expectedRevision:offer.revision??offer.updatedAt,
                                           counterPriceLakh: cLakh,
                                           participantId,
                                         },
                                         () =>
                                           api.respondTradeOffer(normalizedRoomId, listing.id, offer.id, {
                                             actorTeamCode: myTeam!.code,
-                                            action: "counter",
+                                            action: "counter",expectedRevision:offer.revision??offer.updatedAt,
                                             counterPriceLakh: cLakh,
                                             participantId,
                                           }),
@@ -459,13 +481,13 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                                         listingId: listing.id,
                                         offerId: offer.id,
                                         actorTeamCode: myTeam!.code,
-                                        action: "reject",
+                                        action: "reject",expectedRevision:offer.revision??offer.updatedAt,
                                         participantId,
                                       },
                                       () =>
                                         api.respondTradeOffer(normalizedRoomId, listing.id, offer.id, {
                                           actorTeamCode: myTeam!.code,
-                                          action: "reject",
+                                          action: "reject",expectedRevision:offer.revision??offer.updatedAt,
                                           participantId,
                                         }),
                                     )
@@ -482,7 +504,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   </div>
                 )}
 
-                {!isSeller && myTeam && (
+                {!isSeller && myTeam && !listing.agreement && (
                   <div className="trade-buyer-controls">
                     <div className="trade-buy-row">
                       <button
@@ -495,19 +517,19 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                             {
                               roomId: normalizedRoomId,
                               listingId: listing.id,
-                              buyerTeamCode: myTeam.code,
+                              buyerTeamCode: myTeam.code,expectedPriceLakh:listing.askingPriceLakh,expectedRevision:listing.revision??listing.updatedAt,
                               participantId,
                             },
                             () =>
                               api.buyTradeListing(normalizedRoomId, listing.id, {
-                                buyerTeamCode: myTeam.code,
+                                buyerTeamCode: myTeam.code,expectedPriceLakh:listing.askingPriceLakh,expectedRevision:listing.revision??listing.updatedAt,
                                 participantId,
                               }),
                           )
                         }
                       >
                         <Gavel size={14} />
-                        {buyBlock ? buyBlock : `Buy Now · ${formatMoney(listing.askingPriceLakh)}`}
+                        {buyBlock ? buyBlock : `Request trade · ${formatMoney(listing.askingPriceLakh)}`}
                       </button>
                     </div>
 
@@ -517,7 +539,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                           <strong>
                             {listing.sellerTeamCode} countered your offer at {formatMoney(myOffer.counterPriceLakh)}!
                           </strong>
-                          <small>Accept now to complete immediate squad &amp; purse transfer.</small>
+                          <small>Review the counter-price. Both managers must confirm before settlement.</small>
                         </div>
                         <button
                           type="button"
@@ -531,19 +553,19 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                                 listingId: listing.id,
                                 offerId: myOffer.id,
                                 actorTeamCode: myTeam.code,
-                                action: "accept_counter",
+                                action: "accept_counter",expectedPriceLakh:myOffer.counterPriceLakh!,expectedRevision:myOffer.revision??myOffer.updatedAt,
                                 participantId,
                               },
                               () =>
                                 api.respondTradeOffer(normalizedRoomId, listing.id, myOffer.id, {
                                   actorTeamCode: myTeam.code,
-                                  action: "accept_counter",
+                                  action: "accept_counter",expectedPriceLakh:myOffer.counterPriceLakh!,expectedRevision:myOffer.revision??myOffer.updatedAt,
                                   participantId,
                                 }),
                             )
                           }
                         >
-                          <Handshake size={13} /> Accept {formatMoney(myOffer.counterPriceLakh)}
+                          <Handshake size={13} /> Review {formatMoney(myOffer.counterPriceLakh)}
                         </button>
                       </div>
                     )}
@@ -608,13 +630,13 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                                   listingId: listing.id,
                                   offerId: myOffer.id,
                                   actorTeamCode: myTeam.code,
-                                  action: "withdraw",
+                                  action: "withdraw",expectedRevision:myOffer.revision??myOffer.updatedAt,
                                   participantId,
                                 },
                                 () =>
                                   api.respondTradeOffer(normalizedRoomId, listing.id, myOffer.id, {
                                     actorTeamCode: myTeam.code,
-                                    action: "withdraw",
+                                    action: "withdraw",expectedRevision:myOffer.revision??myOffer.updatedAt,
                                     participantId,
                                   }),
                               )
@@ -635,7 +657,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
       {closedListings.length > 0 && (
         <section className="arena-card trade-history-card">
-          <h3>Recent Transfer &amp; Negotiation Log</h3>
+          <h3>Transfer history</h3>
           <div className="trade-history-list">
             {closedListings.map((item) => (
               <div key={item.id} className="trade-history-row">
@@ -645,7 +667,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 </span>
                 <strong className={item.status === "sold" ? "green" : ""}>
                   {item.status === "sold" && item.soldPriceLakh
-                    ? `Sold · ${formatMoney(item.soldPriceLakh)}`
+                    ? `Completed · ${formatMoney(item.soldPriceLakh)}`
                     : "Withdrawn"}
                 </strong>
               </div>
