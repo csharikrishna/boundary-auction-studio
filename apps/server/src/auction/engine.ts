@@ -134,6 +134,7 @@ export class AuctionEngine extends EventEmitter {
   private lastSweepAt = 0;
   private webhookInFlight = 0;
   private roomPasscodes = new Map<string, string>();
+  private customQueueRooms = new Set<string>();
 
   constructor(
     private readonly snapshot: AuctionSnapshot,
@@ -251,7 +252,7 @@ export class AuctionEngine extends EventEmitter {
     this.totalBidsByRoom.set(normalizedId, 0);
     this.roomCreatedAt.set(normalizedId, Date.now());
     this.addEvent(normalizedId, "ROOM_CREATED", `Room ${normalizedId} is ready for franchises.`);
-    const initialSnap = this.exportRoomSnapshot(normalizedId);
+    const initialSnap = this.exportRoomSnapshot(normalizedId, { omitDefaultQueue: true });
     if (this.stagedGeneral?.roomId === normalizedId) {
       this.stagedGeneral.createdPersist = initialSnap;
     } else {
@@ -303,6 +304,7 @@ export class AuctionEngine extends EventEmitter {
     this.lastDisconnectAt.delete(id);
     this.roomCreatedAt.delete(id);
     this.roomPasscodes.delete(id);
+    this.customQueueRooms.delete(id);
     this.lastPoolDigest.delete(id);
     this.invalidatePoolCache(id);
     this.emit("evict", id);
@@ -377,18 +379,19 @@ export class AuctionEngine extends EventEmitter {
     return this.rooms.has(roomId.trim().toUpperCase());
   }
 
-  exportRoomSnapshot(roomId: string): PersistedRoomSnapshot | null {
+  exportRoomSnapshot(roomId: string, opts?: { omitDefaultQueue?: boolean }): PersistedRoomSnapshot | null {
     const id = roomId.trim().toUpperCase();
     const state = this.rooms.get(id);
     if (!state) return null;
     const passcodeHash = this.roomPasscodes.get(id);
     const isComplete = state.status === "complete";
+    const omitQueue = Boolean(opts?.omitDefaultQueue && !isComplete && !this.customQueueRooms.has(id));
     return {
       state: structuredClone(state),
       purchases: structuredClone(this.purchases.get(id) || []),
       unsoldIndices: isComplete ? [] : [...(this.unsold.get(id) || [])],
       totalBids: this.totalBidsByRoom.get(id) || 0,
-      queue: isComplete ? [] : [...(this.queues.get(id) || [])],
+      ...(omitQueue ? {} : { queue: isComplete ? [] : [...(this.queues.get(id) || [])] }),
       aiValuation: isComplete ? undefined : this.aiValuations.get(id),
       ...(passcodeHash ? { passcodeHash } : {}),
     };
@@ -417,7 +420,7 @@ export class AuctionEngine extends EventEmitter {
     try{
       const result=fn();
       if(result&&typeof (result as {then?:unknown}).then==="function")throw new Error("Trade domain commands must be synchronous.");
-      const snapshot=this.getRoomVersion(id)!==beforeVersion?this.exportRoomSnapshot(id):null;
+      const snapshot=this.getRoomVersion(id)!==beforeVersion?this.exportRoomSnapshot(id, { omitDefaultQueue: true }):null;
       return {result,snapshot,events,beforeVersion};
     }finally{
       this.stagedTrade=null;
@@ -434,7 +437,7 @@ export class AuctionEngine extends EventEmitter {
     this.applySnapshotInternal(prepared.snapshot,false);
     for(const event of prepared.events)this.emit("auditEvent",event);
     this.emit("update",id,this.getState(id));
-    if(persistEvent)this.emit("persist",id,this.exportRoomSnapshot(id));
+    if(persistEvent)this.emit("persist",id,this.exportRoomSnapshot(id, { omitDefaultQueue: true }));
   }
 
   /** Stage only the fields touched by a synchronous human bid. No listeners see a candidate. */
@@ -458,7 +461,7 @@ export class AuctionEngine extends EventEmitter {
     try {
       const result = fn();
       if (result && typeof (result as { then?: unknown }).then === "function") throw new Error("Bid commands must be synchronous.");
-      const snapshot = this.exportRoomSnapshot(id);
+      const snapshot = this.exportRoomSnapshot(id, { omitDefaultQueue: true });
       if (!stage.delta || !snapshot || snapshot.state.version !== (original.version ?? 0) + 1) throw new Error("Bid did not produce a valid state transition.");
       return { result, beforeVersion: original.version ?? 0, snapshot, state: staged, delta: stage.delta, events, aiNextActionAt: this.aiNextActionAt.get(id) };
     } finally {
@@ -531,7 +534,7 @@ export class AuctionEngine extends EventEmitter {
         throw new Error("Coordinated room commands must be synchronous.");
       }
       const changed = this.getRoomVersion(id) !== beforeVersion;
-      const snapshot = changed ? this.exportRoomSnapshot(id) : null;
+      const snapshot = changed ? this.exportRoomSnapshot(id, { omitDefaultQueue: true }) : null;
       return {
         roomId: id,
         result,
@@ -836,6 +839,7 @@ export class AuctionEngine extends EventEmitter {
         this.resolveImage,
       );
       if (changed) {
+        this.customQueueRooms.add(roomId);
         this.publish(roomId, true);
       }
     }
@@ -1795,7 +1799,7 @@ export class AuctionEngine extends EventEmitter {
       eventType,
       actorSeat,
       payload,
-      ...(attachSnapshot ? { snapshot: this.exportRoomSnapshot(state.roomId) ?? undefined } : {}),
+      ...(attachSnapshot ? { snapshot: this.exportRoomSnapshot(state.roomId, { omitDefaultQueue: true }) ?? undefined } : {}),
     };
     if(this.stagedTrade?.roomId===state.roomId)this.stagedTrade.events.push(event);
     else if(this.stagedBid?.roomId===state.roomId)this.stagedBid.events.push(event);
@@ -1881,7 +1885,7 @@ export class AuctionEngine extends EventEmitter {
     if (this.stagedBid?.roomId === state.roomId) { this.stagedBid.delta = delta; return; }
     if (this.stagedGeneral?.roomId === state.roomId) { this.stagedGeneral.bidDelta = delta; return; }
     this.emit("bidTick", state.roomId, delta);
-    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId, { omitDefaultQueue: true }));
   }
 
   private bumpVersionAndPool(state: RoomState, forcePoolBump = false): void {
@@ -1925,7 +1929,7 @@ export class AuctionEngine extends EventEmitter {
       return;
     }
     this.emit("lotDelta", state.roomId, delta);
-    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId, { omitDefaultQueue: true }));
   }
 
   private publishPresenceDelta(roomId: string): void {
@@ -1944,7 +1948,7 @@ export class AuctionEngine extends EventEmitter {
       return;
     }
     this.emit("presence", state.roomId, delta);
-    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId, { omitDefaultQueue: true }));
   }
 
   private publish(roomId: string, forcePoolBump = false, skipUpdateBroadcast = false): void {
@@ -1962,7 +1966,7 @@ export class AuctionEngine extends EventEmitter {
       this.pendingPublishRooms.delete(state.roomId);
       if (this.rooms.has(state.roomId)) {
         if (!skipUpdateBroadcast) this.emit("update", state.roomId, this.getState(state.roomId));
-        this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+        this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId, { omitDefaultQueue: true }));
       }
     });
   }

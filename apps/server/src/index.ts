@@ -204,7 +204,7 @@ async function restoreRoom(roomId: string): Promise<void> {
           if(engine.replayRecoveryEvents(id,events))count+=events.length;
           if(events.length<200||engine.getRoomVersion(id)<=prior)break;
         }
-        if(count){const repaired=engine.exportRoomSnapshot(id);if(repaired)dirty.set(id,repaired);}
+        if(count){const repaired=engine.exportRoomSnapshot(id, { omitDefaultQueue: true });if(repaired)dirty.set(id,repaired);}
       }
     }
   })().finally(() => {

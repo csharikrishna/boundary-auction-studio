@@ -330,6 +330,15 @@ test("coordinated general mutations isolate uncommitted state, roll back on Redi
     assert.equal(lotDeltas[0].soldPurchase?.purchase.playerId, cur.player.id);
     assert.ok(Buffer.byteLength(JSON.stringify(lotDeltas[0])) < Buffer.byteLength(JSON.stringify(engine.getState("GEN01"))) / 3);
     assert.equal(updates, updatesBeforeChat);
+
+    // Compact transport snapshot omits default queue and reconstructs identically on restore
+    const transportSnap = engine.exportRoomSnapshot("GEN01", { omitDefaultQueue: true })!;
+    const fullSnap = engine.exportRoomSnapshot("GEN01")!;
+    assert.equal(transportSnap.queue, undefined);
+    assert.ok(Buffer.byteLength(JSON.stringify(transportSnap)) < Buffer.byteLength(JSON.stringify(fullSnap)));
+    const restored = new AuctionEngine(snapshot);
+    restored.hydrateRoomSnapshot(transportSnap);
+    assert.deepEqual(restored.exportRoomSnapshot("GEN01")!.queue, fullSnap.queue);
   } finally {
     await coordinator.close();
     await cache.close();
