@@ -24,6 +24,8 @@ export interface CacheClient {
   subscribe(channel: string, handler: (payload: string) => void): Promise<() => Promise<void>>;
   markRevoked(tokenId: string, ttlSeconds: number): Promise<void>;
   isRevoked(tokenId: string): Promise<boolean>;
+  readRevocationStatus?(tokenId: string): Promise<"revoked" | "ready" | "uninitialized">;
+  restoreRevocationIndex?(owner: string, rows: Array<{ tokenId: string; ttlSeconds: number }>): Promise<boolean>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -362,25 +364,43 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     },
     async markRevoked(tokenId, ttlSeconds) {
       localMarkRevoked(tokenId, ttlSeconds);
-      if (ready && client.status === "ready" && tokenId) {
-        try {
-          await client.set("boundary:revoked:" + tokenId, "1", "EX", Math.max(60, ttlSeconds));
-        } catch { /* durable DB + local fallback active */ }
-      }
+      if (!tokenId) return;
+      if (!ready || client.status !== "ready") throw new Error("Shared revocation storage unavailable.");
+      // Never shorten a newer marker when a delayed restore races a fresh revoke.
+      await client.eval("local ttl=redis.call('TTL',KEYS[1]); if ttl~=-1 and ttl<tonumber(ARGV[1]) then redis.call('SET',KEYS[1],'1','EX',ARGV[1]) end; return 1",
+        1, "boundary:revoked:" + tokenId, Math.max(60, Math.ceil(ttlSeconds)));
     },
     async isRevoked(tokenId) {
       if (!tokenId) return false;
       if (localIsRevoked(tokenId)) return true;
-      if (ready && client.status === "ready") {
-        try {
-          const hit = await client.get("boundary:revoked:" + tokenId);
-          if (hit) {
-            localMarkRevoked(tokenId, 3600);
-            return true;
-          }
-        } catch { /* fallback */ }
+      if (!ready || client.status !== "ready") throw new Error("Shared revocation storage unavailable.");
+      const hit = await client.get("boundary:revoked:" + tokenId);
+      if (hit) localMarkRevoked(tokenId, 3600);
+      return Boolean(hit);
+    },
+    async readRevocationStatus(tokenId) {
+      if (tokenId && localIsRevoked(tokenId)) return "revoked";
+      if (!ready || client.status !== "ready") throw new Error("Shared revocation storage unavailable.");
+      const result = Number(await client.eval(
+        "if ARGV[1]~='' and redis.call('EXISTS',KEYS[1])==1 then return 1 end; if redis.call('EXISTS',KEYS[2])==1 then return 2 end; return 0",
+        2, "boundary:revoked:" + tokenId, "boundary:revocation-index:v1", tokenId));
+      if (result === 1) { localMarkRevoked(tokenId, 3600); return "revoked"; }
+      return result === 2 ? "ready" : "uninitialized";
+    },
+    async restoreRevocationIndex(owner, rows) {
+      if (!ready || client.status !== "ready") return false;
+      const lock = "boundary:revocation-index:restore-lock";
+      // A restart or expired restore lease invalidates every subsequent batch.
+      // Publish the readiness marker only after all durable rows have been loaded.
+      for (let offset = 0; offset < rows.length; offset += 128) {
+        const batch = rows.slice(offset, offset + 128);
+        const accepted = Number(await client.eval(
+          "if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; for i=2,#KEYS do local ttl=redis.call('TTL',KEYS[i]); local wanted=tonumber(ARGV[i]); if ttl~=-1 and ttl<wanted then redis.call('SET',KEYS[i],'1','EX',wanted) end end; return 1",
+          batch.length + 1, lock, ...batch.map(row => "boundary:revoked:" + row.tokenId), owner, ...batch.map(row => Math.max(60, Math.ceil(row.ttlSeconds)))));
+        if (accepted !== 1) return false;
       }
-      return false;
+      return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],'1'); return 1",
+        2, lock, "boundary:revocation-index:v1", owner)) === 1;
     },
     async ping() {
       if (!ready || client.status !== "ready") return false;
