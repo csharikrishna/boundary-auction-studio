@@ -77,8 +77,12 @@ export function registerTradeRoutes(
   },
 ): void {
   const { engine, restoreRoom, coordinator } = deps;
-  const runMutate = async <T>(roomId: string, fn: () => T|Promise<T>): Promise<T> =>
-    coordinator ? coordinator.withRoomMutation(roomId, fn) : fn();
+  const runMutate=async<T>(roomId:string,req:{headers?:Record<string,unknown>;params:Record<string,unknown>},fn:(pid:string)=>T):Promise<T>=>{
+    let pid="";
+    const authorize=async()=>{pid=await readPid(req);if(!pid)throw new Error("Join a franchise before trading.");};
+    if(coordinator)return coordinator.withTradeMutation(roomId,()=>fn(pid),authorize);
+    await authorize();return fn(pid);
+  };
 
   const ensureRoom = async (rawRoomId: string | string[] | undefined) => {
     const roomId = String(rawRoomId || "");
@@ -96,7 +100,7 @@ export function registerTradeRoutes(
     const parsed = listSchema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Provide valid sellerTeamCode, playerId, and askingPriceLakh." });
     const roomId = await ensureRoom(req.params.roomId);
-    try { res.status(201).json(await runMutate(roomId, async () => engine.listPlayerForTrade(roomId, { ...parsed.data, participantId: await readPid(req, parsed.data.participantId) }))); }
+    try { res.status(201).json(await runMutate(roomId, req, (pid) => engine.listPlayerForTrade(roomId, { ...parsed.data, participantId: pid }))); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
 
@@ -105,7 +109,7 @@ export function registerTradeRoutes(
     if (!parsed.success) return res.status(400).json({ error: "Provide valid sellerTeamCode and askingPriceLakh." });
     const roomId = await ensureRoom(req.params.roomId);
     try {
-      res.json(await runMutate(roomId, async () => engine.updateTradeListingPrice(roomId, { ...parsed.data, participantId: await readPid(req, parsed.data.participantId), listingId: String(req.params.listingId || "") })));
+      res.json(await runMutate(roomId, req, (pid) => engine.updateTradeListingPrice(roomId, { ...parsed.data, participantId: pid, listingId: String(req.params.listingId || "") })));
     } catch (error) {
       res.status(409).json({ error: getErrorMessage(error) });
     }
@@ -116,7 +120,7 @@ export function registerTradeRoutes(
     if (!parsed.success) return res.status(400).json({ error: "Provide sellerTeamCode to withdraw listing." });
     const roomId = await ensureRoom(req.params.roomId);
     try {
-      res.json(await runMutate(roomId, async () => engine.cancelTradeListing(roomId, { ...parsed.data, participantId: await readPid(req, parsed.data.participantId), listingId: String(req.params.listingId || "") })));
+      res.json(await runMutate(roomId, req, (pid) => engine.cancelTradeListing(roomId, { ...parsed.data, participantId: pid, listingId: String(req.params.listingId || "") })));
     } catch (error) {
       res.status(409).json({ error: getErrorMessage(error) });
     }
@@ -127,7 +131,7 @@ export function registerTradeRoutes(
     if (!parsed.success) return res.status(400).json({ error: "Provide buyerTeamCode." });
     const roomId = await ensureRoom(req.params.roomId);
     try {
-      res.json(await runMutate(roomId, async () => engine.buyTradeListingDirect(roomId, { ...parsed.data, participantId: await readPid(req, parsed.data.participantId), listingId: String(req.params.listingId || "") })));
+      res.json(await runMutate(roomId, req, (pid) => engine.buyTradeListingDirect(roomId, { ...parsed.data, participantId: pid, listingId: String(req.params.listingId || "") })));
     } catch (error) {
       res.status(409).json({ error: getErrorMessage(error) });
     }
@@ -138,7 +142,7 @@ export function registerTradeRoutes(
     if (!parsed.success) return res.status(400).json({ error: "Provide buyerTeamCode and offerPriceLakh." });
     const roomId = await ensureRoom(req.params.roomId);
     try {
-      res.json(await runMutate(roomId, async () => engine.submitTradeOffer(roomId, { ...parsed.data, participantId: await readPid(req, parsed.data.participantId), listingId: String(req.params.listingId || "") })));
+      res.json(await runMutate(roomId, req, (pid) => engine.submitTradeOffer(roomId, { ...parsed.data, participantId: pid, listingId: String(req.params.listingId || "") })));
     } catch (error) {
       res.status(409).json({ error: getErrorMessage(error) });
     }
@@ -150,10 +154,10 @@ export function registerTradeRoutes(
     const roomId = await ensureRoom(req.params.roomId);
     try {
       res.json(
-        await runMutate(roomId, async () =>
+        await runMutate(roomId, req, (pid) =>
           engine.respondToTradeOffer(roomId, {
             ...parsed.data,
-            participantId: await readPid(req, parsed.data.participantId),
+            participantId: pid,
             listingId: String(req.params.listingId || ""),
             offerId: String(req.params.offerId || ""),
           }),
@@ -170,10 +174,10 @@ export function registerTradeRoutes(
     const roomId = await ensureRoom(req.params.roomId);
     try {
       res.json(
-        await runMutate(roomId, async () =>
+        await runMutate(roomId, req, (pid) =>
           engine.proposeSwap(roomId, {
             ...parsed.data,
-            participantId: await readPid(req, parsed.data.participantId),
+            participantId: pid,
           }),
         ),
       );
@@ -188,10 +192,10 @@ export function registerTradeRoutes(
     const roomId = await ensureRoom(req.params.roomId);
     try {
       res.json(
-        await runMutate(roomId, async () =>
+        await runMutate(roomId, req, (pid) =>
           engine.respondToSwap(roomId, {
             ...parsed.data,
-            participantId: await readPid(req, parsed.data.participantId),
+            participantId: pid,
             swapId: String(req.params.swapId || ""),
           }),
         ),

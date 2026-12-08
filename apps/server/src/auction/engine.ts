@@ -70,6 +70,7 @@ export class AuctionEngine extends EventEmitter {
   private aiValuations = new Map<string, number>();
   private aiNextActionAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
+  private stagedTrade:{roomId:string;events:EngineAuditEvent[]}|null=null;
   private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
   private lastPoolDigest = new Map<string, string>();
   private lastActivityAt = new Map<string, number>();
@@ -326,6 +327,40 @@ export class AuctionEngine extends EventEmitter {
     if (this.rooms.has(id)) return;
     if (this.rooms.size >= MAX_ACTIVE_ROOMS) throw new Error("Server room capacity reached.");
     this.applySnapshotInternal(snapshotData, true);
+  }
+
+  /**
+   * Execute a synchronous trading command against isolated room/ledger copies.
+   * Never expose uncommitted ownership or financial state to readers or listeners.
+   */
+  prepareTradeMutation<T>(roomId:string,fn:()=>T):{result:T;snapshot:PersistedRoomSnapshot|null;events:EngineAuditEvent[];beforeVersion:number}{
+    const id=roomId.toUpperCase(),original=this.requireRoom(id),ledger=this.purchases.get(id)||[];
+    if(this.stagedTrade)throw new Error("Nested trade mutation is not supported.");
+    const beforeVersion=original.version||0,digest=this.lastPoolDigest.get(id),events:EngineAuditEvent[]=[];
+    this.rooms.set(id,structuredClone(original));
+    this.purchases.set(id,structuredClone(ledger));
+    this.stagedTrade={roomId:id,events};
+    try{
+      const result=fn();
+      if(result&&typeof (result as {then?:unknown}).then==="function")throw new Error("Trade domain commands must be synchronous.");
+      const snapshot=this.getRoomVersion(id)!==beforeVersion?this.exportRoomSnapshot(id):null;
+      return {result,snapshot,events,beforeVersion};
+    }finally{
+      this.stagedTrade=null;
+      this.rooms.set(id,original);
+      this.purchases.set(id,ledger);
+      if(digest===undefined)this.lastPoolDigest.delete(id);else this.lastPoolDigest.set(id,digest);
+      this.invalidatePoolCache(id);
+    }
+  }
+
+  commitPreparedTrade(prepared:{snapshot:PersistedRoomSnapshot;events:EngineAuditEvent[];beforeVersion:number},persistEvent=true):void{
+    const id=prepared.snapshot.state.roomId;
+    if(this.getRoomVersion(id)!==prepared.beforeVersion)throw new Error("Room changed during trade storage confirmation; recovery required.");
+    this.applySnapshotInternal(prepared.snapshot,false);
+    for(const event of prepared.events)this.emit("auditEvent",event);
+    this.emit("update",id,this.getState(id));
+    if(persistEvent)this.emit("persist",id,this.exportRoomSnapshot(id));
   }
 
   /** Replaces local room state if a shared coordinator observes a newer snapshot version from another node. */
@@ -590,6 +625,7 @@ export class AuctionEngine extends EventEmitter {
     // Release any previous team held by this participant
     for (const team of state.teams) {
       if (team.ownerParticipantId === participantId && team.code !== teamCode) {
+        invalidateTeamTrades(state,team.code);
         team.ownerName = null;
         team.ownerParticipantId = null;
         team.isAiControlled = Boolean(state.settings.aiBotsEnabled);
@@ -1427,6 +1463,7 @@ export class AuctionEngine extends EventEmitter {
       eventType === "AUCTION_COMPLETED" ||
       eventType === "PARTICIPANT_JOINED" ||
       eventType === "PARTICIPANT_REVOKED" ||
+      eventType.startsWith("TRADE_") || eventType.startsWith("SWAP_") ||
       (state.version || 0) % 25 === 0;
     const attachSnapshot = includeSnapshot && isMilestoneSnapshot;
     const event: EngineAuditEvent = {
@@ -1437,7 +1474,8 @@ export class AuctionEngine extends EventEmitter {
       payload,
       ...(attachSnapshot ? { snapshot: this.exportRoomSnapshot(state.roomId) ?? undefined } : {}),
     };
-    this.emit("auditEvent", event);
+    if(this.stagedTrade?.roomId===state.roomId)this.stagedTrade.events.push(event);
+    else this.emit("auditEvent", event);
   }
 
   private addEvent(
@@ -1516,6 +1554,7 @@ export class AuctionEngine extends EventEmitter {
       state.poolVersion = (state.poolVersion || 1) + 1;
       this.invalidatePoolCache(state.roomId);
     }
+    if(this.stagedTrade?.roomId===state.roomId)return;
     if (this.pendingPublishRooms.has(state.roomId)) return;
     this.pendingPublishRooms.add(state.roomId);
     queueMicrotask(() => {

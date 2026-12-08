@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import {isDeepStrictEqual} from "node:util";
 import type { Server } from "socket.io";
 import type { AuctionEngine, EngineAuditEvent, PersistedRoomSnapshot } from "../auction/engine.js";
 import { getParticipantTokenId } from "./participantSession.js";
@@ -23,6 +24,8 @@ export type CoordinatorFanoutMessage = {
 export class RoomCoordinator {
   readonly instanceId: string;
   private draining=false;
+  // An ambiguous commit must not permit another mutation to overwrite its possible result.
+  private blockedTradeRooms=new Set<string>();
   beginDrain(): void { this.draining=true; }
   async waitForMutations(): Promise<void> { await Promise.allSettled([...this.localChains.values()]); }
   private localChains = new Map<string, Promise<unknown>>();
@@ -141,15 +144,20 @@ export class RoomCoordinator {
   }
 
   /** Serializes a room mutation locally and across instances via Redis lock + version barrier. */
+  async withTradeMutation<T>(roomId:string,fn:()=>T,authorize?:()=>Promise<void>):Promise<T>{
+    return this.withRoomMutation(roomId,fn,{trade:true,authorize});
+  }
+
   async withRoomMutation<T>(
     roomId: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean },
+    opts?: { skipPreRead?: boolean; trade?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
     if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
     if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
     if(this.draining) throw new Error("Server is restarting; retry shortly.");
     const id = roomId.trim().toUpperCase();
+    if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
     const prev = this.localChains.get(id) || Promise.resolve();
     const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn, opts));
     this.localChains.set(id, task);
@@ -163,7 +171,7 @@ export class RoomCoordinator {
   private async runLockedMutation<T>(
     id: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean },
+    opts?: { skipPreRead?: boolean; trade?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
@@ -184,10 +192,43 @@ export class RoomCoordinator {
     }
 
     try {
+      if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
       if (!opts?.skipPreRead) {
         const sharedSnap = this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(`boundary:room:${id}`) : await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
         if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
           this.deps.engine.replaceRoomSnapshot(sharedSnap);
+        }
+      }
+      await opts?.authorize?.();
+      if(opts?.trade){
+        const prepared=this.deps.engine.prepareTradeMutation(id,fn as ()=>T);
+        if(!prepared.snapshot)return prepared.result;
+        const snapshot=prepared.snapshot;
+        const durable=this.deps.supabase.enabled&&!snapshot.state.settings.isTestRoom&&id!=="TEST";
+        let dbCommitted=false;
+        try{
+          if(durable){
+            if(!this.deps.supabase.commitTradeSnapshot)throw new Error("Trade storage contract unavailable.");
+            try{
+              dbCommitted=await this.deps.supabase.commitTradeSnapshot(id,prepared.beforeVersion,snapshot);
+              if(!dbCommitted)throw new Error("Trade snapshot rejected by storage.");
+            }catch(error){
+              // A lost HTTP reply may conceal a successful commit. Check the exact stored snapshot.
+              const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id).catch(()=>null);
+              dbCommitted=isDeepStrictEqual(stored,JSON.parse(JSON.stringify(snapshot)));
+              if(!dbCommitted)throw error;
+            }
+          }
+          if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,snapshot,6*3600))throw new Error("Shared trade confirmation failed.");}
+          else await this.deps.cache.setJson(`boundary:room:${id}`,snapshot,6*3600);
+          this.deps.engine.commitPreparedTrade({...prepared,snapshot},!durable);
+          return prepared.result;
+        }catch(error){
+          this.blockedTradeRooms.add(id);
+          // Do not publish a merely staged transaction. A positively verified DB commit is recoverable.
+          if(dbCommitted&&this.deps.engine.getRoomVersion(id)===prepared.beforeVersion)this.deps.engine.commitPreparedTrade({...prepared,snapshot},false);
+          console.error("Trade storage confirmation failed:",id,error instanceof Error?error.message:"unknown");
+          throw new Error("Trade outcome requires storage recovery. Check room status; do not submit a new transaction.");
         }
       }
       const before=this.deps.engine.getRoomVersion(id);
@@ -222,17 +263,10 @@ export class RoomCoordinator {
         continue;
       }
       this.tickBusyRooms.add(id);
-      const wasHeld = this.tickLeasesUntil.has(id);
       void (async () => {
         try {
           const granted = await this.deps.cache.acquireOrRenewLease(`boundary:ticklease:${id}`, this.instanceId, 8000);
           if (granted) {
-            if (!wasHeld) {
-              const sharedSnap = await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
-              if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
-                this.deps.engine.replaceRoomSnapshot(sharedSnap);
-              }
-            }
             this.tickLeasesUntil.set(id, Date.now() + 3000);
             await this.withRoomMutation(id,()=>this.deps.engine.tickRoom(id,Date.now())).catch(()=>undefined);
           } else {
@@ -243,7 +277,7 @@ export class RoomCoordinator {
         }
       })();
     }
-    this.deps.engine.sweepIdleRooms(now);
+    if(this.localChains.size===0)this.deps.engine.sweepIdleRooms(now);
   }
 
   async close(): Promise<void> {

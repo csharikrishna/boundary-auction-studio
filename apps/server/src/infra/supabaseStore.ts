@@ -20,6 +20,7 @@ export interface SupabaseStore {
   isRoomExpired?(id:string):Promise<boolean>;
   loadLatestCheckpoint?<T>(id:string):Promise<T|null>;
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
+  commitTradeSnapshot?(roomId:string,expectedVersion:number,snapshot:unknown):Promise<boolean>;
   loadRoomSnapshot<T>(roomId: string): Promise<T | null>;
   appendRoomEvent(entry: {
     roomId: string;
@@ -136,6 +137,10 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     async cleanupArchives() {
       const res=await checkedFetch(restRoot+'/rpc/cleanup_auction_archives',{method:'POST',headers:headers(),body:'{}'});
       return (await res.json()) as string[];
+    },
+    async commitTradeSnapshot(roomId,expectedVersion,snapshot){
+      const response=await checkedFetch(restRoot+'/rpc/commit_trade_snapshot',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:roomId,p_expected_version:expectedVersion,p_snapshot:snapshot})});
+      return (await response.json())===true;
     },
     async saveRoomSnapshot(roomId, snapshot, status) {
       const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
