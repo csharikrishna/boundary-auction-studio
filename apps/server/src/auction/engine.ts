@@ -71,6 +71,7 @@ export class AuctionEngine extends EventEmitter {
   private lastPoolDigest = new Map<string, string>();
   private lastActivityAt = new Map<string, number>();
   private lastDisconnectAt = new Map<string, number>();
+  private roomCreatedAt = new Map<string, number>();
   private lastSweepAt = 0;
   private webhookInFlight = 0;
   private roomPasscodes = new Map<string, string>();
@@ -116,6 +117,7 @@ export class AuctionEngine extends EventEmitter {
       autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,
       aiBotsEnabled: Boolean(settings.aiBotsEnabled),
       isPrivate: Boolean(settings.isPrivate),
+      isTestRoom: Boolean(settings.isTestRoom) || normalizedId === "TEST",
       webhookUrl: isAllowedWebhookDestination(settings.webhookUrl) ? settings.webhookUrl : undefined,
     };
     if (normalizedSettings.isPrivate && opts?.passcodeHash) {
@@ -188,6 +190,7 @@ export class AuctionEngine extends EventEmitter {
     this.purchases.set(normalizedId, []);
     this.unsold.set(normalizedId, []);
     this.totalBidsByRoom.set(normalizedId, 0);
+    this.roomCreatedAt.set(normalizedId, Date.now());
     this.addEvent(normalizedId, "ROOM_CREATED", `Room ${normalizedId} is ready for franchises.`);
     const initialSnap = this.exportRoomSnapshot(normalizedId);
     this.emit("persist", normalizedId, initialSnap);
@@ -233,6 +236,7 @@ export class AuctionEngine extends EventEmitter {
     this.pendingPublishRooms.delete(id);
     this.lastActivityAt.delete(id);
     this.lastDisconnectAt.delete(id);
+    this.roomCreatedAt.delete(id);
     this.roomPasscodes.delete(id);
     this.invalidatePoolCache(id);
     this.emit("evict", id);
@@ -245,16 +249,23 @@ export class AuctionEngine extends EventEmitter {
    */
   sweepIdleRooms(
     now = Date.now(),
-    opts?: { idleTtlMs?: number; aiPauseMs?: number },
+    opts?: { idleTtlMs?: number; aiPauseMs?: number; testTtlMs?: number },
   ): string[] {
     const idleTtlMs = opts?.idleTtlMs ?? IDLE_ROOM_TTL_MS;
     const aiPauseMs = opts?.aiPauseMs ?? EMPTY_AI_PAUSE_MS;
+    const testTtlMs = opts?.testTtlMs ?? 60 * 60 * 1000;
     const evicted: string[] = [];
 
     for (const [roomId, state] of [...this.rooms.entries()]) {
       if (roomId === "STARTER") continue;
       const participants = state.participants || [];
       const connectedCount = participants.filter((p) => p.connected).length;
+      const createdAt = this.roomCreatedAt.get(roomId) ?? this.lastActivityAt.get(roomId) ?? now;
+      const isTest = Boolean(state.settings.isTestRoom) || roomId === "TEST";
+      if (isTest && connectedCount < 3 && now - createdAt >= testTtlMs) {
+        if (this.evictRoom(roomId)) evicted.push(roomId);
+        continue;
+      }
       if (connectedCount > 0) {
         this.lastDisconnectAt.delete(roomId);
         continue;
@@ -347,6 +358,7 @@ export class AuctionEngine extends EventEmitter {
     this.purchases.set(id, structuredClone(snapshotData.purchases || []));
     this.unsold.set(id, [...(snapshotData.unsoldIndices || [])]);
     this.totalBidsByRoom.set(id, snapshotData.totalBids || 0);
+    if (!this.roomCreatedAt.has(id)) this.roomCreatedAt.set(id, Date.now());
     this.invalidatePoolCache(id);
     this.touchRoom(id);
   }
@@ -583,6 +595,22 @@ export class AuctionEngine extends EventEmitter {
     targetTeam.isAiControlled = false;
 
     const existing = participants.find((item) => item.id === participantId);
+    // Mid-game joiner fairness: when a new manager claims an untouched team after the auction
+    // has already progressed, calibrate their purse to the average remaining purse of active teams.
+    let calibratedPurseNote = "";
+    if (!existing && state.status !== "waiting" && targetTeam.spentLakh === 0 && targetTeam.squad.length === 0) {
+      const activePeers = state.teams.filter(
+        (t) => t.code !== targetTeam.code && (t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0),
+      );
+      if (activePeers.some((t) => t.spentLakh > 0 || t.squad.length > 0)) {
+        const avgRemaining = activePeers.reduce((sum, t) => sum + t.purseLakh, 0) / activePeers.length;
+        const fairPurse = Math.min(targetTeam.purseLakh, Math.max(200, Math.round(avgRemaining / 5) * 5));
+        if (fairPurse < targetTeam.purseLakh) {
+          targetTeam.purseLakh = fairPurse;
+          calibratedPurseNote = ` Starting purse calibrated to ₹${(fairPurse / 100).toFixed(2)} Cr (room average).`;
+        }
+      }
+    }
     if (existing) {
       existing.name = managerName;
       existing.teamCode = teamCode;
@@ -600,7 +628,7 @@ export class AuctionEngine extends EventEmitter {
       });
     }
 
-    this.addEvent(id, "TEAM_SELECTED", `${managerName} selected ${targetTeam.name} (${targetTeam.code}).`, {
+    this.addEvent(id, "TEAM_SELECTED", `${managerName} selected ${targetTeam.name} (${targetTeam.code}).${calibratedPurseNote}`, {
       teamCode: targetTeam.code,
     });
     this.publish(id);

@@ -39,9 +39,22 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   } = ctrl;
 
   const [linkCopied, setLinkCopied] = useState(false);
+  const [showJoinInLive, setShowJoinInLive] = useState(false);
 
   if (!room) return null;
   const hasOpenTeam = room.teams.some((t) => !t.ownerParticipantId);
+  const isLiveSpectator = !myParticipant && room.status !== "waiting" && room.status !== "complete";
+  const activePeers = room.teams.filter((t) => t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0);
+  const hasRoomSpend = activePeers.some((t) => t.spentLakh > 0 || t.squad.length > 0);
+  const fairMidJoinLakh = hasRoomSpend
+    ? Math.min(
+        room.settings.startingPurseLakh,
+        Math.max(200, Math.round(activePeers.reduce((s, t) => s + t.purseLakh, 0) / activePeers.length / 5) * 5),
+      )
+    : null;
+  const topPurseTeam = [...room.teams].sort((a, b) => b.purseLakh - a.purseLakh)[0];
+  const topSale = room.stats?.topSale;
+  const liveManagers = room.teams.filter((t) => Boolean(t.ownerParticipantId)).length;
 
   const handleCopyShareLink = () => {
     void copyText(shareUrl, "Shareable room link copied!");
@@ -52,20 +65,61 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   return (
     <>
       {!myParticipant && room.status !== "complete" && (
-        <section className={`arena-card join-gate-card ${!hasOpenTeam&&room.status!=="waiting"?"spectator-compact":""}`}>
-          {!hasOpenTeam ? (
-            <div className="join-gate-head">
-              <h2>Spectator mode · Room {room.roomId}</h2>
-              <p>
-                Watch live bidding and inspect squads. No manager controls.
-              </p>
+        <section className={`arena-card join-gate-card ${isLiveSpectator && !showJoinInLive ? "spectator-compact" : ""}`}>
+          {isLiveSpectator && !showJoinInLive ? (
+            <div className="spectator-broadcast-bar">
+              <div className="spectator-broadcast-head">
+                <div>
+                  <span className="spectator-live-pill">LIVE SPECTATOR · ROOM {room.roomId}</span>
+                  <strong>Watching live auction ({liveManagers}/{room.teams.length} managers)</strong>
+                </div>
+                <div className="spectator-nav-actions">
+                  <button type="button" className="secondary-button" onClick={() => { ctrl.setDesktopSection("analytics"); ctrl.setActiveTab("analytics"); }}>
+                    Analytics
+                  </button>
+                  <button type="button" className="secondary-button" onClick={() => { ctrl.setDesktopSection("squads"); ctrl.setActiveTab("squads"); }}>
+                    Squads
+                  </button>
+                  <button type="button" className="secondary-button" onClick={() => { ctrl.setDesktopSection("pool"); ctrl.setActiveTab("pool"); }}>
+                    Pool ({room.stats?.remainingCount ?? 0})
+                  </button>
+                  {hasOpenTeam && (
+                    <button type="button" className="primary-cta" onClick={() => setShowJoinInLive(true)}>
+                      Claim Open Seat
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="spectator-insights-strip">
+                {topSale && (
+                  <span className="spectator-stat-chip">
+                    Top Buy: <b>{topSale.playerName}</b> → {topSale.teamCode} ({formatMoney(topSale.priceLakh)})
+                  </span>
+                )}
+                {topPurseTeam && (
+                  <span className="spectator-stat-chip">
+                    Richest Purse: <b>{topPurseTeam.code}</b> ({formatMoney(topPurseTeam.purseLakh)})
+                  </span>
+                )}
+                <span className="spectator-stat-chip">
+                  Total Bids: <b>{room.stats?.totalBids ?? 0}</b> · Sold: <b>{room.stats?.soldCount ?? 0}</b>
+                </span>
+              </div>
             </div>
           ) : (
             <>
               <div className="join-gate-head">
-                <h2>Choose Your Franchise Table</h2>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h2>Choose Your Franchise Table</h2>
+                  {isLiveSpectator && (
+                    <button type="button" className="secondary-button" onClick={() => setShowJoinInLive(false)}>
+                      Back to Spectator View
+                    </button>
+                  )}
+                </div>
                 <p>
                   Pick an open team and set your unique manager name for Room <strong>{room.roomId}</strong>.
+                  {fairMidJoinLakh !== null && ` Mid-game fairness: untouched teams start with ${formatMoney(fairMidJoinLakh)} (room average remaining purse).`}
                 </p>
               </div>
               <form onSubmit={handleJoinTeam} className="join-gate-form">

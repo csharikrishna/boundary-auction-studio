@@ -82,3 +82,24 @@ test("sold trades are preserved in archive projection even after >60 cancelled l
  assert.equal(archive.trades.length,1);
  assert.equal(archive.trades[0].player,lot.player.name);
 });
+test("mid-game joiner purse is calibrated to active peers average and test rooms expire after 1h when <3 connected",async()=>{
+ const engine=new AuctionEngine(await new DataRepository().load());
+ engine.createRoom("MID01",{bidTimerSeconds:20,startingPurseLakh:12000,bidIncrementLakh:25,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick",aiBotsEnabled:false});
+ engine.joinRoom("MID01",{managerName:"P1",teamCode:"CSK",participantId:"p1"});
+ engine.joinRoom("MID01",{managerName:"P2",teamCode:"MI",participantId:"p2"});
+ engine.start("MID01","p1");
+ const lot=engine.getState("MID01").currentAuction!;
+ engine.bid("MID01","CSK","p1",{playerId:lot.player.id,amountLakh:lot.nextBidLakh!});
+ engine.tickRoom("MID01",engine.getState("MID01").currentAuction!.deadlineAt+5000);
+ const late=engine.joinRoom("MID01",{managerName:"Late",teamCode:"RCB",participantId:"p3"});
+ const rcb=late.teams.find(t=>t.code==="RCB")!;
+ assert.ok(rcb.purseLakh<12000,"late joiner should not get full 120Cr");
+ assert.equal(rcb.purseLakh,12000-Math.round((lot.nextBidLakh!/2)/5)*5);
+
+ engine.createRoom("TEST",{bidTimerSeconds:10,startingPurseLakh:12000,bidIncrementLakh:20,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick",aiBotsEnabled:false,isTestRoom:true});
+ engine.joinRoom("TEST",{managerName:"One",teamCode:"CSK",participantId:"t1",connected:true});
+ engine.joinRoom("TEST",{managerName:"Two",teamCode:"MI",participantId:"t2",connected:true});
+ const future=Date.now()+61*60*1000;
+ assert.deepEqual(engine.sweepIdleRooms(future,{testTtlMs:60*60*1000}),["TEST"]);
+ assert.equal(engine.hasRoom("TEST"),false);
+});

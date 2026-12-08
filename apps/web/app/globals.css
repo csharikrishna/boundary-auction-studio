@@ -327,3 +327,10 @@ h1 em { font-style: normal; color: var(--accent); }
 .archive-player-meta small {font-size:11px;color:var(--muted);}
 .archive-player-price {font-weight:800;font-size:12px;color:var(--accent);white-space:nowrap;}
 .archive-xi-badge {display:inline-flex;align-items:center;padding:2px 6px;border-radius:999px;font-size:10px;font-weight:800;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 32%,transparent);margin-left:6px;}
+.spectator-broadcast-bar {display:flex;flex-direction:column;gap:8px;}
+.spectator-broadcast-head {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+.spectator-live-pill {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;letter-spacing:.05em;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);margin-right:8px;}
+.spectator-nav-actions {display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.spectator-insights-strip {display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.spectator-stat-chip {font-size:11px;padding:4px 9px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);color:var(--muted);}
+.spectator-stat-chip b {color:var(--text);}

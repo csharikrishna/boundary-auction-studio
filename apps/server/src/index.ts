@@ -93,11 +93,16 @@ async function flushRoom(roomId: string): Promise<void> {
 }
 engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
   if (!snap) return;
-  void cache.setJson("boundary:room:" + roomId, snap, snap.state.status==="complete"?1200:6 * 3600);
-  if (supabase.enabled) {
+  const isTest = Boolean(snap.state.settings.isTestRoom) || roomId === "TEST";
+  void cache.setJson("boundary:room:" + roomId, snap, isTest ? 3600 : snap.state.status==="complete"?1200:6 * 3600);
+  if (supabase.enabled && !isTest) {
     dirty.set(roomId, snap);
     if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
   }
+});
+engine.on("evict", (roomId: string) => {
+  dirty.delete(roomId);
+  void cache.del("boundary:room:" + roomId);
 });
 // Durable append-only audit event queue with non-blocking retry.
 const pendingEvents: EngineAuditEvent[] = [];
@@ -200,7 +205,7 @@ const coordinator = new RoomCoordinator({
   supabase,
   canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
   onAuditEvent: (event) => {
-    if (!supabase.enabled) return;
+    if (!supabase.enabled || event.roomId === "TEST" || engine.exportRoomSnapshot(event.roomId)?.state.settings.isTestRoom) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
     pendingEvents.push(event);
     if (!eventFlushInFlight && Date.now()>=nextEventRetryAt && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {

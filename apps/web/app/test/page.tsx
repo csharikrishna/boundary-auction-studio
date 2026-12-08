@@ -21,6 +21,7 @@ async function createQuickTestRoom(preferredId?: string) {
     autoAdvanceSeconds: 3,
     aiBotsEnabled: false,
     isPrivate: false,
+    isTestRoom: true,
   });
 }
 

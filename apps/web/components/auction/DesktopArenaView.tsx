@@ -39,7 +39,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
   const extraUpcoming = Math.max(0, liveStats.remainingCount - stackUpcoming.length);
 
   return (
-    <main className={`desk-arena-shell ${isLiveRunning&&desktopSection==="live"&&(myParticipant||room.teams.every(t=>t.ownerParticipantId))?"desk-live-fit":""}`} data-theme={theme}>
+    <main className={`desk-arena-shell ${isLiveRunning&&desktopSection==="live"?"desk-live-fit":""}`} data-theme={theme}>
       <RoomHeader ctrl={ctrl} variant="desktop" />
 
       {desktopSection !== "live" && isLiveRunning && auction && activePlayer && (

@@ -214,6 +214,7 @@ export type RoomSettings = {
   autoAdvanceSeconds?: number;
   aiBotsEnabled?: boolean;
   isPrivate?: boolean;
+  isTestRoom?: boolean;
   webhookUrl?: string;
   extraTeams?: CustomTeamConfig[];
 };

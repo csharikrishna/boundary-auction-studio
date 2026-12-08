@@ -38,6 +38,7 @@ const roomCreateSchema = z.object({
   autoAdvanceSeconds: z.number().int().min(0).max(15).default(3),
   aiBotsEnabled: z.boolean().default(false),
   isPrivate: z.boolean().default(false),
+  isTestRoom: z.boolean().default(false),
   roomPasscode: z.string().trim().min(4).max(32).optional().or(z.literal("")),
   webhookUrl: z
     .string()
@@ -392,7 +393,8 @@ export function registerRoomRoutes(
         return res.status(429).json({ error: "Too many rooms created recently. Please wait a few minutes." });
       }
       const mutationStarted = performance.now();
-      if (supabase.enabled) {
+      const isTestRoom = Boolean(parsed.data.isTestRoom) || roomId.trim().toUpperCase() === "TEST";
+      if (supabase.enabled && !isTestRoom) {
         if (!supabase.reserveRoomCode) throw new Error("Room reservation unavailable.");
         let reserved=false;
         for(let i=0;i<5;i++){if(await supabase.reserveRoomCode(roomId.trim().toUpperCase())){reserved=true;break;} if(parsed.data.roomId)break; roomId=generateRoomCode();}
@@ -416,6 +418,7 @@ export function registerRoomRoutes(
               autoAdvanceSeconds: parsed.data.autoAdvanceSeconds,
               aiBotsEnabled: parsed.data.aiBotsEnabled,
               isPrivate: parsed.data.isPrivate,
+              isTestRoom,
               webhookUrl: parsed.data.webhookUrl || undefined,
               extraTeams: parsed.data.extraTeams,
             },

@@ -229,6 +229,7 @@ export const api = {
     autoAdvanceSeconds: number;
     aiBotsEnabled: boolean;
     isPrivate?: boolean;
+    isTestRoom?: boolean;
     roomPasscode?: string;
     webhookUrl?: string;
     extraTeams?: CustomTeamConfig[];
