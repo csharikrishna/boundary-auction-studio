@@ -116,7 +116,7 @@ export class VoiceClient {
     socket.on("voice:notice",(message:string)=>{this.update({error:message});});
     socket.on("voice:invite",(invite:Invite)=>{this.update({invite});});
     socket.connect();
-    this.timer=setInterval(()=>{if(this.retryReceiverAt && Date.now()>=this.retryReceiverAt)this.scheduleSync();if(!document.hidden)void this.sampleStats();},2000);
+    this.timer=setInterval(()=>{if(this.retryReceiverAt && Date.now()>=this.retryReceiverAt){this.retryReceiverAt=0;this.scheduleSync();}if(!document.hidden)void this.sampleStats();},2000);
   }
   private stopMic() {
     this.holding=false; this.capture?.getTracks().forEach(track=>track.stop()); this.capture=null;
@@ -182,13 +182,13 @@ export class VoiceClient {
     if(value){this.stopMic();this.setSpeaker(false);await this.run(()=>this.rpc("unpublish")).catch(e=>this.error(e));}
     else this.setSpeaker(true); // Never reactivate microphone automatically.
   }
-  setSpeaker(value:boolean){if(value&&this.state.deafened)return;this.update({speaker:value});for(const [id,p] of this.peers)p.audio.muted=!value||this.isMuted(id);this.scheduleSync();}
+  setSpeaker(value:boolean){if(value&&this.state.deafened)return;this.update({speaker:value});for(const [id,p] of this.peers)p.audio.muted=this.desiredTracks().get(id)!==p.publicationId;this.scheduleSync();}
   private muteKey(id:string){return this.state.members.find(m=>m.id===id)?.seat||id;}
   isMuted(id:string){return this.state.muted.includes(this.muteKey(id));}
   toggleMute(id:string){
     const key=this.muteKey(id);
     const muted=this.state.muted.includes(key)?this.state.muted.filter(x=>x!==key):[...this.state.muted,key].slice(-64);
-    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=!this.state.speaker||muted.includes(key);this.scheduleSync();
+    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=this.desiredTracks().get(id)!==p.publicationId;this.scheduleSync();
   }
   volume(id:string,value:number){const volume=Math.min(1,Math.max(0,value));this.update({volumes:{...this.state.volumes,[id]:volume}});const p=this.peers.get(id);if(p)p.audio.volume=volume;}
   setInput(id:string){this.input=id;}
@@ -251,7 +251,7 @@ export class VoiceClient {
         const result=await this.rpc("receive-update",{desired:[...desired].map(([target,publicationId])=>({target,publicationId}))});
         if(generation!==this.generation||attempt!==this.receiverAttempt)return;
         if(result.resetRequired){
-          this.closeReceiver();await this.rpc("receive-reset");return;
+          this.closeReceiver();try{await this.rpc("receive-reset");}catch(e){this.error(e);this.leave(false);}return;
         }
         const tracks=result.tracks as Array<{target:string;mid:string;publicationId:string}>;
         if(!Array.isArray(tracks)||tracks.length!==desired.size||new Set(tracks.map(t=>t.mid)).size!==tracks.length||new Set(tracks.map(t=>t.target)).size!==tracks.length||tracks.some(t=>desired.get(t.target)!==t.publicationId))throw new Error("Invalid audio allocation.");
@@ -271,10 +271,11 @@ export class VoiceClient {
         }
         if(generation!==this.generation||attempt!==this.receiverAttempt)return;
         // Reuse inactive transceivers when the SFU does not need another offer.
+        const wanted=this.desiredTracks(),transceivers=new Map(pc.getTransceivers().map(t=>[t.mid,t]));
         for(const [id,peer] of this.peers){
-          const transceiver=pc.getTransceivers().find(t=>t.mid===peer.mid);
+          const transceiver=transceivers.get(peer.mid);
           if(transceiver?.receiver.track&&!peer.audio.srcObject){peer.audio.srcObject=new MediaStream([transceiver.receiver.track]);void peer.audio.play().catch(()=>this.update({playbackBlocked:true}));}
-          peer.audio.muted=this.desiredTracks().get(id)!==peer.publicationId;
+          peer.audio.muted=wanted.get(id)!==peer.publicationId;
         }
         void waitConnected(pc).catch(e=>{
           if(generation!==this.generation||attempt!==this.receiverAttempt)return;
