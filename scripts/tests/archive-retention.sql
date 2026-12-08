@@ -71,3 +71,30 @@ begin
  if public.reserve_auction_room_code('RECON01') then raise exception 'room code reused'; end if;
 end $$;
 rollback;
+
+-- Compact bid checkpoint must reconstruct the exact durable snapshot, reject
+-- stale/conflicting versions and never modify the ownership ledger.
+begin;
+do $$
+declare base jsonb:='{"state":{"roomId":"BIDQA01","status":"active","version":1,"paused":false,"currentAuction":{"player":{"id":"p1"},"status":"active","currentBidLakh":100},"events":[],"auctionBidCounts":{},"teams":[{"code":"CSK","purseLakh":12000}]},"purchases":[{"playerId":"p2","playerName":"Test","teamCode":"MI","priceLakh":200,"bidCount":1}],"queue":[{"id":"p1"}],"totalBids":0}'::jsonb;
+ patch jsonb:='{"version":2,"currentAuction":{"player":{"id":"p1"},"status":"active","currentBidLakh":125},"events":[{"id":"b1"}],"auctionBidCounts":{"CSK":1}}'::jsonb;
+ expected jsonb;
+ before_tid tid;
+ after_tid tid;
+begin
+ if not public.reserve_auction_room_code('BIDQA01') then raise exception 'reservation failed'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',base,14)<>'stored' then raise exception 'checked base failed'; end if;
+ select ctid into strict before_tid from public.auction_purchases where room_id='BIDQA01' and player_id='p2';
+ expected:=jsonb_set(jsonb_set(base,'{state}',(base->'state') || patch),'{totalBids}','1');
+ if not public.save_auction_bid_checkpoint('BIDQA01',1,2,patch,1) then raise exception 'compact save failed'; end if;
+ if not exists(select 1 from public.auction_rooms where room_id='BIDQA01' and snapshot_json=expected) then raise exception 'compact snapshot differs from full snapshot'; end if;
+ select ctid into strict after_tid from public.auction_purchases where room_id='BIDQA01' and player_id='p2';
+ if before_tid is distinct from after_tid then raise exception 'compact write touched purchases'; end if;
+ if public.save_auction_bid_checkpoint('BIDQA01',1,2,patch,1) then raise exception 'stale compact write accepted'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',expected,14)<>'stored' then raise exception 'lost-response full verification failed'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',base,14)<>'superseded' then raise exception 'old full checkpoint not fenced'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',jsonb_set(expected,'{totalBids}','99'),14)<>'conflict' then raise exception 'equal-version conflict not rejected'; end if;
+ if public.save_auction_bid_checkpoint('BIDQA01',2,3,jsonb_set(patch,'{version}','3') || '{"teams":[]}',2) then raise exception 'arbitrary state patch accepted'; end if;
+ if public.save_auction_bid_checkpoint('BIDQA01',2,3,jsonb_set(jsonb_set(patch,'{version}','3'),'{currentAuction,player,id}',to_jsonb('wrong'::text)),2) then raise exception 'different lot accepted'; end if;
+end $$;
+rollback;
