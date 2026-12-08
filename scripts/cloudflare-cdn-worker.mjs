@@ -5,15 +5,16 @@
  * Deploy with: `npx wrangler deploy`
  */
 
+// Only verified public routes are eligible. Never use broad API prefix matching.
 const EDGE_API_RULES = [
-  { prefix: "/edge-api/player-images/status", ttl: 120, swr: 600 },
-  { prefix: "/edge-api/players/", ttl: 300, swr: 3600 },
-  { prefix: "/edge-api/teams", ttl: 60, swr: 300 },
-  { prefix: "/edge-api/dashboard", ttl: 30, swr: 120 },
+  { path: "/edge-api/player-images/status", ttl: 120, swr: 600 },
+  { pattern: /^\/edge-api\/players\/[^/]+\/images$/, ttl: 300, swr: 3600 },
+  { path: "/edge-api/teams", ttl: 60, swr: 300 },
+  { path: "/edge-api/dashboard", ttl: 30, swr: 120 },
 ];
 
 function matchEdgeApiRule(pathname) {
-  return EDGE_API_RULES.find((rule) => pathname === rule.prefix || pathname.startsWith(rule.prefix));
+  return EDGE_API_RULES.find((rule) => rule.path === pathname || rule.pattern?.test(pathname));
 }
 
 export default {
@@ -39,6 +40,14 @@ export default {
     }
 
     const canCache = request.method === "GET" || request.method === "HEAD";
+    const rule = isEdgeApi ? matchEdgeApiRule(url.pathname) : undefined;
+    if (!canCache) return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD, OPTIONS" } });
+    if (isEdgeApi && !rule) return new Response("Endpoint not edge-cacheable", { status: 404 });
+    // The allowlist covers only public content. Reject credentialed edge requests
+    // before looking up a shared cache entry.
+    if (isEdgeApi && ["Authorization", "Cookie", "x-admin-key", "x-participant-id", "x-room-access"].some(name => request.headers.has(name))) {
+      return new Response("Authenticated requests must use the origin API", { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
     const cache = typeof caches !== "undefined" ? caches.default : null;
     const canonicalUrl = new URL(url.toString());
     canonicalUrl.searchParams.sort();
@@ -62,7 +71,6 @@ export default {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
         });
       }
-      const rule = matchEdgeApiRule(url.pathname);
       if (!rule || !env.API_ORIGIN) {
         return new Response(JSON.stringify({ error: "Endpoint not edge-cacheable." }), {
           status: 404,
@@ -82,6 +90,13 @@ export default {
         });
       }
       const headers = new Headers(originResponse.headers);
+      const originCache = headers.get("Cache-Control") || "";
+      if (!/(?:^|,)\s*public(?:\s*,|\s*$)/i.test(originCache) || /(?:private|no-store|no-cache)/i.test(originCache) || headers.has("Set-Cookie")) {
+        headers.set("Cache-Control", "no-store");
+        headers.set("Access-Control-Allow-Origin", "*");
+        headers.set("X-Edge-Cache", "BYPASS");
+        return new Response(originResponse.body, { status: originResponse.status, headers });
+      }
       const cacheControl = `public, max-age=${rule.ttl}, stale-while-revalidate=${rule.swr}`;
       headers.set("Cache-Control", cacheControl);
       headers.set("CDN-Cache-Control", `public, max-age=${rule.ttl}`);
