@@ -6,6 +6,7 @@ import {SYSTEM_ACTOR} from "../src/auction/actor.js";
 import {RoomCoordinator} from "../src/infra/roomCoordinator.js";
 import {createCacheClient} from "../src/infra/redisCache.js";
 import {createSupabaseStore} from "../src/infra/supabaseStore.js";
+import {projectArchive,reportSheets} from "../src/exports/projection.js";
 import type {AuctionSnapshot} from "../src/types.js";
 
 const data=JSON.parse(await readFile(new URL("../../../data/auction-snapshot.json",import.meta.url),"utf8")) as AuctionSnapshot;
@@ -94,3 +95,14 @@ test("trade preparation remains private until storage confirms; ambiguous settle
   await assert.rejects(c.withRoomMutation(room,()=>{}),/uncertain/);
  }finally{await cache.close();}
 });
+
+ test("archive records both cash direction and transaction identity without exposing seat fingerprints",()=>{
+ const e=setup(),p=swapPayload(e,-300),sw=e.proposeSwap(room,p).swaps![0];
+ e.respondToSwap(room,{swapId:sw.id,actorTeamCode:"MI",action:"accept",expectedRevision:sw.revision,participantId:"p-MI"});
+ const archive=projectArchive(e.endAuction(room,SYSTEM_ACTOR),null,null),trade=archive.trades.find(t=>t.id===sw.id)!;
+ assert.equal(trade.kind,"swap");assert.equal(trade.cashPayer,"MI");assert.equal(trade.cashRecipient,"CSK");assert.equal(trade.priceLakh,300);
+ const sheets=reportSheets(archive);
+ assert.ok(sheets.find(s=>s.name==="Trades")!.rows.some(row=>row.includes(sw.id)&&row.includes(300)));
+ assert.equal(archive.teams.reduce((n,t)=>n+t.tradeNetLakh,0),0);
+ assert.equal(JSON.stringify(archive).includes("fromSeat"),false);
+ });

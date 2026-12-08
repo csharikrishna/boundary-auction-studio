@@ -303,3 +303,34 @@ test("crash recovery replays trailing append-only events onto older room snapsho
   assert.equal(recState.currentAuction?.currentBidLakh, lot.player.basePrice);
   assert.equal(recState.chat?.[0]?.message, "Recovered!");
 });
+
+
+test("durable trade barrier survives a worker losing its cache acknowledgement",async t=>{
+ const repo=new DataRepository(),snap=await repo.load(),cache=await createCacheClient("");
+ t.after(()=>cache.close());
+ const a=new AuctionEngine(snap),b=new AuctionEngine(snap);
+ a.joinRoom("STARTER",{participantId:"seller",managerName:"Seller",teamCode:"CSK"});
+ a.start("STARTER",SYSTEM_ACTOR);
+ a.bid("STARTER","CSK",SYSTEM_ACTOR);
+ const now=a.getState("STARTER").currentAuction!;
+ a.tickRoom("STARTER",now.deadlineAt+1);
+ const before=a.exportRoomSnapshot("STARTER")!;
+ const player=before.state.teams.find(t=>t.code==="CSK")!.squad[0];
+ assert.ok(player);
+ b.replaceRoomSnapshot(before);
+ await cache.setJson("boundary:room:STARTER",before);
+ let stored:PersistedRoomSnapshot|null=null;
+ const db={...createSupabaseStore("",""),enabled:true,
+  async commitTradeSnapshot(_id:string,_version:number,value:unknown){stored=JSON.parse(JSON.stringify(value));return true;},
+  async loadRoomSnapshot<T>(){return stored as T|null;}
+ };
+ const brokenCache={...cache,async setJson(){throw new Error("injected cache failure");}};
+ const first=new RoomCoordinator({engine:a,cache:brokenCache,supabase:db});
+ const second=new RoomCoordinator({engine:b,cache,supabase:db});
+ await assert.rejects(first.withTradeMutation("STARTER",()=>a.listPlayerForTrade("STARTER",{sellerTeamCode:"CSK",playerId:player.playerId,askingPriceLakh:400,participantId:"seller"})),/storage recovery/);
+ assert.equal(a.getState("STARTER").transfers?.length,0);
+ assert.ok(await cache.getPendingTrade!("STARTER"));
+ await second.withRoomMutation("STARTER",()=>undefined);
+ assert.equal(b.getState("STARTER").transfers?.length,1);
+ assert.equal(await cache.getPendingTrade!("STARTER"),null);
+});

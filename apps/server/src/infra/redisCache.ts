@@ -8,6 +8,9 @@ export interface CacheClient {
   getJson<T>(key: string): Promise<T | null>;
   getSharedJson?<T>(key:string):Promise<T|null>;
   commitRoomSnapshot?(key:string,lockKey:string,owner:string,value:unknown,ttl:number):Promise<boolean>;
+  getPendingTrade?<T>(roomId:string):Promise<T|null>;
+  markPendingTrade?(roomId:string,lockKey:string,owner:string,value:unknown):Promise<boolean>;
+  clearPendingTrade?(roomId:string,lockKey:string,owner:string):Promise<boolean>;
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
   del(key: string): Promise<void>;
   consumeRateLimit(key: string, max: number, windowMs: number): Promise<boolean>;
@@ -27,6 +30,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
   const memoryFallback = new Map<string, { raw: string; expiresAt: number }>();
   const windows = new Map<string, {count:number; until:number}>();
   const localLocks = new Map<string, { owner: string; until: number }>();
+  const pendingTrades=new Map<string,string>();
+  const ownsLocalLock=(key:string,owner:string)=>{const l=localLocks.get(key);return !!l&&l.owner===owner&&l.until>Date.now();};
   const localRevoked = new Map<string, number>();
   const localBus = new EventEmitter();
   localBus.setMaxListeners(100);
@@ -103,6 +108,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     return {
       mode: "memory",
       isConnected: () => true,
+      async getPendingTrade<T>(id:string){const raw=pendingTrades.get(id);return raw?JSON.parse(raw) as T:null;},
+      async markPendingTrade(id,key,owner,value){if(!ownsLocalLock(key,owner)||pendingTrades.has(id))return false;pendingTrades.set(id,JSON.stringify(value));return true;},
+      async clearPendingTrade(id,key,owner){if(!ownsLocalLock(key,owner))return false;pendingTrades.delete(id);return true;},
       async getJson<T>(key: string) {
         return memGet<T>(key);
       },
@@ -130,6 +138,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         memoryFallback.clear();
         windows.clear();
         localLocks.clear();
+        pendingTrades.clear();
         localRevoked.clear();
         localBus.removeAllListeners();
       },
@@ -165,6 +174,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
   return {
     mode: "redis",
     isConnected: () => ready && client.status === "ready",
+    async getPendingTrade<T>(id:string){if(!ready||client.status!=="ready")throw new Error("Shared coordination unavailable.");const raw=await client.get(`boundary:trade-pending:${id}`);return raw?JSON.parse(raw) as T:null;},
+    async markPendingTrade(id,key,owner,value){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('EXISTS',KEYS[2])==1 then return 0 end; redis.call('SET',KEYS[2],ARGV[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner,JSON.stringify(value)))===1;},
+    async clearPendingTrade(id,key,owner){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('DEL',KEYS[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner))===1;},
     async getSharedJson<T>(key:string){if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");const raw=await client.get(key);return raw?JSON.parse(raw) as T:null;},
     async commitRoomSnapshot(key,lockKey,owner,value,ttl){
       if(!ready||client.status!=="ready")return false;

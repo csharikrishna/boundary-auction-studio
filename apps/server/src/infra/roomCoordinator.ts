@@ -24,7 +24,7 @@ export type CoordinatorFanoutMessage = {
 export class RoomCoordinator {
   readonly instanceId: string;
   private draining=false;
-  // An ambiguous commit must not permit another mutation to overwrite its possible result.
+  // Non-durable mode has no database from which to reconcile an ambiguous outcome.
   private blockedTradeRooms=new Set<string>();
   beginDrain(): void { this.draining=true; }
   async waitForMutations(): Promise<void> { await Promise.allSettled([...this.localChains.values()]); }
@@ -193,6 +193,19 @@ export class RoomCoordinator {
 
     try {
       if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
+      // Shared recovery barrier: a different node must not overwrite a committed trade
+      // if its original worker crashed before advancing the Redis snapshot.
+      const pending=await this.deps.cache.getPendingTrade?.<PersistedRoomSnapshot>(id);
+      if(pending){
+        const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
+        if(!isDeepStrictEqual(stored,pending))throw new Error("Trade outcome is uncertain. Room requires storage recovery before further mutations.");
+        if(this.deps.cache.commitRoomSnapshot){
+          if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,pending,6*3600))throw new Error("Shared trade recovery failed.");
+        }else await this.deps.cache.setJson(`boundary:room:${id}`,pending,6*3600);
+        this.deps.engine.replaceRoomSnapshot(pending);
+        if(!await this.deps.cache.clearPendingTrade?.(id,lockKey,lockToken))throw new Error("Shared trade recovery acknowledgement failed.");
+        this.deps.engine.emit("update",id,this.deps.engine.getState(id));
+      }
       if (!opts?.skipPreRead) {
         const sharedSnap = this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(`boundary:room:${id}`) : await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
         if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
@@ -208,7 +221,8 @@ export class RoomCoordinator {
         let dbCommitted=false;
         try{
           if(durable){
-            if(!this.deps.supabase.commitTradeSnapshot)throw new Error("Trade storage contract unavailable.");
+            if(!this.deps.supabase.commitTradeSnapshot||!this.deps.cache.markPendingTrade||!this.deps.cache.clearPendingTrade||!this.deps.cache.getPendingTrade)throw new Error("Trade storage contract unavailable.");
+            if(!await this.deps.cache.markPendingTrade(id,lockKey,lockToken,snapshot))throw new Error("Shared trade reservation failed.");
             try{
               dbCommitted=await this.deps.supabase.commitTradeSnapshot(id,prepared.beforeVersion,snapshot);
               if(!dbCommitted)throw new Error("Trade snapshot rejected by storage.");
@@ -222,11 +236,12 @@ export class RoomCoordinator {
           if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,snapshot,6*3600))throw new Error("Shared trade confirmation failed.");}
           else await this.deps.cache.setJson(`boundary:room:${id}`,snapshot,6*3600);
           this.deps.engine.commitPreparedTrade({...prepared,snapshot},!durable);
+          if(durable&&!await this.deps.cache.clearPendingTrade!(id,lockKey,lockToken))throw new Error("Shared trade completion acknowledgement failed.");
           return prepared.result;
         }catch(error){
-          this.blockedTradeRooms.add(id);
-          // Do not publish a merely staged transaction. A positively verified DB commit is recoverable.
-          if(dbCommitted&&this.deps.engine.getRoomVersion(id)===prepared.beforeVersion)this.deps.engine.commitPreparedTrade({...prepared,snapshot},false);
+          if(!durable)this.blockedTradeRooms.add(id);
+          // A durable candidate remains in the shared barrier until recovery verifies it.
+          // Do not publish merely staged state on an ambiguous failure.
           console.error("Trade storage confirmation failed:",id,error instanceof Error?error.message:"unknown");
           throw new Error("Trade outcome requires storage recovery. Check room status; do not submit a new transaction.");
         }
