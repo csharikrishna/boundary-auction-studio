@@ -2,6 +2,7 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import re
+import os
 root="http://localhost:3000"
 out=Path("release-browser")
 with sync_playwright() as p:
@@ -19,6 +20,21 @@ with sync_playwright() as p:
     room=page.url.split("/")[-1]
     token=page.evaluate("(room)=>localStorage.getItem('boundary-pid-'+room)",room)
     assert token
+    voice_ui=os.getenv("NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE")=="true"
+    voice_button=page.get_by_role("button",name="Voice chat",exact=True)
+    if voice_ui:
+        expect(voice_button).to_be_visible()
+        voice_button.click()
+        panel=page.get_by_role("region",name="Auction voice")
+        expect(panel).to_be_visible()
+        expect(panel.get_by_text("Your microphone stays off",exact=False)).to_be_visible()
+        panel.get_by_role("button",name="Join voice").click()
+        expect(panel.get_by_role("alert")).to_be_visible(timeout=20000)
+        expect(panel.get_by_role("button",name="Join voice")).to_be_visible()
+        page.screenshot(path=str(out/"voice-unavailable-desktop.png"))
+        panel.get_by_role("button",name="Close voice panel").click()
+    else:
+        expect(voice_button).to_have_count(0)
     page.screenshot(path=str(out/"waiting-desktop.png"))
     api="http://localhost:4000/api/rooms/"+room
     headers={"x-participant-id":token}
@@ -55,6 +71,14 @@ with sync_playwright() as p:
     watcher.get_by_role("button",name="View current set").click()
     watcher.screenshot(path=str(out/"pool-sets-desktop.png"))
     watcher.set_viewport_size({"width":390,"height":844})
+    if voice_ui:
+        watcher.get_by_role("button",name="Voice chat",exact=True).click()
+        voice_panel=watcher.get_by_role("region",name="Auction voice")
+        expect(voice_panel).to_be_visible()
+        assert voice_panel.evaluate("(el)=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}")
+        watcher.screenshot(path=str(out/"voice-mobile-panel.png"))
+        voice_panel.get_by_role("button",name="Close voice panel").click()
+
     watcher.get_by_role("button",name=re.compile("^Pool")).first.click(timeout=20000)
     expect(watcher.get_by_label("Player origin")).to_be_visible(timeout=20000)
     watcher.screenshot(path=str(out/"pool-sets-mobile.png"))
