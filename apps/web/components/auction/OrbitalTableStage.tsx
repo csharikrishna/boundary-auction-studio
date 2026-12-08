@@ -234,6 +234,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
             player={activePlayer}
             currentBidLakh={auction.currentBidLakh}
             leadingMeta={leadingMeta}
+          winnerLabel={leadingMeta?`${leadingMeta.code}${ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}`:undefined}
             nextUpPlayer={nextUpPlayer}
             readyAdvanceAt={room.readyAdvanceAt}
             autoAdvanceSeconds={room.settings.autoAdvanceSeconds}

@@ -209,7 +209,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                   <div className="next-up-copy">
                     <strong>{nextUpPlayer.name}</strong>
                     <small>
-                      {nextUpPlayer.specialization || nextUpPlayer.role} · Base {formatMoney(nextUpPlayer.basePrice)}
+                      {nextUpPlayer.set} · {nextUpPlayer.specialization || nextUpPlayer.role} · Base {formatMoney(nextUpPlayer.basePrice)}
                     </small>
                   </div>
                 </div>
@@ -223,6 +223,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
             player={activePlayer}
             currentBidLakh={auction.currentBidLakh}
             leadingMeta={leadingMeta}
+          winnerLabel={leadingMeta?`${leadingMeta.code}${ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}`:undefined}
             nextUpPlayer={nextUpPlayer}
             readyAdvanceAt={room.readyAdvanceAt}
             autoAdvanceSeconds={room.settings.autoAdvanceSeconds}

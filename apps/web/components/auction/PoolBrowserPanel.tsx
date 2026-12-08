@@ -25,16 +25,18 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
     setPoolPage,
     watchlistIds,
     toggleWatchlist,
-    setDossierPlayer,
+    setDossierPlayer,poolSet,setPoolSet,poolOrigin,setPoolOrigin,shortlistOnly,setShortlistOnly,teamLookup,
   } = ctrl;
-  const [shortlistOnly, setShortlistOnly] = useState(false);
+
   const [compareItems, setCompareItems] = useState<RoomPoolItem[]>([]);
 
   if (!room) return null;
   const totalPages = poolData ? Math.max(1, Math.ceil(poolData.total / 24)) : 1;
-  const displayedItems = shortlistOnly
-    ? (poolData?.items || []).filter((item) => watchlistIds.includes(item.id))
-    : poolData?.items || [];
+  const displayedItems = poolData?.items || [];
+  const sets=poolData?.sets??[];
+  const currentSet=room.currentAuction?.player.set??poolData?.currentSet;
+  const nextSet=room.upcomingPlayers?.find(p=>p.set!==currentSet)?.set??sets.find(s=>s.firstLot>(room.currentPlayerIndex+1)&&s.pending>0&&s.name!==currentSet)?.name;
+  const currentGroup=sets.find(s=>s.name===currentSet);
 
   const toggleCompare = (player: RoomPoolItem) => {
     setCompareItems((prev) => {
@@ -46,6 +48,7 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
   return (
     <section className="arena-card pool-browser-card" aria-label="Room player pool and pending list">
+      <div className="pool-set-overview"><div><small>Current auction set</small><strong>{currentSet??"Auction not started"}</strong>{currentGroup&&<span>{currentGroup.sold+currentGroup.unsold}/{currentGroup.total} completed · {currentGroup.pending} remaining</span>}</div><div><small>Upcoming different set</small><strong>{nextSet??"No further set in queue"}</strong></div><button type="button" className="secondary-button" disabled={!currentSet} onClick={()=>{setPoolSet(currentSet??"");setPoolStatus("pending");}}>View current set</button></div>
       <div className="pool-browser-head">
         <div className="pool-search-box">
           <Search size={14} />
@@ -76,6 +79,7 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             <option value="name">Name A–Z</option>
           </select>
         </div>
+        <div className="pool-facet-row"><label>Set <select value={poolSet} onChange={e=>setPoolSet(e.target.value)}><option value="">All sets in auction order</option>{sets.map(s=><option key={s.name} value={s.name}>{s.name} · {s.pending} remaining / {s.total}</option>)}</select></label><label>Player origin <select value={poolOrigin} onChange={e=>setPoolOrigin(e.target.value as typeof poolOrigin)}><option value="all">All players</option><option value="domestic">Domestic</option><option value="overseas">Overseas</option></select></label></div>
         <div className="pool-status-pills">
           {(
             [
@@ -180,14 +184,14 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           <div className="feed-empty">Loading room players...</div>
         ) : !displayedItems.length ? (
           <div className="feed-empty">
-            {shortlistOnly ? "No shortlisted players on this page yet. Star players to build your shortlist." : "No matching players in this filter."}
+            {shortlistOnly ? "No shortlisted players match these filters." : "No matching players in this filter."}
           </div>
         ) : (
-          displayedItems.map((p) => {
+          displayedItems.map((p,index) => {
             const isStarred = watchlistIds.includes(p.id);
             const isCompared = compareItems.some((c) => c.id === p.id);
             return (
-              <div key={p.id} className={`pool-player-row ${p.poolStatus}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <div key={p.id} className="pool-group-entry">{poolSortBy==="order"&&(index===0||displayedItems[index-1].set!==p.set)&&<div className="pool-set-divider"><strong>{p.set}</strong><small>Lot #{p.auctionIndex}</small></div>}<div className={`pool-player-row ${p.poolStatus}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <button
                   type="button"
                   onClick={() => setDossierPlayer(p)}
@@ -207,7 +211,7 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                       {typeof p.lastLoScore === "number" && <span className="pool-lo-tag">LO {p.lastLoScore}</span>}
                     </div>
                     <small>
-                      {p.specialization || p.role}
+                      {p.specialization || p.role} · {p.set}
                       {p.battingStyle ? ` · ${p.battingStyle}` : ""}
                       {typeof p.stats?.matches === "number" ? ` · ${p.stats.matches} IPL` : ""}
                     </small>
@@ -215,7 +219,7 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   <div className="pool-row-status">
                     {p.poolStatus === "sold" ? (
                       <span className="pool-badge sold">
-                        {p.soldToTeamCode} · {formatMoney(p.soldPriceLakh || 0)}
+                        {p.soldToTeamCode}{p.soldToTeamCode&&teamLookup.get(p.soldToTeamCode)?.ownerName?` (${teamLookup.get(p.soldToTeamCode)?.ownerName})`:""} · {formatMoney(p.soldPriceLakh || 0)}
                       </span>
                     ) : p.poolStatus === "active" ? (
                       <span className="pool-badge active">ON STAGE</span>
@@ -248,7 +252,7 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 >
                   <ArrowLeftRight size={14} />
                 </button>
-              </div>
+              </div></div>
             );
           })
         )}

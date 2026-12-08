@@ -211,10 +211,10 @@ export const api = {
   room: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}`),
   roomPool: (
     roomId: string,
-    params: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
+    params: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number;set?:string;origin?:string;ids?:string[] } = {},
   ) =>
     request<RoomPoolResponse>(
-      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&sortBy=${encodeURIComponent(params.sortBy || "order")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
+      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&sortBy=${encodeURIComponent(params.sortBy || "order")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}&set=${encodeURIComponent(params.set??"")}&origin=${encodeURIComponent(params.origin??"all")}${params.ids!==undefined?`&ids=${encodeURIComponent(params.ids.join(","))}`:""}`,
     ),
   createRoom: async (payload: {
     creator?: {managerName:string;teamCode:string};

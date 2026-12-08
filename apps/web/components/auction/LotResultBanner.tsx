@@ -13,6 +13,7 @@ interface LotResultBannerProps {
   currentBidLakh: number;
   leadingMeta: { code: string; fullName: string; shortName: string; color: string } | null;
   nextUpPlayer: Player | null;
+  winnerLabel?:string;
   readyAdvanceAt?: number | null;
   autoAdvanceSeconds?: number;
   clockOffsetMs: number;
@@ -28,6 +29,7 @@ export function LotResultBanner({
   currentBidLakh,
   leadingMeta,
   nextUpPlayer,
+  winnerLabel,
   readyAdvanceAt,
   autoAdvanceSeconds = 3,
   clockOffsetMs,
@@ -83,7 +85,7 @@ export function LotResultBanner({
         <div className="result-winner-pill">
           <TeamLogo code={leadingMeta.code} size="xs" rounded="circle" />
           <span>
-            <b>{player.name}</b> joins <b>{leadingMeta.shortName}</b> for{" "}
+            <b>{player.name}</b> joins <b>{winnerLabel??leadingMeta.shortName}</b> for{" "}
             <strong>{formatMoney(currentBidLakh)}</strong>
           </span>
         </div>

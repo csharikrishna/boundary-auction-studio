@@ -47,6 +47,9 @@ export function useAuctionRoom(roomId: string) {
   const [poolStatus, setPoolStatus] = useState<"pending" | "sold" | "unsold" | "all">("pending");
   const [poolCategory, setPoolCategory] = useState<QueueCategoryFilter>("all");
   const [poolSearch, setPoolSearch] = useState("");
+  const [poolSet,setPoolSet]=useState("");
+  const [poolOrigin,setPoolOrigin]=useState<"all"|"domestic"|"overseas">("all");
+  const [shortlistOnly,setShortlistOnly]=useState(false);
   const [poolSortBy, setPoolSortBy] = useState<"order" | "base-desc" | "base-asc" | "name" | "matches">("order");
   const [poolPage, setPoolPage] = useState(0);
   const [watchlistIds, setWatchlistIds] = useState<string[]>([]);
@@ -215,10 +218,11 @@ export function useAuctionRoom(roomId: string) {
   const poolRevision = room?.poolVersion ?? room?.version ?? 0;
   const loadRoomPool = useCallback(async () => {
     const requestId = ++poolRequestRef.current;
-    const cacheKey = `${poolStatus}:${poolCategory}:${poolSearch.trim().toLowerCase()}:${poolSortBy}:${poolPage}`;
+    const cacheKey = JSON.stringify([normalizedRoomId,poolStatus,poolCategory,poolSearch.trim().toLowerCase(),poolSortBy,poolPage,poolSet,poolOrigin,shortlistOnly?watchlistIds:null]);
     const roomVer = poolRevision;
     const hit = poolCacheRef.current.get(cacheKey);
     if (hit && hit.version === roomVer && roomVer > 0) {
+      poolCacheRef.current.delete(cacheKey);poolCacheRef.current.set(cacheKey,hit);
       setPoolData(hit.data);
       setPoolLoading(false);
       return;
@@ -229,11 +233,14 @@ export function useAuctionRoom(roomId: string) {
         status: poolStatus,
         category: poolCategory,
         q: poolSearch.trim(),
-        sortBy: poolSortBy,
+        sortBy: poolSortBy,set:poolSet,origin:poolOrigin,ids:shortlistOnly?watchlistIds:undefined,
         limit: 24,
         offset: poolPage * 24,
       });
-      if (poolCacheRef.current.size > 40) poolCacheRef.current.clear();
+      if(requestId!==poolRequestRef.current)return;
+      if (poolCacheRef.current.size >= 40) {const first=poolCacheRef.current.keys().next().value;if(first!==undefined)poolCacheRef.current.delete(first);}
+      const lastPage=Math.max(0,Math.ceil(res.total/24)-1);
+      if(poolPage>lastPage){setPoolPage(lastPage);return;}
       poolCacheRef.current.set(cacheKey, { version: roomVer, data: res });
       if (requestId === poolRequestRef.current) setPoolData(res);
     } catch (error) {
@@ -241,7 +248,7 @@ export function useAuctionRoom(roomId: string) {
     } finally {
       if (requestId === poolRequestRef.current) setPoolLoading(false);
     }
-  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolRevision, showToast]);
+  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolRevision, poolSet,poolOrigin,shortlistOnly,watchlistIds,showToast]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
@@ -283,14 +290,14 @@ export function useAuctionRoom(roomId: string) {
 
   useEffect(() => {
     setPoolPage(0);
-  }, [poolStatus, poolCategory, poolSearch]);
+  }, [poolStatus, poolCategory, poolSearch,poolSortBy,poolSet,poolOrigin,shortlistOnly]);
 
   const poolActive = activeTab === "pool" || desktopSection === "pool";
   useEffect(() => {
     if (!poolActive) return;
     const t = window.setTimeout(() => void loadRoomPool(), poolSearch ? 180 : 0);
     return () => { window.clearTimeout(t); poolRequestRef.current++; };
-  }, [poolActive, loadRoomPool, poolSearch, room?.currentPlayerIndex, room?.stats?.soldCount, room?.stats?.unsoldCount]);
+  }, [poolActive, loadRoomPool, poolSearch]);
 
   const upcomingPreloadKey = useMemo(
     () =>
@@ -614,7 +621,7 @@ export function useAuctionRoom(roomId: string) {
     expandedTeams, setExpandedTeams, squadFilter, setSquadFilter,
     poolStatus, setPoolStatus, poolCategory, setPoolCategory, poolSearch, setPoolSearch, poolSortBy, setPoolSortBy, poolPage, setPoolPage,
     watchlistIds, toggleWatchlist,
-    poolData, poolLoading, tradeDraftPlayerId, setTradeDraftPlayerId, openSellPlayerInTradeDesk, openTradeCount,
+    poolData, poolLoading,poolSet,setPoolSet,poolOrigin,setPoolOrigin,shortlistOnly,setShortlistOnly, tradeDraftPlayerId, setTradeDraftPlayerId, openSellPlayerInTradeDesk, openTradeCount,
     insightTeamCode, setInsightTeamCode, dossierPlayer, setDossierPlayer,
     mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, toast, showToast, copied,
     fetchRoomSnapshot, loadRoomPool, openFullPool, myParticipant, myTeam, isHost, teamLookup,

@@ -113,7 +113,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                 />
                 <div className="desk-next-copy">
                   <strong>{nextUpPlayer.name}</strong>
-                  <small>{getPlayerSubline(nextUpPlayer)}</small>
+                  <small>{nextUpPlayer.set} · {getPlayerSubline(nextUpPlayer)}</small>
                 </div>
               </button>
             ) : (
