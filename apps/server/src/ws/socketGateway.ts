@@ -3,7 +3,7 @@ import { getParticipantTokenId, verifyParticipantCredential, verifyRoomAccessTok
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
-import {listSchema,updatePriceSchema,cancelSchema,buySchema,offerSchema,respondSchema,swapProposeSchema,swapRespondSchema} from "../http/tradeRoutes.js";
+import {listSchema,updatePriceSchema,cancelSchema,buySchema,offerSchema,respondSchema,swapProposeSchema,swapRespondSchema} from "../auction/trading/schemas.js";
 
 type SocketAck = (res: { ok: boolean; error?: string; viewerSeatId?: string | null }) => void;
 

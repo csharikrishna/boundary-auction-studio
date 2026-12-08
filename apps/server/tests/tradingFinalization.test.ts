@@ -106,3 +106,36 @@ test("trade preparation remains private until storage confirms; ambiguous settle
  assert.equal(archive.teams.reduce((n,t)=>n+t.tradeNetLakh,0),0);
  assert.equal(JSON.stringify(archive).includes("fromSeat"),false);
  });
+
+
+test("mixed repeated swaps and cash transfers preserve every ledger and financial invariant",()=>{
+ const e=setup(),before=e.exportRoomSnapshot(room)!;
+ const purse=before.state.teams.reduce((n,t)=>n+t.purseLakh,0);
+ const original=new Map(before.purchases.map(p=>[p.playerId,{price:p.auctionPriceLakh??p.priceLakh,team:p.auctionTeamCode??p.teamCode}]));
+ for(let i=0;i<75;i++){
+  const p=swapPayload(e,[0,20,-20,300,-300][i%5]),sw=e.proposeSwap(room,p).swaps![0];
+  const accept={swapId:sw.id,actorTeamCode:"MI",action:"accept" as const,expectedRevision:sw.revision,participantId:"p-MI"};
+  e.respondToSwap(room,accept);e.respondToSwap(room,accept);
+  if(i%5===0){
+   const id=team(e,"CSK").squad[0].playerId;
+   for(const [seller,buyer] of [["CSK","MI"],["MI","CSK"]]){
+    const l=e.listPlayerForTrade(room,{sellerTeamCode:seller,playerId:id,askingPriceLakh:400,participantId:"p-"+seller}).transfers![0];
+    const a=e.buyTradeListingDirect(room,{listingId:l.id,buyerTeamCode:buyer,expectedPriceLakh:400,expectedRevision:l.revision??l.updatedAt,participantId:"p-"+buyer}).transfers![0].agreement!;
+    for(const code of [buyer,seller])e.respondToTradeOffer(room,{listingId:l.id,offerId:a.id,actorTeamCode:code,action:"confirm",expectedPriceLakh:400,expectedRevision:a.id,participantId:"p-"+code});
+   }
+  }
+  const snap=e.exportRoomSnapshot(room)!;
+  assert.equal(snap.state.teams.reduce((n,t)=>n+t.purseLakh,0),purse);
+  assert.equal(snap.state.teams.reduce((n,t)=>n+(t.tradeNetLakh??0),0),0);
+  const all=snap.state.teams.flatMap(t=>t.squad);
+  assert.equal(new Set(all.map(p=>p.playerId)).size,all.length);
+  for(const t of snap.state.teams)assert.equal(t.purseLakh+t.spentLakh,before.state.teams.find(x=>x.code===t.code)!.purseLakh+before.state.teams.find(x=>x.code===t.code)!.spentLakh);
+  for(const p of snap.purchases){
+   assert.deepEqual(p,all.find(x=>x.playerId===p.playerId));
+   assert.equal(p.auctionPriceLakh,original.get(p.playerId)?.price);
+   assert.equal(p.auctionTeamCode,original.get(p.playerId)?.team);
+  }
+ }
+ assert.equal(e.getState(room).swaps?.filter(s=>s.status==="accepted").length,75);
+ assert.equal(e.getState(room).transfers?.filter(t=>t.status==="sold").length,30);
+});
