@@ -90,7 +90,7 @@ with sync_playwright() as p:
     buyer=buyer_context.new_page()
     buyer.goto(page.url,wait_until="domcontentloaded")
     buyer.get_by_role("button",name=re.compile("^Trades")).first.click(timeout=20000)
-    buyer.get_by_role("button",name=re.compile("Request trade")).click(timeout=20000)
+    buyer.get_by_role("button",name=re.compile("Buy Now|Request trade")).click(timeout=20000)
     page.get_by_role("button",name=re.compile("^Trades")).first.click()
     expect(page.get_by_role("button",name=re.compile("Confirm final trade"))).to_be_visible(timeout=20000)
     expect(buyer.get_by_role("button",name=re.compile("Confirm final trade"))).to_be_visible(timeout=20000)

@@ -212,9 +212,51 @@
 
 .trade-listing-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+}
+
+@media (max-width: 560px) {
+  .trade-listing-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.trade-steps-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.trade-steps-strip span {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.trade-step-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.trade-negotiate-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.trade-negotiate-label {
+  font: 700 10px 'DM Mono', monospace;
+  color: var(--subtle);
+  letter-spacing: .06em;
 }
 
 .trade-player-head {
@@ -256,8 +298,7 @@
 
 .trade-player-copy strong {
   display: block;
-  font: 800 15px/1.15 'Manrope', sans-serif;
-  white-space: nowrap;
+  font: 800 15px/1.2 'Manrope', sans-serif;
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -130,12 +130,14 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
       <div className="arena-card trade-desk-header">
         <div className="trade-desk-title">
           <div className="trade-kicker">
-            <ArrowLeftRight size={14} /> IN-SESSION OPEN TRANSFER DESK
+            <ArrowLeftRight size={14} /> PLAYER TRANSFER DESK
           </div>
-          <h2>Player transfer market</h2>
-          <p>
-            List players, negotiate a price, then confirm the same agreement on both devices. No purse or squad changes until both managers confirm.
-          </p>
+          <h2>Buy or Negotiate Players</h2>
+          <div className="trade-steps-strip" aria-label="How trading works">
+            <span>1. Buy Now or Send Offer</span>
+            <span>2. Seller Accepts or Counters</span>
+            <span>3. Both Managers Tap Confirm</span>
+          </div>
         </div>
 
         <div className="trade-summary-pills">
@@ -282,10 +284,12 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   </div>
 
                   <div className="trade-price-box">
-                    <small>OPEN ASKING PRICE</small>
+                    <small>ASKING PRICE</small>
                     <strong>{formatMoney(listing.askingPriceLakh)}</strong>
-                    <span>Original auction: {listing.auctionPriceLakh===undefined?"Not verified for legacy record":formatMoney(listing.auctionPriceLakh)}</span>
-                    <span>Seller acquisition: {formatMoney(listing.originalPriceLakh)}</span>
+                    <span>Auction price: {listing.auctionPriceLakh===undefined?"Not recorded":formatMoney(listing.auctionPriceLakh)}</span>
+                    {listing.auctionPriceLakh !== undefined && listing.originalPriceLakh !== listing.auctionPriceLakh && (
+                      <span>Seller paid: {formatMoney(listing.originalPriceLakh)}</span>
+                    )}
                   </div>
                 </div>
 
@@ -436,7 +440,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                                       )
                                     }
                                   >
-                                    <Check size={12} /> Review agreement
+                                    <Check size={12} /> Accept {formatMoney(offer.offerPriceLakh)}
                                   </button>
                                 )}
 
@@ -542,8 +546,9 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                         }
                       >
                         <Gavel size={14} />
-                        {buyBlock ? buyBlock : `Request trade · ${formatMoney(listing.askingPriceLakh)}`}
+                        {buyBlock ? buyBlock : `Buy Now · ${formatMoney(listing.askingPriceLakh)}`}
                       </button>
+                      <small className="trade-step-hint">Both managers must confirm before player moves.</small>
                     </div>
 
                     {myOffer?.status === "countered" && myOffer.counterPriceLakh && (
@@ -578,13 +583,15 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                             )
                           }
                         >
-                          <Handshake size={13} /> Review {formatMoney(myOffer.counterPriceLakh)}
+                          <Handshake size={13} /> Accept Counter · {formatMoney(myOffer.counterPriceLakh)}
                         </button>
                       </div>
                     )}
 
                     {listing.allowNegotiation && isTradeWindow && (
-                      <div className="trade-negotiate-row">
+                      <div className="trade-negotiate-box">
+                        <span className="trade-negotiate-label">OR MAKE AN OFFER (₹ CR)</span>
+                        <div className="trade-negotiate-row">
                         <input
                           type="number"
                           step="0.05"
@@ -597,7 +604,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                         <input
                           type="text"
                           maxLength={80}
-                          placeholder="Offer note (optional)"
+                          placeholder="Note (optional)"
                           value={offerNoteById[listing.id] || ""}
                           onChange={(e) => setOfferNoteById((prev) => ({ ...prev, [listing.id]: e.target.value }))}
                         />
@@ -628,7 +635,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                             );
                           }}
                         >
-                          {myOffer ? "Edit Offer" : "Negotiate Price"}
+                          {myOffer ? "Update Offer" : "Send Offer"}
                         </button>
                         {myOffer && (
                           <button
@@ -655,9 +662,10 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                               )
                             }
                           >
-                            Withdraw
+                            Cancel Offer
                           </button>
                         )}
+                        </div>
                       </div>
                     )}
                   </div>
