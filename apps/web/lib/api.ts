@@ -292,7 +292,7 @@ export const api = {
   updateTradePrice: (
     roomId: string,
     listingId: string,
-    payload: { sellerTeamCode: string; askingPriceLakh: number; allowNegotiation?: boolean; note?: string; participantId?: string },
+    payload: { sellerTeamCode: string; askingPriceLakh: number; expectedRevision:string; allowNegotiation?: boolean; note?: string; participantId?: string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}`, {
       method: "PATCH",
@@ -301,7 +301,7 @@ export const api = {
   cancelTradeListing: (
     roomId: string,
     listingId: string,
-    payload: { sellerTeamCode: string; participantId?: string },
+    payload: { sellerTeamCode: string; participantId?: string;expectedRevision:string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}`, {
       method: "DELETE",
@@ -319,7 +319,7 @@ export const api = {
   submitTradeOffer: (
     roomId: string,
     listingId: string,
-    payload: { buyerTeamCode: string; offerPriceLakh: number; note?: string; participantId?: string },
+    payload: { buyerTeamCode: string; offerPriceLakh: number; expectedRevision:string; expectedOfferRevision?:string; note?: string; participantId?: string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/offer`, {
       method: "POST",

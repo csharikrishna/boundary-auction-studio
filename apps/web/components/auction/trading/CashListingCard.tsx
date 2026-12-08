@@ -17,6 +17,8 @@ const {isTradeWindow,liveReservation,availablePurse,myOverseas}=useTradeContext(
   const [offerCroreById, setOfferCroreById] = useState<Record<string, string>>({});
   const [offerNoteById, setOfferNoteById] = useState<Record<string, string>>({});
   const [counterCroreById, setCounterCroreById] = useState<Record<string, string>>({});
+  const [askRevision,setAskRevision]=useState<string|null>(null);
+  const [offerRevision,setOfferRevision]=useState<{listing:string;offer?:string}|null>(null);
   const [confirmModal, setConfirmModal] = useState<{ listingId: string; agreementId: string; priceLakh: number } | null>(null);
 
 
@@ -123,7 +125,7 @@ if(!room)return null;
                         min="0.20"
                         max="500"
                         value={editAskVal}
-                        onChange={(e) => setEditAskById((prev) => ({ ...prev, [listing.id]: e.target.value }))}
+                        onChange={(e) => {setAskRevision(listing.revision??listing.updatedAt);setEditAskById((prev) => ({ ...prev, [listing.id]: e.target.value }));}}
                       />
                       <button
                         type="button"
@@ -138,13 +140,13 @@ if(!room)return null;
                               roomId: normalizedRoomId,
                               listingId: listing.id,
                               sellerTeamCode: myTeam!.code,
-                              askingPriceLakh: nextLakh,
+                              askingPriceLakh: nextLakh,expectedRevision:askRevision??listing.revision??listing.updatedAt,
                               participantId,
                             },
                             () =>
                               api.updateTradePrice(normalizedRoomId, listing.id, {
                                 sellerTeamCode: myTeam!.code,
-                                askingPriceLakh: nextLakh,
+                                askingPriceLakh: nextLakh,expectedRevision:askRevision??listing.revision??listing.updatedAt,
                                 participantId,
                               }),
                           );
@@ -159,8 +161,8 @@ if(!room)return null;
                         onClick={() =>
                           void emitWsOrRest(
                             "trade:cancel",
-                            { roomId: normalizedRoomId, listingId: listing.id, sellerTeamCode: myTeam!.code, participantId },
-                            () => api.cancelTradeListing(normalizedRoomId, listing.id, { sellerTeamCode: myTeam!.code, participantId }),
+                            { roomId: normalizedRoomId, listingId: listing.id, sellerTeamCode: myTeam!.code, expectedRevision:listing.revision??listing.updatedAt, participantId },
+                            () => api.cancelTradeListing(normalizedRoomId, listing.id, { sellerTeamCode: myTeam!.code, expectedRevision:listing.revision??listing.updatedAt, participantId }),
                           )
                         }
                       >
@@ -219,7 +221,7 @@ if(!room)return null;
                                       )
                                     }
                                   >
-                                    <Check size={12} /> Accept {formatMoney(offer.offerPriceLakh)}
+                                    <Check size={12} /> Review offer · {formatMoney(offer.offerPriceLakh)}
                                   </button>
                                 )}
 
@@ -362,7 +364,7 @@ if(!room)return null;
                             )
                           }
                         >
-                          <Handshake size={13} /> Accept Counter · {formatMoney(myOffer.counterPriceLakh)}
+                          <Handshake size={13} /> Review counter · {formatMoney(myOffer.counterPriceLakh)}
                         </button>
                       </div>
                     )}
@@ -378,7 +380,7 @@ if(!room)return null;
                           max="500"
                           aria-label={`Propose negotiated price in Cr for ${listing.playerName}`}
                           value={offerInputVal}
-                          onChange={(e) => setOfferCroreById((prev) => ({ ...prev, [listing.id]: e.target.value }))}
+                          onChange={(e) => {setOfferRevision({listing:listing.revision??listing.updatedAt,offer:myOffer?.revision??myOffer?.updatedAt});setOfferCroreById((prev) => ({ ...prev, [listing.id]: e.target.value }));}}
                         />
                         <input
                           type="text"
@@ -400,14 +402,14 @@ if(!room)return null;
                                 roomId: normalizedRoomId,
                                 listingId: listing.id,
                                 buyerTeamCode: myTeam.code,
-                                offerPriceLakh: oLakh,
+                                offerPriceLakh: oLakh,expectedRevision:offerRevision?.listing??listing.revision??listing.updatedAt,expectedOfferRevision:offerRevision?offerRevision.offer:myOffer?.revision??myOffer?.updatedAt,
                                 note: offerNoteById[listing.id]?.trim() || undefined,
                                 participantId,
                               },
                               () =>
                                 api.submitTradeOffer(normalizedRoomId, listing.id, {
                                   buyerTeamCode: myTeam.code,
-                                  offerPriceLakh: oLakh,
+                                  offerPriceLakh: oLakh,expectedRevision:offerRevision?.listing??listing.revision??listing.updatedAt,expectedOfferRevision:offerRevision?offerRevision.offer:myOffer?.revision??myOffer?.updatedAt,
                                   note: offerNoteById[listing.id]?.trim() || undefined,
                                   participantId,
                                 }),

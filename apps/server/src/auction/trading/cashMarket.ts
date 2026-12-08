@@ -147,6 +147,7 @@ export function updateTransferListingPrice(
   payload: {
     listingId: string;
     sellerTeamCode: string;
+    expectedRevision?:string;
     askingPriceLakh: number;
     allowNegotiation?: boolean;
     note?: string;
@@ -159,6 +160,7 @@ export function updateTransferListingPrice(
   if (listing.sellerTeamCode !== seller.code) {
     throw new Error("Only the listing franchise can edit the asking price.");
   }
+  requireRevision(listing.revision??listing.updatedAt,payload.expectedRevision);
   if(listing.agreement)throw new Error("Cancel the pending agreement before editing terms.");
   const nextPrice = assertTradePrice(payload.askingPriceLakh, "Updated asking price");
   listing.revision=randomUUID();
@@ -184,14 +186,17 @@ export function updateTransferListingPrice(
 
 export function cancelTransferListing(
   state: RoomState,
-  payload: { listingId: string; sellerTeamCode: string; participantId: AuctionActor },
+  payload: { listingId: string; sellerTeamCode: string; participantId: AuctionActor;expectedRevision?:string },
 ): TradeEventSpec {
   const seller = assertTeamActor(state, payload.sellerTeamCode, payload.participantId);
   const listing = requireOpenListing(state, payload.listingId);
   if (listing.sellerTeamCode !== seller.code) {
     throw new Error("Only the seller franchise can withdraw this listing.");
   }
+  requireRevision(listing.revision??listing.updatedAt,payload.expectedRevision);
+  if(listing.agreement)throw new Error("Cancel the locked agreement before withdrawing the listing.");
   const nowIso = new Date().toISOString();
+  listing.revision=randomUUID();
   listing.status = "cancelled";
   delete listing.agreement;
   listing.updatedAt = nowIso;
@@ -227,6 +232,8 @@ export function submitTransferOffer(
   payload: {
     listingId: string;
     buyerTeamCode: string;
+    expectedRevision?:string;
+    expectedOfferRevision?:string;
     offerPriceLakh: number;
     note?: string;
     participantId: AuctionActor;
@@ -235,6 +242,7 @@ export function submitTransferOffer(
   assertTradeWindowOpen(state);
   const buyer = assertTeamActor(state, payload.buyerTeamCode, payload.participantId);
   const listing = requireOpenListing(state, payload.listingId);
+  requireRevision(listing.revision??listing.updatedAt,payload.expectedRevision);
   if(listing.agreement)throw new Error("An agreement is awaiting confirmation.");
   if (buyer.code === listing.sellerTeamCode) {
     throw new Error("You cannot submit an offer for your own player.");
@@ -253,6 +261,8 @@ export function submitTransferOffer(
       (item.status === "pending" || item.status === "countered"),
   );
 
+  if(existing)requireRevision(existing.revision??existing.updatedAt,payload.expectedOfferRevision);
+  else if(payload.expectedOfferRevision!==undefined)throw new Error("Offer changed. Review the latest negotiation.");
   if (existing) {
     existing.revision=randomUUID();
     existing.offerPriceLakh = offerPrice;

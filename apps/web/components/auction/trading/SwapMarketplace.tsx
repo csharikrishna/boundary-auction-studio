@@ -309,12 +309,6 @@ return <>      {true && (
         const current=pendingSwaps.find(s=>s.id===sw.id);
         const stale=!current||current.revision!==sw.revision;
         const impact=swapImpact(room,sw.fromTeamCode,sw.toTeamCode,sw.fromPlayerId,sw.toPlayerId,sw.cashDeltaLakh);
-        const fromT = teamLookup.get(sw.fromTeamCode);
-        const toT = teamLookup.get(sw.toTeamCode);
-        const fromPurse = fromT?.purseLakh ?? 0;
-        const toPurse = toT?.purseLakh ?? 0;
-        const fromNewPurse = fromPurse - sw.cashDeltaLakh;
-        const toNewPurse = toPurse + sw.cashDeltaLakh;
         const acceptSwap = async () => {
           if(stale||impact.error||busy)return;
           if(await emitWsOrRest(
@@ -332,18 +326,6 @@ return <>      {true && (
               <p style={{ marginTop: 8 }}>
                 <strong>{sw.fromPlayerName}</strong> ({sw.fromTeamCode}) ↔ <strong>{sw.toPlayerName}</strong> ({sw.toTeamCode})
               </p>
-              <div className="trade-agreement-grid" style={{ marginTop: 10 }}>
-                <div>
-                  <small>{sw.fromTeamCode} receives {sw.toPlayerName}</small>
-                  <strong>{formatMoney(fromPurse)} → {formatMoney(fromNewPurse)}</strong>
-                  <span>{sw.cashDeltaLakh > 0 ? `Pays ${formatMoney(sw.cashDeltaLakh)}` : sw.cashDeltaLakh < 0 ? `Receives ${formatMoney(Math.abs(sw.cashDeltaLakh))}` : "No cash change"}</span>
-                </div>
-                <div>
-                  <small>{sw.toTeamCode} receives {sw.fromPlayerName}</small>
-                  <strong>{formatMoney(toPurse)} → {formatMoney(toNewPurse)}</strong>
-                  <span>{sw.cashDeltaLakh > 0 ? `Receives ${formatMoney(sw.cashDeltaLakh)}` : sw.cashDeltaLakh < 0 ? `Pays ${formatMoney(Math.abs(sw.cashDeltaLakh))}` : "No cash change"}</span>
-                </div>
-              </div>
               <p>{cashDirectionText(sw.fromTeamCode,sw.toTeamCode,sw.cashDeltaLakh)}</p><SwapImpactPreview impact={impact}/>
               <p>Proposer: {sw.fromManagerName} · reviewed and confirmed. Recipient: {sw.toManagerName} · your confirmation required.</p>
               {stale&&<p role="alert">Terms changed. Close and review the current proposal.</p>}

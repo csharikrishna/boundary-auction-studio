@@ -1126,6 +1126,7 @@ export class AuctionEngine extends EventEmitter {
     payload: {
       listingId: string;
       sellerTeamCode: string;
+      expectedRevision?:string;
       askingPriceLakh: number;
       allowNegotiation?: boolean;
       note?: string;
@@ -1143,7 +1144,7 @@ export class AuctionEngine extends EventEmitter {
 
   cancelTradeListing(
     roomId: string,
-    payload: { listingId: string; sellerTeamCode: string; participantId: AuctionActor },
+    payload: { listingId: string; sellerTeamCode: string; participantId: AuctionActor; expectedRevision?:string },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -1172,6 +1173,8 @@ export class AuctionEngine extends EventEmitter {
     payload: {
       listingId: string;
       buyerTeamCode: string;
+      expectedRevision?:string;
+      expectedOfferRevision?:string;
       offerPriceLakh: number;
       note?: string;
       participantId: AuctionActor;

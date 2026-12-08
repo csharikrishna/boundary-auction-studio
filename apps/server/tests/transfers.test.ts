@@ -50,7 +50,7 @@ test("team can list a player open, edit asking price, and another team can buy o
   const edited = engine.updateTradeListingPrice("STARTER", {
     listingId: listing.id,
     sellerTeamCode: "CSK",
-    askingPriceLakh: 375,
+    askingPriceLakh: 375,expectedRevision:listing.revision??listing.updatedAt,
     participantId: "p-csk",
   });
   assert.equal(edited.transfers?.[0].askingPriceLakh, 375);
@@ -127,7 +127,7 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
   const offer1 = engine.submitTradeOffer("STARTER", {
     listingId,
     buyerTeamCode: "GT",
-    offerPriceLakh: 400,
+    offerPriceLakh: 400,expectedRevision:listed.transfers![0].revision??listed.transfers![0].updatedAt,
     note: "Opening offer",
     participantId: "p-gt",
   });
@@ -136,11 +136,12 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
   const offer2 = engine.submitTradeOffer("STARTER", {
     listingId,
     buyerTeamCode: "GT",
-    offerPriceLakh: 480,
+    offerPriceLakh: 480,expectedRevision:offer1.transfers![0].revision??offer1.transfers![0].updatedAt,expectedOfferRevision:offer1.transfers![0].offers[0].revision??offer1.transfers![0].offers[0].updatedAt,
     note: "Raised offer",
     participantId: "p-gt",
   });
   assert.equal(offer2.transfers![0].offers.length, 1);
+  assert.throws(()=>engine.submitTradeOffer("STARTER",{listingId,buyerTeamCode:"GT",offerPriceLakh:490,expectedRevision:listed.transfers![0].revision??listed.transfers![0].updatedAt,expectedOfferRevision:offer1.transfers![0].offers[0].revision??offer1.transfers![0].offers[0].updatedAt,participantId:"p-gt"}),/changed/);
   const offerId = offer2.transfers![0].offers[0].id;
   assert.equal(offer2.transfers![0].offers[0].offerPriceLakh, 480);
 
@@ -216,7 +217,7 @@ test("trade validation enforces overseas cap, purse limits, and listing withdraw
   // Seller withdraws listing cleanly
   const cancelled = engine.cancelTradeListing("STARTER", {
     listingId,
-    sellerTeamCode: "SRH",
+    sellerTeamCode: "SRH",expectedRevision:listed.transfers![0].revision??listed.transfers![0].updatedAt,
     participantId: "p-srh",
   });
   assert.equal(cancelled.transfers![0].status, "cancelled");

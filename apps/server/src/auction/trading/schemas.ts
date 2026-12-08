@@ -9,6 +9,7 @@ export const listSchema = z.object({
 });
 
 export const updatePriceSchema = z.object({
+  expectedRevision:z.string().min(1).max(100),
   sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
   askingPriceLakh: z.number().int().min(20).max(50000),
   allowNegotiation: z.boolean().optional(),
@@ -17,6 +18,7 @@ export const updatePriceSchema = z.object({
 });
 
 export const cancelSchema = z.object({
+  expectedRevision:z.string().min(1).max(100),
   sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
   participantId: z.string().max(80).optional(),
 });
@@ -29,6 +31,8 @@ export const buySchema = z.object({
 });
 
 export const offerSchema = z.object({
+  expectedOfferRevision:z.string().min(1).max(100).optional(),
+  expectedRevision:z.string().min(1).max(100),
   buyerTeamCode: z.string().min(2).max(5).toUpperCase(),
   offerPriceLakh: z.number().int().min(20).max(50000),
   note: z.string().max(100).optional(),

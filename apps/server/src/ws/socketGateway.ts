@@ -273,6 +273,7 @@ export function registerSocketGateway(
       roomId?: string;
       listingId?: string;
       sellerTeamCode?: string;
+      expectedRevision?:string;
       askingPriceLakh?: number;
       allowNegotiation?: boolean;
       note?: string;
@@ -281,6 +282,7 @@ export function registerSocketGateway(
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.updateTradeListingPrice(boundRoomId, {
+          expectedRevision:payload?.expectedRevision,
           listingId: String(payload?.listingId || ""),
           sellerTeamCode: String(payload?.sellerTeamCode || ""),
           askingPriceLakh: Number(payload?.askingPriceLakh || 0),
@@ -291,10 +293,11 @@ export function registerSocketGateway(
       }, ack,true);
     });
 
-    socket.on("trade:cancel", (payload: { roomId?: string; listingId?: string; sellerTeamCode?: string; participantId?: string }, ack?: SocketAck) => {
+    socket.on("trade:cancel", (payload: { roomId?: string; listingId?: string; sellerTeamCode?: string; participantId?: string;expectedRevision?:string }, ack?: SocketAck) => {
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.cancelTradeListing(boundRoomId, {
+          expectedRevision:payload?.expectedRevision,
           listingId: String(payload?.listingId || ""),
           sellerTeamCode: String(payload?.sellerTeamCode || ""),
           participantId: actorPid,
@@ -318,6 +321,8 @@ export function registerSocketGateway(
       roomId?: string;
       listingId?: string;
       buyerTeamCode?: string;
+      expectedRevision?:string;
+      expectedOfferRevision?:string;
       offerPriceLakh?: number;
       note?: string;
       participantId?: string;
@@ -325,6 +330,7 @@ export function registerSocketGateway(
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.submitTradeOffer(boundRoomId, {
+          expectedRevision:payload?.expectedRevision,expectedOfferRevision:payload?.expectedOfferRevision,
           listingId: String(payload?.listingId || ""),
           buyerTeamCode: String(payload?.buyerTeamCode || ""),
           offerPriceLakh: Number(payload?.offerPriceLakh || 0),
