@@ -21,6 +21,7 @@ const {isTradeWindow}=useTradeContext(ctrl);
   const [swapCashDirection, setSwapCashDirection] = useState<"none" | "we_add" | "they_add">("none");
   const [swapCashCrore, setSwapCashCrore] = useState("1.00");
   const [swapNote, setSwapNote] = useState("");
+  const [showSwapNote, setShowSwapNote] = useState(false);
   const [limit,setLimit]=useState(24);
   const [mineOnly,setMineOnly]=useState(false);
   const [swapConfirmModal, setSwapConfirmModal] = useState<SwapProposal | null>(null);
@@ -94,9 +95,11 @@ return <>
             <form className="arena-card trade-composer-card" onSubmit={handleProposeSwap}>
               <div className="trade-composer-head">
                 <strong>
-                  <ArrowLeftRight size={14} /> Propose Direct Player Swap ({myTeam.code})
+                  <ArrowLeftRight size={14} /> Propose a player swap ({myTeam.code})
                 </strong>
-                <small>Trade 1-for-1 or include a cash add-on with another manager</small>
+                <button type="button" className="trade-note-toggle" onClick={() => setShowSwapNote((v) => !v)}>
+                  {showSwapNote ? "Hide note" : "+ Add note"}
+                </button>
               </div>
 
               {mySwappablePlayers.length === 0 || swapEligibleTeams.length === 0 ? (
@@ -106,92 +109,95 @@ return <>
                     : "Another human-managed franchise with signed players is needed for a direct swap."}
                 </div>
               ) : (
-                <div className="trade-swap-grid">
-                  <div className="trade-field">
-                    <label htmlFor="swap-from-player">YOUR PLAYER ({myTeam.code})</label>
-                    <select id="swap-from-player" value={swapFromPlayerId} onChange={(e) => setSwapFromPlayerId(e.target.value)}>
-                      <option value="">Choose your outgoing player</option>
-                      {mySwappablePlayers.map((p) => (
-                        <option key={p.playerId} value={p.playerId}>
-                          {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="trade-field">
-                    <label htmlFor="swap-target-team">TARGET FRANCHISE</label>
-                    <select id="swap-target-team" value={swapTargetTeamCode} onChange={(e) => {setSwapTargetTeamCode(e.target.value);setSwapToPlayerId("");}}>
-                      <option value="">Choose another franchise</option>
-                      {swapEligibleTeams.map((t) => (
-                        <option key={t.code} value={t.code}>
-                          {t.code} — {t.ownerName || t.name} ({t.squad.length} players · {formatMoney(t.purseLakh)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="trade-field">
-                    <label htmlFor="swap-to-player">THEIR PLAYER ({targetSwapTeam?.code || "—"})</label>
-                    <select id="swap-to-player" value={swapToPlayerId} onChange={(e) => setSwapToPlayerId(e.target.value)}>
-                      <option value="">Choose your incoming player</option>
-                      {targetSwappablePlayers.map((p) => (
-                        <option key={p.playerId} value={p.playerId}>
-                          {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="trade-field">
-                    <label htmlFor="swap-cash-dir">CASH ADD-ON</label>
-                    <div className="trade-swap-cash-row">
-                      <select
-                        id="swap-cash-dir"
-                        value={swapCashDirection}
-                        onChange={(e) => setSwapCashDirection(e.target.value as "none" | "we_add" | "they_add")}
-                      >
-                        <option value="none">Straight 1-for-1 Swap (₹0)</option>
-                        <option value="we_add">{myTeam.code} adds cash (+₹ Cr)</option>
-                        <option value="they_add">{targetSwapTeam?.code || "Target"} adds cash (+₹ Cr)</option>
+                <>
+                  <div className="trade-swap-grid">
+                    <div className="trade-field">
+                      <label htmlFor="swap-from-player">You give ({myTeam.code})</label>
+                      <select id="swap-from-player" value={swapFromPlayerId} onChange={(e) => setSwapFromPlayerId(e.target.value)}>
+                        <option value="">Choose your player</option>
+                        {mySwappablePlayers.map((p) => (
+                          <option key={p.playerId} value={p.playerId}>
+                            {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}
+                          </option>
+                        ))}
                       </select>
-                      {swapCashDirection !== "none" && (
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0.20"
-                          max="500"
-                          aria-label="Swap cash add-on in Cr"
-                          value={swapCashCrore}
-                          onChange={(e) => setSwapCashCrore(e.target.value)}
-                        />
-                      )}
+                    </div>
+
+                    <div className="trade-field">
+                      <label htmlFor="swap-target-team">With team</label>
+                      <select id="swap-target-team" value={swapTargetTeamCode} onChange={(e) => {setSwapTargetTeamCode(e.target.value);setSwapToPlayerId("");}}>
+                        <option value="">Choose franchise</option>
+                        {swapEligibleTeams.map((t) => (
+                          <option key={t.code} value={t.code}>
+                            {t.code} · {t.ownerName || t.name} ({t.squad.length} · {formatMoney(t.purseLakh)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="trade-field">
+                      <label htmlFor="swap-to-player">You get ({targetSwapTeam?.code || "—"})</label>
+                      <select id="swap-to-player" value={swapToPlayerId} onChange={(e) => setSwapToPlayerId(e.target.value)}>
+                        <option value="">Choose their player</option>
+                        {targetSwappablePlayers.map((p) => (
+                          <option key={p.playerId} value={p.playerId}>
+                            {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="trade-field">
+                      <label htmlFor="swap-cash-dir">Cash add-on</label>
+                      <div className="trade-swap-cash-row">
+                        <select
+                          id="swap-cash-dir"
+                          value={swapCashDirection}
+                          onChange={(e) => setSwapCashDirection(e.target.value as "none" | "we_add" | "they_add")}
+                        >
+                          <option value="none">1-for-1 (₹0)</option>
+                          <option value="we_add">{myTeam.code} adds cash (+₹ Cr)</option>
+                          <option value="they_add">{targetSwapTeam?.code || "Target"} adds cash (+₹ Cr)</option>
+                        </select>
+                        {swapCashDirection !== "none" && (
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.20"
+                            max="500"
+                            aria-label="Swap cash add-on in Cr"
+                            value={swapCashCrore}
+                            onChange={(e) => setSwapCashCrore(e.target.value)}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="trade-submit-col">
+                      <button type="submit" className="primary-cta" disabled={busy || !swapFromPlayerId || !swapToPlayerId}>
+                        <ArrowLeftRight size={14} /> Review Swap Proposal
+                      </button>
                     </div>
                   </div>
-
-                  <div className="trade-field">
-                    <label htmlFor="swap-note">NOTE (OPTIONAL)</label>
-                    <input
-                      id="swap-note"
-                      type="text"
-                      maxLength={100}
-                      placeholder="e.g. Salt for David + 1 Cr?"
-                      value={swapNote}
-                      onChange={(e) => setSwapNote(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="trade-submit-col">
-                    <button type="submit" className="primary-cta" disabled={busy || !swapFromPlayerId || !swapToPlayerId}>
-                      <ArrowLeftRight size={14} /> Review Swap Proposal
-                    </button>
-                  </div>
-                </div>
+                  {showSwapNote && (
+                    <div className="trade-field">
+                      <label htmlFor="swap-note">Note (optional)</label>
+                      <input
+                        id="swap-note"
+                        type="text"
+                        maxLength={100}
+                        placeholder="e.g. Salt for David + 1 Cr?"
+                        value={swapNote}
+                        onChange={(e) => setSwapNote(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </>
               )}
             </form>
           )}
 
-          <div className="arena-card trade-market-toolbar"><div><h3>Swap proposals</h3><small>{pendingSwaps.filter(s=>s.toTeamCode===myTeam?.code).length} awaiting your response</small></div>{myTeam&&<label><input type="checkbox" checked={mineOnly} onChange={e=>{setMineOnly(e.target.checked);setLimit(24);}}/> My proposals only</label>}</div>
+          <div className="trade-section-bar"><div className="trade-section-title"><h3>Swap proposals</h3><small>{pendingSwaps.filter(s=>s.toTeamCode===myTeam?.code).length} awaiting your response</small></div>{myTeam&&<label className="trade-check-label"><input type="checkbox" checked={mineOnly} onChange={e=>{setMineOnly(e.target.checked);setLimit(24);}}/> My proposals only</label>}</div>
           <div className="trade-listings-grid">
             {pendingSwaps.filter(s=>!mineOnly||s.fromTeamCode===myTeam?.code||s.toTeamCode===myTeam?.code).length === 0 ? (
               <div className="arena-card feed-empty">

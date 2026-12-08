@@ -15,6 +15,7 @@ const {isTradeWindow}=useTradeContext(ctrl);
   const [askCrore, setAskCrore] = useState("");
   const [allowNeg, setAllowNeg] = useState(true);
   const [sellNote, setSellNote] = useState("");
+  const [showNote, setShowNote] = useState(false);
   const [review,setReview]=useState<Parameters<typeof api.listTradePlayer>[1]|null>(null);
 
   const openPlayerIds=useMemo(()=>new Set(openListings.map(l=>l.playerId)),[openListings]);
@@ -62,80 +63,87 @@ const {isTradeWindow}=useTradeContext(ctrl);
         <form className="arena-card trade-composer-card" onSubmit={handleListPlayer}>
           <div className="trade-composer-head">
             <strong>
-              <Tag size={14} /> List Your Player for Open Sale ({myTeam.code})
+              <Tag size={14} /> Sell a {myTeam.code} player
             </strong>
-            <small>{listablePlayers.length} signed player(s) available to list</small>
+            <small>{listablePlayers.length} available</small>
           </div>
 
           {listablePlayers.length === 0 ? (
             <div className="trade-empty-note">
-              Sign players in the live auction (or cancel an existing listing) to put a player on open sale.
+              Sign players in the auction first to list someone for sale.
             </div>
           ) : (
-            <div className="trade-composer-grid">
-              <div className="trade-field">
-                <label htmlFor="trade-player-select">PLAYER FROM {myTeam.code} SQUAD</label>
-                <select
-                  id="trade-player-select"
-                  value={selectedPlayerId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    setSelectedPlayerId(nextId);
-                    const picked = listablePlayers.find((p) => p.playerId === nextId);
-                    if (picked) setAskCrore((picked.priceLakh / 100).toFixed(2));
-                  }}
-                >
-                  {listablePlayers.map((p) => (
-                    <option key={p.playerId} value={p.playerId}>
-                      {p.playerName} · {p.role} (Paid {formatMoney(p.priceLakh)})
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <>
+              <div className="trade-composer-grid trade-composer-compact">
+                <div className="trade-field">
+                  <label htmlFor="trade-player-select">Player</label>
+                  <select
+                    id="trade-player-select"
+                    value={selectedPlayerId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSelectedPlayerId(nextId);
+                      const picked = listablePlayers.find((p) => p.playerId === nextId);
+                      if (picked) setAskCrore((picked.priceLakh / 100).toFixed(2));
+                    }}
+                  >
+                    {listablePlayers.map((p) => (
+                      <option key={p.playerId} value={p.playerId}>
+                        {p.playerName} · {p.role} ({formatMoney(p.priceLakh)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div className="trade-field">
-                <label htmlFor="trade-ask-crore">ASKING PRICE (₹ CR)</label>
-                <div className="trade-price-input-row">
-                  <input
-                    id="trade-ask-crore"
-                    type="number"
-                    step="0.01"
-                    min="0.20"
-                    max="500"
-                    value={askCrore}
-                    onChange={(e) => setAskCrore(e.target.value)}
-                  />
-                  <div className="trade-preset-row">
-                    <button type="button" onClick={() => applyPreset(0.9)}>-10%</button>
-                    <button type="button" onClick={() => applyPreset(1)}>Cost</button>
-                    <button type="button" onClick={() => applyPreset(1.25)}>+25%</button>
-                    <button type="button" onClick={() => applyPreset(1.5)}>+50%</button>
+                <div className="trade-field">
+                  <label htmlFor="trade-ask-crore">Asking price (₹ Cr)</label>
+                  <div className="trade-price-input-row">
+                    <input
+                      id="trade-ask-crore"
+                      type="number"
+                      step="0.01"
+                      min="0.20"
+                      max="500"
+                      value={askCrore}
+                      onChange={(e) => setAskCrore(e.target.value)}
+                    />
+                    <div className="trade-preset-row">
+                      <button type="button" onClick={() => applyPreset(0.9)}>-10%</button>
+                      <button type="button" onClick={() => applyPreset(1)}>Cost</button>
+                      <button type="button" onClick={() => applyPreset(1.25)}>+25%</button>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="trade-field">
-                <label htmlFor="trade-sell-note">NOTE (OPTIONAL)</label>
-                <input
-                  id="trade-sell-note"
-                  type="text"
-                  maxLength={100}
-                  placeholder="e.g. Open to offers or swaps"
-                  value={sellNote}
-                  onChange={(e) => setSellNote(e.target.value)}
-                />
+                <div className="trade-submit-col">
+                  <div className="trade-meta-toggles">
+                    <label className="trade-check-label">
+                      <input type="checkbox" checked={allowNeg} onChange={(e) => setAllowNeg(e.target.checked)} />
+                      <span>Negotiable</span>
+                    </label>
+                    <button type="button" className="trade-note-toggle" onClick={() => setShowNote((v) => !v)}>
+                      {showNote ? "Hide note" : "+ Add note"}
+                    </button>
+                  </div>
+                  <button type="submit" className="primary-cta" disabled={busy || !selectedSigned}>
+                    <Tag size={14} /> Review listing
+                  </button>
+                </div>
               </div>
-
-              <div className="trade-submit-col">
-                <label className="trade-check-label">
-                  <input type="checkbox" checked={allowNeg} onChange={(e) => setAllowNeg(e.target.checked)} />
-                  <span>Allow price negotiation</span>
-                </label>
-                <button type="submit" className="primary-cta" disabled={busy || !selectedSigned}>
-                  <Tag size={14} /> Review listing
-                </button>
-              </div>
-            </div>
+              {showNote && (
+                <div className="trade-field">
+                  <label htmlFor="trade-sell-note">Note (optional)</label>
+                  <input
+                    id="trade-sell-note"
+                    type="text"
+                    maxLength={100}
+                    placeholder="e.g. Open to offers or swaps"
+                    value={sellNote}
+                    onChange={(e) => setSellNote(e.target.value)}
+                  />
+                </div>
+              )}
+            </>
           )}
         </form>
       )}

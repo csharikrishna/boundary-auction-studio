@@ -48,7 +48,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
       <RoomHeader ctrl={ctrl} variant="mobile" />
 
       <div className={`arena-container ${showMobileDock ? "with-mobile-dock" : ""}`}>
-        {(room.status === "active" || room.status === "ready") && (
+        {!focusedTrade && (room.status === "active" || room.status === "ready") && (
           <div className="mobile-quick-jump" aria-label="Quick section jump">
             <button type="button" onClick={() => {if(focusedTrade)setActiveTab("activity");window.scrollTo({top:0,behavior:"smooth"});}}>
               <Gavel size={12} /> Stage

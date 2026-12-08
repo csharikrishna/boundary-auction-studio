@@ -11,10 +11,11 @@ export function TradeHistoryPanel({listings,swaps}:{listings:TransferListing[];s
  ].sort((a,b)=>b.at.localeCompare(a.at)),[listings,swaps]);
  if(!rows.length)return null;
  const visible=rows.filter(r=>filter==="all"||r.kind===filter);
- return <section className="arena-card trade-history-card">
-  <div className="trade-agreement-title"><h3>Transfer &amp; swap history</h3><label>Type <select value={filter} onChange={e=>{setFilter(e.target.value as typeof filter);setLimit(20);}}><option value="all">All</option><option value="cash">Cash trades</option><option value="swap">Player swaps</option></select></label></div>
-  <div className="trade-history-list">{visible.slice(0,limit).map(r=><div className="trade-history-row" key={r.id}><span><b>{r.title}</b> ({r.teams})<br/><small>{r.kind==="cash"?"Cash trade":"Player swap"} · {new Date(r.at).toLocaleString()}</small></span><strong className={r.done?"green":""}>{r.status}</strong>{r.detail&&<small>{r.detail}</small>}</div>)}
-  {!visible.length&&<p>No recorded transactions of this type.</p>}
+ return <section className="trade-history-section">
+  <div className="trade-section-bar"><div className="trade-section-title"><h3>Recent history</h3><small>{visible.length} transaction{visible.length===1?"":"s"}</small></div><div className="trade-section-filters"><select aria-label="Filter trade history" value={filter} onChange={e=>{setFilter(e.target.value as typeof filter);setLimit(20);}}><option value="all">All</option><option value="cash">Cash trades</option><option value="swap">Player swaps</option></select></div></div>
+  <div className="arena-card trade-history-card">
+  <div className="trade-history-list">{visible.slice(0,limit).map(r=><div className="trade-history-row" key={r.id}><span><b>{r.title}</b> · {r.teams}<br/><small>{r.detail||new Date(r.at).toLocaleString()}</small></span><strong className={r.done?"green":""}>{r.status}</strong></div>)}
+  {!visible.length&&<p className="trade-empty-note">No recorded transactions of this type.</p>}
   </div>{visible.length>limit&&<button type="button" className="secondary-button" onClick={()=>setLimit(n=>n+20)}>Show more ({visible.length-limit} remaining)</button>}
- </section>;
+  </div></section>;
 }
