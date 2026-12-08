@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowLeftRight, Search, Star, X } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import type { RoomPoolItem } from "../../lib/types";
-import { formatMoney } from "../../lib/teams";
+import { formatMoney,teamManagerLabel } from "../../lib/teams";
 import { PlayerAvatar } from "./PlayerAvatar";
 
 export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
@@ -35,7 +35,7 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const displayedItems = poolData?.items || [];
   const sets=poolData?.sets??[];
   const currentSet=room.currentAuction?.player.set??poolData?.currentSet;
-  const nextSet=room.upcomingPlayers?.find(p=>p.set!==currentSet)?.set??sets.find(s=>s.firstLot>(room.currentPlayerIndex+1)&&s.pending>0&&s.name!==currentSet)?.name;
+  const nextSet=poolData?.nextSet??room.upcomingPlayers?.find(p=>p.set!==currentSet)?.set;
   const currentGroup=sets.find(s=>s.name===currentSet);
 
   const toggleCompare = (player: RoomPoolItem) => {
@@ -219,7 +219,7 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   <div className="pool-row-status">
                     {p.poolStatus === "sold" ? (
                       <span className="pool-badge sold">
-                        {p.soldToTeamCode}{p.soldToTeamCode&&teamLookup.get(p.soldToTeamCode)?.ownerName?` (${teamLookup.get(p.soldToTeamCode)?.ownerName})`:""} · {formatMoney(p.soldPriceLakh || 0)}
+                        {p.soldToTeamCode?teamManagerLabel(p.soldToTeamCode,teamLookup.get(p.soldToTeamCode)):"—"} · {formatMoney(p.soldPriceLakh || 0)}
                       </span>
                     ) : p.poolStatus === "active" ? (
                       <span className="pool-badge active">ON STAGE</span>

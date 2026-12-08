@@ -220,6 +220,7 @@ export function useAuctionRoom(roomId: string) {
   );
 
   const poolRevision = room?.poolVersion ?? room?.version ?? 0;
+  const shortlistKey=shortlistOnly?JSON.stringify(watchlistIds):"";
   const loadRoomPool = useCallback(async () => {
     const requestId = ++poolRequestRef.current;
     const cacheKey = JSON.stringify([normalizedRoomId,poolStatus,poolCategory,poolSearch.trim().toLowerCase(),poolSortBy,poolPage,poolSet,poolOrigin,shortlistOnly?watchlistIds:null]);
@@ -252,7 +253,7 @@ export function useAuctionRoom(roomId: string) {
     } finally {
       if (requestId === poolRequestRef.current) setPoolLoading(false);
     }
-  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolRevision, poolSet,poolOrigin,shortlistOnly,watchlistIds,showToast]);
+  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolRevision, poolSet,poolOrigin,shortlistOnly,shortlistKey,showToast]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {

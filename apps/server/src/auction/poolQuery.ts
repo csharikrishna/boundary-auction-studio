@@ -10,7 +10,7 @@ import type {
   RoomState,
   RoomStats,
 } from "../types.js";
-import { computeNextBidLakh, matchesPoolCategory } from "./rules.js";
+import { computeNextBidLakh, poolCategoryMask, POOL_CATEGORIES } from "./rules.js";
 
 export type ImageResolverFn = (playerId: string, playerName?: string) => PlayerPrimaryImage | null;
 
@@ -49,7 +49,7 @@ export function computeRoomStats(
 }
 
 export type PoolQueryOptions={status?:string;category?:string;q?:string;sortBy?:string;limit?:number;offset?:number;set?:string;origin?:string;ids?:string[]};
-const categories=["batsman","bowler","all-rounder","wicket-keeper","spin","pace"] as const;
+
 /** Auction-order queries scan once and retain only the requested page; other sorts retain matches. */
 export function queryRoomPool(
   state: RoomState,
@@ -73,7 +73,7 @@ export function queryRoomPool(
   const setFilter=opts.set??"";
   const origin=opts.origin??"all";
   const ids=opts.ids!==undefined?new Set(opts.ids):null;
-  const categoryIndex=categories.indexOf(category as typeof categories[number]);
+  const categoryIndex=POOL_CATEGORIES.indexOf(category as typeof POOL_CATEGORIES[number]);
   const setStats=new Map<string,{name:string;total:number;pending:number;sold:number;unsold:number;firstLot:number;lastLot:number}>();
   let total=0;
 
@@ -128,15 +128,9 @@ export function queryRoomPool(
       continue;
     }
 
-    const catTarget = player as RoomPoolItem;
-    if (matchesPoolCategory(catTarget, "batsman")) batsmen += 1;
-    if (matchesPoolCategory(catTarget, "bowler")) bowlers += 1;
-    if (matchesPoolCategory(catTarget, "all-rounder")) allRounders += 1;
-    if (matchesPoolCategory(catTarget, "wicket-keeper")) wicketkeepers += 1;
-    if (matchesPoolCategory(catTarget, "spin")) spin += 1;
-    if (matchesPoolCategory(catTarget, "pace")) pace += 1;
-
-    if (categoryIndex<0 || matchesPoolCategory(catTarget, category)) {
+    const mask=poolCategoryMask(player);
+    if(mask&1)batsmen++;if(mask&2)bowlers++;if(mask&4)allRounders++;if(mask&8)wicketkeepers++;if(mask&16)spin++;if(mask&32)pace++;
+    if (categoryIndex<0 || (mask&(1<<categoryIndex))) {
       if(sorted||(total>=offset&&total<offset+limit))matched.push({player,poolStatus,bought});
       total++;
     }
@@ -182,7 +176,7 @@ export function queryRoomPool(
     total,
     sets:[...setStats.values()],
     currentSet:state.currentAuction?.player.set??null,
-    nextSet:queue[state.currentPlayerIndex+1]?.set??null,
+    nextSet:queue.slice(state.currentPlayerIndex+1).find(p=>p.set!==state.currentAuction?.player.set)?.set??null,
     counts: {
       pending: pendingCount,
       sold: soldCount,

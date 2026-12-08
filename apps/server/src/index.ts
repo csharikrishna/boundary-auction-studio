@@ -15,6 +15,7 @@ import { registerRoomRoutes } from "./http/roomRoutes.js";
 import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
+import { AuditQueue } from "./infra/auditQueue.js";
 import { RoomCoordinator } from "./infra/roomCoordinator.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
 import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
@@ -102,10 +103,11 @@ engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
 });
 engine.on("evict", (roomId: string) => {
   dirty.delete(roomId);
+  lastPersistError.delete(roomId);
   void cache.del("boundary:room:" + roomId);
 });
 // Durable append-only audit event queue with non-blocking retry.
-const pendingEvents: EngineAuditEvent[] = [];
+const pendingEvents = new AuditQueue<EngineAuditEvent>();
 let eventFlushInFlight: Promise<void> | null = null;
 let failedEventWrites = 0;
 let nextEventRetryAt=0;
@@ -114,7 +116,7 @@ async function flushEvents(): Promise<void> {
   if (eventFlushInFlight || !supabase.enabled || !pendingEvents.length) return eventFlushInFlight ?? undefined;
   eventFlushInFlight = (async () => {
     while (pendingEvents.length) {
-      const next = pendingEvents[0];
+      const next = pendingEvents.peek()!;
       try {
         await supabase.appendRoomEvent(next);
         pendingEvents.shift();

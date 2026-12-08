@@ -46,6 +46,7 @@ export class RoomCoordinator {
     },
   ) {
     this.instanceId = deps.instanceId || process.env.RENDER_INSTANCE_ID || randomUUID();
+    deps.engine.on("evict",(id:string)=>this.tickLeasesUntil.delete(id));
   }
 
   async init(io?: Server): Promise<void> {
@@ -96,7 +97,6 @@ export class RoomCoordinator {
   }
 
   async publishFanout(type: CoordinatorFanoutMessage["type"], roomId: string, payload: unknown): Promise<void> {
-    if(this.deps.cache.mode==="memory")return;
     const msg: CoordinatorFanoutMessage = {
       originInstanceId: this.instanceId,
       type,

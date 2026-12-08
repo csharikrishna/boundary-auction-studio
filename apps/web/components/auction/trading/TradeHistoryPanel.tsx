@@ -3,11 +3,12 @@ import {useMemo,useState} from "react";
 import type {SwapProposal,TransferListing} from "../../../lib/types";
 import {formatMoney} from "../../../lib/teams";
 import {cashDirectionText} from "../../../lib/tradePresentation";
+function historicalLabel(code:string,name?:string|null){return name&&name!==code?`${code} (${name})`:code;}
 export function TradeHistoryPanel({listings,swaps}:{listings:TransferListing[];swaps:SwapProposal[]}){
  const [filter,setFilter]=useState<"all"|"cash"|"swap">("all"),[limit,setLimit]=useState(20);
  const rows=useMemo(()=>[
-  ...listings.map(l=>({id:l.id,kind:"cash" as const,at:l.updatedAt,title:l.playerName,teams:l.soldToTeamCode?l.sellerTeamCode+" → "+l.soldToTeamCode:l.sellerTeamCode,done:l.status==="sold",status:l.status==="sold"?"Completed · "+formatMoney(l.soldPriceLakh??0):"Withdrawn",detail:l.status==="sold"&&l.soldToTeamCode?l.soldToTeamCode+" pays "+l.sellerTeamCode+" "+formatMoney(l.soldPriceLakh??0):l.resolutionReason??""})),
-  ...swaps.map(s=>({id:s.id,kind:"swap" as const,at:s.updatedAt,title:s.fromPlayerName+" ↔ "+s.toPlayerName,teams:s.fromTeamCode+" ↔ "+s.toTeamCode,done:s.status==="accepted",status:s.status==="accepted"?(s.cashDeltaLakh===0?"Swapped · 1-for-1":"Swapped · cash adjustment"):s.status==="rejected"?"Declined":"Cancelled",detail:s.status==="accepted"?cashDirectionText(s.fromTeamCode,s.toTeamCode,s.cashDeltaLakh):s.resolutionReason??""}))
+  ...listings.map(l=>({id:l.id,kind:"cash" as const,at:l.updatedAt,title:l.playerName,teams:l.soldToTeamCode?historicalLabel(l.sellerTeamCode,l.agreement?.sellerManagerName??l.sellerOwnerName)+" → "+historicalLabel(l.soldToTeamCode,l.agreement?.buyerManagerName):historicalLabel(l.sellerTeamCode,l.sellerOwnerName),done:l.status==="sold",status:l.status==="sold"?"Completed · "+formatMoney(l.soldPriceLakh??0):"Withdrawn",detail:l.status==="sold"&&l.soldToTeamCode?l.soldToTeamCode+" pays "+l.sellerTeamCode+" "+formatMoney(l.soldPriceLakh??0):l.resolutionReason??""})),
+  ...swaps.map(s=>({id:s.id,kind:"swap" as const,at:s.updatedAt,title:s.fromPlayerName+" ↔ "+s.toPlayerName,teams:historicalLabel(s.fromTeamCode,s.fromManagerName)+" ↔ "+historicalLabel(s.toTeamCode,s.toManagerName),done:s.status==="accepted",status:s.status==="accepted"?(s.cashDeltaLakh===0?"Swapped · 1-for-1":"Swapped · cash adjustment"):s.status==="rejected"?"Declined":"Cancelled",detail:s.status==="accepted"?cashDirectionText(s.fromTeamCode,s.toTeamCode,s.cashDeltaLakh):s.resolutionReason??""}))
  ].sort((a,b)=>b.at.localeCompare(a.at)),[listings,swaps]);
  if(!rows.length)return null;
  const visible=rows.filter(r=>filter==="all"||r.kind===filter);
