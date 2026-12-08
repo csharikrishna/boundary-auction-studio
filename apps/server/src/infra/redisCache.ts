@@ -7,6 +7,8 @@ export interface CacheClient {
   isConnected(): boolean;
   getJson<T>(key: string): Promise<T | null>;
   getSharedJson?<T>(key:string):Promise<T|null>;
+  /** Read authoritative Redis snapshot only when its version is ahead of the local engine. */
+  getRoomSnapshotIfNewer?<T>(key:string,localVersion:number):Promise<T|null>;
   commitRoomSnapshot?(key:string,lockKey:string,owner:string,value:unknown,ttl:number):Promise<boolean>;
   getPendingTrade?<T>(roomId:string):Promise<T|null>;
   markPendingTrade?(roomId:string,lockKey:string,owner:string,value:unknown):Promise<boolean>;
@@ -93,16 +95,18 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     }
   };
 
-  const memSet = (key: string, value: unknown, ttlSeconds = 300) => {
+  const memSetRaw = (key: string, raw: string, ttlSeconds = 300) => {
     if (!memoryFallback.has(key) && memoryFallback.size >= 500) {
       const oldestKey = memoryFallback.keys().next().value;
       if (oldestKey) memoryFallback.delete(oldestKey);
     }
     memoryFallback.set(key, {
-      raw: JSON.stringify(value),
+      raw,
       expiresAt: ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : 0,
     });
   };
+
+  const memSet=(key:string,value:unknown,ttlSeconds=300)=>memSetRaw(key,JSON.stringify(value),ttlSeconds);
 
   if (!redisUrl) {
     return {
@@ -196,11 +200,17 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async markPendingTrade(id,key,owner,value){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('EXISTS',KEYS[2])==1 then return 0 end; redis.call('SET',KEYS[2],ARGV[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner,JSON.stringify(value)))===1;},
     async clearPendingTrade(id,key,owner){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('DEL',KEYS[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner))===1;},
     async getSharedJson<T>(key:string){if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");const raw=await client.get(key);return raw?JSON.parse(raw) as T:null;},
+    async getRoomSnapshotIfNewer<T>(key:string,localVersion:number){
+      if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");
+      // Version is read from the same JSON value atomically, avoiding an unsynchronized side key.
+      const raw=await client.eval("local v=redis.call('GET',KEYS[1]); if not v then return nil end; local s=cjson.decode(v).state; if (s.version or 0)>tonumber(ARGV[1]) then return v end; return nil",1,key,localVersion);
+      return typeof raw==="string"?JSON.parse(raw) as T:null;
+    },
     async commitRoomSnapshot(key,lockKey,owner,value,ttl){
       if(!ready||client.status!=="ready")return false;
       const payload=JSON.stringify(value);
       const result=await client.eval(snapshotFence+"if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
-      if(Number(result)!==1)return false;memSet(key,value,ttl);return true;
+      if(Number(result)!==1)return false;memSetRaw(key,payload,ttl);return true;
     },
     async getJson<T>(key: string) {
       if (ready && client.status === "ready") {
@@ -222,7 +232,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           const payload = JSON.stringify(value);
           if(key.startsWith("boundary:room:")){
             const accepted=await client.eval(snapshotFence+"if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
-            if(Number(accepted)===1)memSet(key,value,ttlSeconds);
+            if(Number(accepted)===1)memSetRaw(key,payload,ttlSeconds);
           }else if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
           else await client.set(key, payload);
         } catch { /* keep auction loop non-blocking */ }

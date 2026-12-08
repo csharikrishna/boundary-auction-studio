@@ -208,7 +208,11 @@ export class RoomCoordinator {
         this.deps.engine.emit("update",id,this.deps.engine.getState(id));
       }
       if (!opts?.skipPreRead) {
-        const sharedSnap = this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(`boundary:room:${id}`) : await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
+        const key=`boundary:room:${id}`;
+        const localVersion=this.deps.engine.getRoomVersion(id);
+        const sharedSnap=this.deps.cache.getRoomSnapshotIfNewer
+          ? await this.deps.cache.getRoomSnapshotIfNewer<PersistedRoomSnapshot>(key,localVersion)
+          : this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(key) : await this.deps.cache.getJson<PersistedRoomSnapshot>(key);
         if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
           this.deps.engine.replaceRoomSnapshot(sharedSnap);
         }
