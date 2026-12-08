@@ -116,7 +116,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       }
       const headers = new Headers({ "Content-Type": "application/json", ...pidHeaders });
       new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
-      const poolKey = method === "GET" && typeof window !== "undefined" && /^\/api\/rooms\/[^/?#]+\/pool(?:\?|$)/i.test(path)
+      const isRoomRead = /^\/api\/rooms\/[^/?#]+$/i.test(path);
+      const poolKey = method === "GET" && typeof window !== "undefined" && (isRoomRead || /^\/api\/rooms\/[^/?#]+\/pool(?:\?|$)/i.test(path))
         ? JSON.stringify([resolveApiUrl(), path, headers.get("x-participant-id"), headers.get("x-room-access")]) : "";
       const cached = poolKey ? poolValidators.get(poolKey) : undefined;
       if (cached) headers.set("If-None-Match", cached.etag);
@@ -126,7 +127,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         cache: "no-store",
         signal: init?.signal ?? AbortSignal.timeout(10000),
       });
-      if (response.status === 304 && cached) return JSON.parse(cached.body) as T;
+      if (response.status === 304 && cached) {
+        const parsed = JSON.parse(cached.body);
+        const serverNow = Number(response.headers.get("X-Room-Server-Now"));
+        if (isRoomRead && Number.isFinite(serverNow) && serverNow > 0) parsed.serverNow = serverNow;
+        return parsed as T;
+      }
       if (!response.ok) {
         if (poolKey && (response.status === 401 || response.status === 403 || response.status === 404)) removePoolValidator(poolKey);
         if (method === "GET" && (response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
