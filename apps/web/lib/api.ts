@@ -78,6 +78,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Private, tab-local conditional response cache. Never share credentials or data at the CDN.
 const poolValidators = new Map<string, { etag: string; body: string; bytes: number }>();
+const inFlightGets = new Map<string, Promise<unknown>>();
 let poolValidatorBytes = 0;
 const poolValidatorBudget = 2 * 1024 * 1024;
 function removePoolValidator(key: string) {
@@ -99,6 +100,24 @@ function savePoolValidator(key: string, etag: string, body: string) {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  if (method === "GET" && typeof window !== "undefined" && !init?.signal) {
+    const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
+    const pid = roomMatch ? window.localStorage.getItem(`boundary-pid-${decodeURIComponent(roomMatch[1]).toUpperCase()}`) || "" : "";
+    const access = roomMatch ? window.sessionStorage.getItem(`boundary-access-${decodeURIComponent(roomMatch[1]).toUpperCase()}`) || "" : "";
+    const dedupKey = `${resolveApiUrl()}|${path}|${pid}|${access}`;
+    const active = inFlightGets.get(dedupKey);
+    if (active) return active as Promise<T>;
+    const promise = executeRequest<T>(path, init).finally(() => {
+      if (inFlightGets.get(dedupKey) === promise) inFlightGets.delete(dedupKey);
+    });
+    inFlightGets.set(dedupKey, promise);
+    return promise;
+  }
+  return executeRequest<T>(path, init);
+}
+
+async function executeRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
   const maxAttempts = method === "GET" ? 3 : 1;
   let lastError: unknown;

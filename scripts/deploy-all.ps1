@@ -5,6 +5,11 @@
 
 $ErrorActionPreference = "Stop"
 
+$currentBranch = (git rev-parse --abbrev-ref HEAD).Trim()
+if ($currentBranch -ne "main") {
+  throw "Refusing to deploy from branch '$currentBranch'. Switch to verified 'main' first."
+}
+
 Write-Host "=== 1. Pre-flight verification (typecheck, test, build) ===" -ForegroundColor Cyan
 npm run typecheck
 if ($LASTEXITCODE -ne 0) { throw "Typecheck failed" }

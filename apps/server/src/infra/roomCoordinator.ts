@@ -338,10 +338,8 @@ export class RoomCoordinator {
         this.deps.engine.commitPreparedBid(prepared);
         return prepared.result;
       }
-      const before=this.deps.engine.getRoomVersion(id);
-      const result=await fn();
-      const changed=this.deps.engine.getRoomVersion(id)!==before;
-      const updated=changed?this.deps.engine.exportRoomSnapshot(id):null;
+      const prepared = this.deps.engine.prepareGeneralMutation(id, fn as () => T);
+      const updated = prepared.snapshot;
       if (updated) {
         // Finalization must reach durable storage before reporting success.
         if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
@@ -349,7 +347,8 @@ export class RoomCoordinator {
         if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,updated,ttl))throw new Error("Shared state confirmation failed; refresh before retrying.");}
         else await this.deps.cache.setJson(`boundary:room:${id}`,updated,ttl);
       }
-      return result;
+      this.deps.engine.commitPreparedGeneral(prepared, Boolean(updated));
+      return prepared.result;
     } finally {
       await this.deps.cache.releaseLock(lockKey, lockToken);
     }
@@ -384,7 +383,20 @@ export class RoomCoordinator {
         }
       })();
     }
-    if(this.localChains.size===0)this.deps.engine.sweepIdleRooms(now, { canEvict: (id) => !this.blockedTradeRooms.has(id) && !this.tickBusyRooms.has(id) && (this.deps.canEvict?.(id) ?? true) });
+    if(this.localChains.size===0){
+      const autoPauseIds: string[] = [];
+      this.deps.engine.sweepIdleRooms(now, {
+        canEvict: (id) => !this.blockedTradeRooms.has(id) && !this.tickBusyRooms.has(id) && (this.deps.canEvict?.(id) ?? true),
+        deferAutoPause: true,
+        autoPauseIds,
+      });
+      for (const id of autoPauseIds) {
+        if (!this.tickBusyRooms.has(id)) {
+          this.tickBusyRooms.add(id);
+          void this.withRoomMutation(id, () => this.deps.engine.pauseIdleRoom(id, Date.now())).catch(() => undefined).finally(() => this.tickBusyRooms.delete(id));
+        }
+      }
+    }
   }
 
   async close(): Promise<void> {

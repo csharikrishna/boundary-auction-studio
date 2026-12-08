@@ -72,3 +72,11 @@ The atomic room pre-read combines the pending trade marker and version lookup wi
 - Local idle eviction now checks whether a socket (including a spectator) remains in the room. Cross-node spectator lifecycle and slow-consumer stress testing are still required.
 
 **Deployment sequence:** verify CI for the exact PR head; back up and apply additive migrations in staging; test compact writes and fallback, browser transport fallback and socket resync; compare real Render egress and Cloudflare cache analytics for an equivalent auction. Only after approval, deploy the Worker and backend/frontend with verified environment variables. Do not treat a Wrangler dry-run as a production deploy or a green CI run as an end-to-end bandwidth guarantee.
+
+## Coordinated mutation pipeline and chat delta isolation
+
+- All coordinated general room mutations (`createRoom`, `joinRoom`, `start`, `pause`, `resume`, `next`, `skip`, `endAuction`, `postChat`, `updateSettings`, `addExpansionTeam`, `setPlayingXI`, `tickRoom`, `pauseIdleRoom`) now execute through `AuctionEngine.prepareGeneralMutation` and `RoomCoordinator.withRoomMutation`, staging state changes and deferring `update`, `chat`, `purchase`, `bidTick`, `auditEvent`, `persist`, and outbound webhooks until Redis (`commitRoomSnapshot`) and durable `complete` persistence succeed.
+- Failed or unconfirmed storage writes leave authoritative in-memory room state untouched and prevent phantom WebSocket broadcasts or duplicate unlocked Redis writes (`sharedCommitted = true`).
+- `postChat` increments room version and persists without broadcasting a full `room:state` snapshot over WebSockets, delivering only the lightweight `room:chat` payload.
+- Idle active-room auto-pause from `runTickCycle` routes through `withRoomMutation` + `pauseIdleRoom` under the room's distributed lock.
+- Frontend `GET` requests in `apps/web/lib/api.ts` deduplicate concurrent identical in-flight fetches, and `scripts/deploy-all.ps1` refuses to push/deploy from any branch other than `main`.
