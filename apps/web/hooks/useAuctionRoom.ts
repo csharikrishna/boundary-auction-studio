@@ -210,13 +210,41 @@ export function useAuctionRoom(roomId: string) {
 
   useEffect(() => {
     if (connected || !room || room.status==="complete") return;
-    let stopped=false;let running=false;
-    const timer=window.setInterval(async()=>{
-      if(stopped||running)return;running=true;
-      try{const state=await api.room(normalizedRoomId);if(!stopped)applyRoomState(state);}catch{/* keep last known state while reconnecting */}finally{running=false;}
-    },3000);
-    return()=>{stopped=true;window.clearInterval(timer);};
-  },[connected,normalizedRoomId,Boolean(room),room?.status,applyRoomState]);
+    let stopped = false;
+    let running = false;
+    let failures = 0;
+    let timer: number | undefined;
+    const schedule = (immediate = false) => {
+      if (stopped) return;
+      window.clearTimeout(timer);
+      const current = getRoomState();
+      const base = document.hidden ? 15000 : current?.status === "active" && !current.paused ? 3000 : 6000;
+      const delay = immediate ? 0 : Math.min(30000, base * 2 ** Math.min(failures, 3)) + Math.floor(Math.random() * 400);
+      timer = window.setTimeout(poll, delay);
+    };
+    const poll = async () => {
+      if (stopped || running) return;
+      running = true;
+      try {
+        const state = await api.room(normalizedRoomId);
+        if (!stopped) applyRoomState(state);
+        failures = 0;
+      } catch {
+        failures++;
+      } finally {
+        running = false;
+        schedule();
+      }
+    };
+    const visible = () => { if (!document.hidden && !running) schedule(true); };
+    document.addEventListener("visibilitychange", visible);
+    schedule();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [connected, normalizedRoomId, Boolean(room), room?.status, applyRoomState, getRoomState]);
 
   const toggleWatchlist = useCallback(
     (playerId: string) => {
