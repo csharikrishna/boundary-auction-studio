@@ -25,17 +25,17 @@ test("Cloudflare adapter scopes requests, supplies short-lived TURN credentials 
     calls.push({url:href,method:String(opts?.method),body,authorization:new Headers(opts?.headers).get("Authorization")||""});
     let result:any={};
     if(href.endsWith("/sessions/new"))result={sessionId:"s"+calls.length};
-    else if(href.endsWith("/tracks/new"))result={tracks:[{mid:"0"}],sessionDescription:body.tracks[0].location==="local"?answer:offer};
+    else if(href.endsWith("/tracks/new"))result={tracks:body.tracks.map((track:any,i:number)=>({...track,mid:String(i)})),sessionDescription:body.tracks[0].location==="local"?answer:offer};
     else if(href.includes("generate-ice-servers"))result={iceServers:[{urls:"turn:turn.cloudflare.com:3478",username:"temporary",credential:"temporary"}]};
-    else if(href.endsWith("/tracks/close"))result={tracks:[{mid:"0"}]};
+    else if(href.endsWith("/tracks/close"))result={tracks:body.tracks};
     return Response.json(result);
   };
   const provider=new CloudflareVoiceProvider("app","sfu-secret","key","turn-secret",transport);
   assert.deepEqual(await provider.ice(false),[{urls:"stun:stun.cloudflare.com:3478"}]);assert.equal(calls.length,0);
   assert.equal((await provider.ice(true))[0].username,"temporary");
   assert.equal(calls[0].authorization,"Bearer turn-secret");assert.equal(calls[0].body.ttl,14400);
-  const pub=await provider.publish(offer,"0"),sub=await provider.subscribe(pub.ref);
-  await provider.answer(sub.ref,answer);await provider.close(pub.ref);
+  const pub=await provider.publish(offer,"0"),sub=await provider.addRemote(null,[pub.ref]);
+  await provider.answer(sub.tracks[0].ref,answer);await provider.close(pub.ref);
   assert.ok(calls.slice(1).every(c=>c.authorization==="Bearer sfu-secret"&&c.url.startsWith("https://rtc.live.cloudflare.com/v1/apps/app/")));
   assert.equal(calls.find(c=>c.body?.tracks?.[0]?.location==="remote")?.body.tracks[0].sessionId,pub.ref.sessionId);
   assert.equal(calls.at(-1)?.body.force,true);
@@ -52,10 +52,13 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
     rooms.set(room,teams.map(team=>{const raw=issueParticipantCredential(room);creds.set(team,raw);return{id:raw,name:team,teamCode:team};}));
   }
   let seq=0,iceCalls=0,failClose=false;const ended:MediaRef[]=[];
+  const batches:Array<{session:string|null;sources:MediaRef[]}>=[];
+  const closeBatches:MediaRef[][]=[];
   const provider:VoiceProvider={
     async ice(){iceCalls++;return[];},
-    async publish(){return{ref:{sessionId:"p"+(++seq),mid:"0",trackName:"microphone"},description:answer};},
-    async subscribe(){return{ref:{sessionId:"s"+(++seq),mid:"0",trackName:"microphone"},description:offer};},
+    async publish(){const sessionId="p"+(++seq);return{ref:{sessionId,mid:"0",trackName:"mic-"+sessionId},description:answer};},
+    async addRemote(existing,sources){batches.push({session:existing,sources});const sessionId=existing??"s"+(++seq);return{sessionId,tracks:sources.map(source=>({source,ref:{sessionId,mid:String(++seq),trackName:source.trackName}})),description:offer};},
+    async closeRemote(refs){if(failClose)throw new Error("injected provider outage");closeBatches.push(refs);ended.push(...refs);},
     async answer(){},async close(ref){if(failClose)throw new Error("injected provider outage");ended.push(ref);},
   };
   let revoke:(id:string)=>void=()=>undefined;
@@ -93,15 +96,40 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
   const published=roster(peer,d=>d.members.some((m:any)=>m.id===host.id&&m.publishing));
   const pendingPub=await rpc(host,"publish",{description:offer,mid:"0"});
   assert.equal(pendingPub.ok,true);
-  assert.equal((await rpc(peer,"subscribe",{target:host.id,publicationId:pendingPub.publicationId})).ok,false);
+  assert.equal((await rpc(peer,"receive-update",{desired:[{target:host.id,publicationId:pendingPub.publicationId}]})).ok,false);
   assert.equal((await rpc(host,"publish-ready",{publicationId:pendingPub.publicationId})).ok,true);
   const publicationId=(await published).members.find((m:any)=>m.id===host.id).publicationId;
-  assert.equal((await rpc(outsider,"subscribe",{target:host.id,publicationId})).ok,false);
-  assert.equal((await rpc(peer,"subscribe",{target:host.id,publicationId:"stale"})).ok,false);
-  assert.equal((await rpc(peer,"subscribe",{target:host.id,publicationId})).ok,true);
-  assert.equal((await rpc(peer,"answer",{target:host.id,description:answer})).ok,true);
+  const hostTrack={target:host.id,publicationId};
+  assert.equal((await rpc(outsider,"receive-update",{desired:[hostTrack]})).ok,false);
+  assert.equal((await rpc(peer,"receive-update",{desired:[{...hostTrack,publicationId:"stale"}]})).ok,false);
+  const first=await rpc(peer,"receive-update",{desired:[hostTrack]});
+  assert.equal(first.ok,true);assert.equal(batches.length,1);assert.equal(batches[0].session,null);
+  assert.equal((await rpc(peer,"receive-update",{desired:[hostTrack]})).ok,false);
+  assert.equal((await rpc(peer,"receive-answer",{negotiationId:"wrong",description:answer})).ok,false);
+  assert.equal((await rpc(peer,"receive-answer",{negotiationId:first.negotiationId,description:answer})).ok,true);
+  const thirdPub=await rpc(third,"publish",{description:offer,mid:"0"});
+  assert.equal((await rpc(third,"publish-ready",{publicationId:thirdPub.publicationId})).ok,true);
+  const thirdTrack={target:third.id,publicationId:thirdPub.publicationId};
+  const second=await rpc(peer,"receive-update",{desired:[hostTrack,thirdTrack]});
+  assert.equal(second.ok,true);assert.equal(second.tracks.length,2);assert.equal(batches.length,2);
+  assert.ok(batches[1].session);assert.equal(batches[1].sources.length,1);
+  assert.equal(first.tracks[0].mid,second.tracks.find((t:any)=>t.target===host.id).mid);
+  assert.equal((await rpc(peer,"receive-answer",{negotiationId:second.negotiationId,description:answer})).ok,true);
+  const unchanged=await rpc(peer,"receive-update",{desired:[hostTrack,thirdTrack]});
+  assert.equal(unchanged.ok,true);assert.equal(batches.length,2);assert.equal(unchanged.description,null);
   assert.equal((await rpc(host,"unpublish")).ok,true);
-  assert.equal(ended.length,2);
+  assert.equal((await rpc(peer,"receive-update",{desired:[thirdTrack]})).ok,true);
+  assert.equal(closeBatches.at(-1)?.length,1);
+  // Both publications can also be opened with a single SFU batch.
+  const nextPub=await rpc(host,"publish",{description:offer,mid:"0"});
+  await rpc(host,"publish-ready",{publicationId:nextPub.publicationId});
+  const both=await rpc(spectator,"receive-update",{desired:[{target:host.id,publicationId:nextPub.publicationId},thirdTrack]});
+  assert.equal(both.ok,true);assert.equal(batches.at(-1)?.sources.length,2);
+  assert.equal((await rpc(spectator,"receive-answer",{negotiationId:both.negotiationId,description:answer})).ok,true);
+  assert.equal((await rpc(spectator,"receive-reset")).ok,true);
+  assert.equal(closeBatches.at(-1)?.length,2);
+  await rpc(host,"unpublish");await rpc(third,"unpublish");
+  await rpc(peer,"receive-reset");
   const invitation=new Promise<any>(resolve=>peer.once("voice:invite",resolve));
   assert.equal((await rpc(host,"invite",{target:peer.id})).ok,true);
   const invite=await invitation;
@@ -112,7 +140,7 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
   const privatePub=await rpc(host,"publish",{description:offer,mid:"0"});
   assert.equal((await rpc(host,"publish-ready",{publicationId:privatePub.publicationId})).ok,true);
   const privId=(await pubPrivate).members.find((m:any)=>m.id===host.id).publicationId;
-  assert.equal((await rpc(third,"subscribe",{target:host.id,publicationId:privId})).ok,false);
+  assert.equal((await rpc(third,"receive-update",{desired:[{target:host.id,publicationId:privId}]})).ok,false);
   await rpc(host,"moderate",{target:peer.id,mode:"mute"});
   assert.equal((await rpc(peer,"publish",{description:offer,mid:"0"})).ok,false);
   await rpc(host,"moderate",{target:peer.id,mode:"allow"});
@@ -155,4 +183,28 @@ test("voice identity is derived from real engine membership, not caller-supplied
   assert.equal(engine.getVoiceIdentity(room,unknown),null);
   assert.equal(engine.getVoiceIdentity(room,"")?.person.seat,"");
   assert.equal(engine.getVoiceIdentity("MISSING",""),null);
+});
+
+test("batched provider correlates reordered results by publication, reuses session and checks per-track closure", async()=>{
+  const calls:Array<{url:string;body:any}>=[];
+  let nextMid=0;
+  const transport:typeof fetch=async(url,opts)=>{
+    const href=String(url),body=opts?.body?JSON.parse(String(opts.body)):null;calls.push({url:href,body});
+    if(href.endsWith("/sessions/new"))return Response.json({sessionId:"receiver"});
+    if(href.endsWith("/tracks/new"))return Response.json({tracks:body.tracks.map((t:any)=>({...t,mid:String(nextMid++)})).reverse(),requiresImmediateRenegotiation:true,sessionDescription:offer});
+    if(href.endsWith("/tracks/close"))return Response.json({tracks:body.tracks});
+    return Response.json({});
+  };
+  const provider=new CloudflareVoiceProvider("app","secret","","",transport);
+  const source=(id:string):MediaRef=>({sessionId:id,mid:"0",trackName:"mic-"+id});
+  const first=await provider.addRemote(null,[source("A"),source("B")]);
+  assert.equal(first.tracks.find(t=>t.source.sessionId==="A")?.ref.mid,"0");
+  assert.equal(first.tracks.find(t=>t.source.sessionId==="B")?.ref.mid,"1");
+  await provider.answer(first.tracks[0].ref,answer);
+  const second=await provider.addRemote(first.sessionId,[source("C")]);
+  await provider.answer(second.tracks[0].ref,answer);
+  await provider.closeRemote([...first.tracks,...second.tracks].map(t=>t.ref));
+  assert.equal(calls.filter(c=>c.url.endsWith("/sessions/new")).length,1);
+  assert.equal(calls.filter(c=>c.url.endsWith("/tracks/new")).length,2);
+  assert.equal(calls.at(-1)?.body.tracks.length,3);
 });
