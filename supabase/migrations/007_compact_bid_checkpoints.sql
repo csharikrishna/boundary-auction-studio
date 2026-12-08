@@ -43,7 +43,7 @@ begin
  or p_total_bids<coalesce((existing->>'totalBids')::bigint,0)
  then return false; end if;
  old_version:=coalesce((existing->'state'->>'version')::bigint,0);
- candidate:=jsonb_set(jsonb_set(existing,'{state}',(existing->'state' - array['version','currentAuction','events','auctionBidCounts']) || p_bid_state),'{totalBids}',to_jsonb(p_total_bids));
+ candidate:=jsonb_set(jsonb_set(existing,'{state}',((existing->'state') - array['version','currentAuction','events','auctionBidCounts']) || p_bid_state),'{totalBids}',to_jsonb(p_total_bids));
  -- Never infer exact equality from a matching version and a partial payload.
  -- A lost response falls back to the checked full save, which proves exact equality.
  if old_version<>p_base_version then return false; end if;
