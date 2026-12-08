@@ -6,6 +6,19 @@ on:
 permissions:
   contents: read
 jobs:
+  edge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/tests/edge-worker.test.mjs
+      - name: Validate Worker bundle and Wrangler configuration (no deployment)
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir /tmp/boundary-worker-build
+        env:
+          WRANGLER_SEND_METRICS: 'false'
   postgres:
     runs-on: ubuntu-latest
     strategy:
