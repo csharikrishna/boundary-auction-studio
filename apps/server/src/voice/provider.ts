@@ -7,6 +7,7 @@ export interface VoiceProvider {
   subscribe(source: MediaRef): Promise<{ ref: MediaRef; description: Description }>;
   answer(ref: MediaRef, description: Description): Promise<void>;
   close(ref: MediaRef): Promise<void>;
+  revokeIce?(servers: IceServer[]): Promise<void>;
 }
 export function audioDescription(value: unknown, type: Description["type"]): Description {
   const v = value as Partial<Description> | null;
@@ -68,9 +69,15 @@ export class CloudflareVoiceProvider implements VoiceProvider {
     await this.request(this.path(encodeURIComponent(ref.sessionId) + "/renegotiate"), "PUT",
       { sessionDescription: audioDescription(description, "answer") });
   }
+  async revokeIce(servers: IceServer[]) {
+    const usernames = new Set(servers.map(server => server.username).filter((name): name is string => Boolean(name)));
+    if (!this.turnId || !this.turnSecret) return;
+    for (const name of usernames) await this.request("turn/keys/" + encodeURIComponent(this.turnId) + "/credentials/" + encodeURIComponent(name) + "/revoke", "POST", undefined, this.turnSecret);
+  }
   async close(ref: MediaRef) {
     const data = await this.request(this.path(encodeURIComponent(ref.sessionId) + "/tracks/close"), "PUT",
       { tracks: [{ mid: ref.mid }], force: true });
-    if (data.tracks?.some((t: any) => t.errorCode && !["track_not_found", "close_track_error"].includes(t.errorCode))) throw new Error("Voice track cleanup failed.");
+    const result = Array.isArray(data.tracks) && data.tracks.find((t: any) => t.mid === ref.mid);
+    if (!result || (result.errorCode && result.errorCode !== "close_track_error")) throw new Error("Voice track cleanup unconfirmed.");
   }
 }
