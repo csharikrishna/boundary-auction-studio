@@ -9,8 +9,10 @@ import type {
   ChatMessage,
   CurrentAuction,
   Franchise,
+  LotStateDelta,
   Player,
   PlayerPrimaryImage,
+  PresenceDelta,
   Purchase,
   RoomPoolResponse,
   RoomSettings,
@@ -89,6 +91,8 @@ interface PreparedGeneral<T> {
   purchases: Array<{ roomId: string; purchase: Purchase }>;
   webhooks: Array<{ event: string; summary: string; data: Record<string, unknown>; url: string }>;
   bidDelta?: BidTickDelta;
+  lotDeltas: LotStateDelta[];
+  presenceDeltas: PresenceDelta[];
   shouldPublish: boolean;
   broadcastUpdate: boolean;
   createdPersist?: PersistedRoomSnapshot | null;
@@ -116,6 +120,8 @@ export class AuctionEngine extends EventEmitter {
     purchases: Array<{ roomId: string; purchase: Purchase }>;
     webhooks: Array<{ event: string; summary: string; data: Record<string, unknown>; url: string }>;
     bidDelta?: BidTickDelta;
+    lotDeltas: LotStateDelta[];
+    presenceDeltas: PresenceDelta[];
     shouldPublish: boolean;
     broadcastUpdate: boolean;
     createdPersist?: PersistedRoomSnapshot | null;
@@ -364,7 +370,7 @@ export class AuctionEngine extends EventEmitter {
     state.paused = true;
     state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
     this.addEvent(id, "AUCTION_PAUSED", "Auto-paused — all managers disconnected.");
-    this.publish(id);
+    this.publishLotDelta(id);
   }
 
   hasRoom(roomId: string): boolean {
@@ -513,6 +519,8 @@ export class AuctionEngine extends EventEmitter {
       chats: [],
       purchases: [],
       webhooks: [],
+      lotDeltas: [],
+      presenceDeltas: [],
       shouldPublish: false,
       broadcastUpdate: false,
     };
@@ -546,6 +554,8 @@ export class AuctionEngine extends EventEmitter {
         purchases: stage.purchases,
         webhooks: stage.webhooks,
         bidDelta: stage.bidDelta,
+        lotDeltas: stage.lotDeltas,
+        presenceDeltas: stage.presenceDeltas,
         shouldPublish: stage.shouldPublish,
         broadcastUpdate: stage.broadcastUpdate,
         createdPersist: stage.createdPersist,
@@ -611,6 +621,9 @@ export class AuctionEngine extends EventEmitter {
     }
     if (prepared.shouldPublish && prepared.broadcastUpdate) {
       this.emit("update", id, this.getState(id));
+    } else {
+      for (const delta of prepared.lotDeltas) this.emit("lotDelta", id, delta);
+      for (const delta of prepared.presenceDeltas) this.emit("presence", id, delta);
     }
     const persistSnap = prepared.snapshot ?? prepared.createdPersist;
     if (persistSnap && (prepared.shouldPublish || prepared.bidDelta || prepared.createdPersist)) {
@@ -1058,7 +1071,7 @@ export class AuctionEngine extends EventEmitter {
       participant.isHost = true;
       state.hostParticipantId = participant.id;
     }
-    this.publish(state.roomId);
+    this.publishPresenceDelta(state.roomId);
   }
 
   postChat(roomId: string, participantId: string, message: string): RoomState {
@@ -1122,7 +1135,7 @@ export class AuctionEngine extends EventEmitter {
     state.paused = true;
     state.pausedRemainingMs = Math.max(1000, state.currentAuction.deadlineAt - Date.now());
     this.addEvent(id, "AUCTION_PAUSED", "Host paused the auction timer.");
-    this.publish(id);
+    this.publishLotDelta(id);
     this.emitAudit(id, "AUCTION_PAUSED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", {}, true);
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
@@ -1138,7 +1151,7 @@ export class AuctionEngine extends EventEmitter {
     state.currentAuction.deadlineAt = Date.now() + (state.pausedRemainingMs || state.settings.bidTimerSeconds * 1000);
     state.pausedRemainingMs = null;
     this.addEvent(id, "AUCTION_RESUMED", "Host resumed the auction.");
-    this.publish(id);
+    this.publishLotDelta(id);
     this.emitAudit(id, "AUCTION_RESUMED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", {}, true);
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
@@ -1176,7 +1189,7 @@ export class AuctionEngine extends EventEmitter {
       }
     }
     this.addEvent(id, "SETTINGS_UPDATED", `⏱️ Host updated bid timer to ${nextSec}s.`);
-    this.publish(id);
+    this.publishLotDelta(id, { bidTimerSeconds: nextSec });
     this.emitAudit(id, "SETTINGS_UPDATED", typeof payload.participantId === "string" ? this.getSeatId(payload.participantId) : "system", { bidTimerSeconds: nextSec }, true);
     return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
@@ -1350,7 +1363,7 @@ export class AuctionEngine extends EventEmitter {
     state.currentPlayerIndex = nextIndex;
     this.openCurrentPlayer(state);
     this.addEvent(id, "PLAYER_ANNOUNCED", `${state.currentAuction!.player.name} is up for auction.`);
-    this.publish(id);
+    this.publishLotDelta(id, { includeUpcoming: true });
     this.emitAudit(id, "PLAYER_ANNOUNCED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", { playerId: state.currentAuction!.player.id, playerName: state.currentAuction!.player.name, currentPlayerIndex: nextIndex }, true);
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
@@ -1657,6 +1670,7 @@ export class AuctionEngine extends EventEmitter {
       ? ` Next up: ${nextUp.name} (${nextUp.specialization || nextUp.role} · Base ₹${(nextUp.basePrice / 100).toFixed(2)} Cr).`
       : " Final lot complete.";
 
+    let soldPurchase: LotStateDelta["soldPurchase"];
     if (auction.highestTeamCode) {
       const team = state.teams.find((item) => item.code === auction.highestTeamCode)!;
       const p = auction.player;
@@ -1690,6 +1704,12 @@ export class AuctionEngine extends EventEmitter {
       team.purseLakh -= priceLakh;
       team.spentLakh += priceLakh;
       team.squad.push(purchase);
+      soldPurchase = {
+        teamCode: team.code,
+        purseLakh: team.purseLakh,
+        spentLakh: team.spentLakh,
+        purchase: { ...purchase },
+      };
       this.purchases.get(roomId)!.push(purchase);
       if (this.stagedGeneral?.roomId === roomId) {
         this.stagedGeneral.purchases.push({ roomId, purchase });
@@ -1734,7 +1754,7 @@ export class AuctionEngine extends EventEmitter {
     state.status = "ready";
     const autoSec = state.settings.autoAdvanceSeconds || 0;
     state.readyAdvanceAt = scheduleAutoAdvance && autoSec > 0 ? Date.now() + autoSec * 1000 : null;
-    this.publish(roomId);
+    this.publishLotDelta(roomId, { soldPurchase });
     this.emitAudit(
       roomId,
       auction.highestTeamCode ? "PLAYER_SOLD" : "PLAYER_UNSOLD",
@@ -1767,7 +1787,7 @@ export class AuctionEngine extends EventEmitter {
       eventType === "PARTICIPANT_JOINED" ||
       eventType === "PARTICIPANT_REVOKED" ||
       eventType.startsWith("TRADE_") || eventType.startsWith("SWAP_") ||
-      (state.version || 0) % 25 === 0;
+      (state.version || 0) % 100 === 0;
     const attachSnapshot = includeSnapshot && isMilestoneSnapshot;
     const event: EngineAuditEvent = {
       roomId: state.roomId,
@@ -1864,8 +1884,7 @@ export class AuctionEngine extends EventEmitter {
     this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
   }
 
-  private publish(roomId: string, forcePoolBump = false, skipUpdateBroadcast = false): void {
-    const state = this.requireRoom(roomId);
+  private bumpVersionAndPool(state: RoomState, forcePoolBump = false): void {
     this.touchRoom(state.roomId);
     state.version = (state.version || 0) + 1;
     const poolDigest = `${this.purchases.get(state.roomId)?.length || 0}:${this.unsold.get(state.roomId)?.length || 0}:${state.currentPlayerIndex}:${state.currentAuction?.status || ""}:${state.status}`;
@@ -1874,6 +1893,63 @@ export class AuctionEngine extends EventEmitter {
       state.poolVersion = (state.poolVersion || 1) + 1;
       this.invalidatePoolCache(state.roomId);
     }
+  }
+
+  private publishLotDelta(
+    roomId: string,
+    opts?: { includeUpcoming?: boolean; bidTimerSeconds?: number; soldPurchase?: LotStateDelta["soldPurchase"] },
+  ): void {
+    const state = this.requireRoom(roomId);
+    this.bumpVersionAndPool(state, false);
+    const delta: LotStateDelta = {
+      roomId: state.roomId,
+      version: state.version!,
+      poolVersion: state.poolVersion || 1,
+      serverNow: Date.now(),
+      status: state.status,
+      paused: Boolean(state.paused),
+      pausedRemainingMs: state.pausedRemainingMs ?? null,
+      readyAdvanceAt: state.readyAdvanceAt ?? null,
+      currentPlayerIndex: state.currentPlayerIndex,
+      currentAuction: state.currentAuction ? { ...state.currentAuction } : null,
+      lastLot: state.lastLot ?? null,
+      ...(opts?.includeUpcoming && state.upcomingPlayers ? { upcomingPlayers: [...state.upcomingPlayers] } : {}),
+      ...(opts?.bidTimerSeconds !== undefined ? { bidTimerSeconds: opts.bidTimerSeconds } : {}),
+      ...(opts?.soldPurchase ? { soldPurchase: opts.soldPurchase } : {}),
+      topEvent: state.events[0],
+      stats: this.buildRoomStats(state),
+    };
+    if (this.stagedGeneral?.roomId === state.roomId) {
+      this.stagedGeneral.shouldPublish = true;
+      this.stagedGeneral.lotDeltas.push(delta);
+      return;
+    }
+    this.emit("lotDelta", state.roomId, delta);
+    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+  }
+
+  private publishPresenceDelta(roomId: string): void {
+    const state = this.requireRoom(roomId);
+    this.bumpVersionAndPool(state, false);
+    const delta: PresenceDelta = {
+      roomId: state.roomId,
+      version: state.version!,
+      serverNow: Date.now(),
+      participants: (state.participants || []).map((p) => ({ ...p, id: this.getSeatId(p.id) || p.id })),
+      hostParticipantId: state.hostParticipantId ? this.getSeatId(state.hostParticipantId) : null,
+    };
+    if (this.stagedGeneral?.roomId === state.roomId) {
+      this.stagedGeneral.shouldPublish = true;
+      this.stagedGeneral.presenceDeltas.push(delta);
+      return;
+    }
+    this.emit("presence", state.roomId, delta);
+    this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
+  }
+
+  private publish(roomId: string, forcePoolBump = false, skipUpdateBroadcast = false): void {
+    const state = this.requireRoom(roomId);
+    this.bumpVersionAndPool(state, forcePoolBump);
     if(this.stagedTrade?.roomId===state.roomId)return;
     if(this.stagedGeneral?.roomId===state.roomId){
       this.stagedGeneral.shouldPublish = true;

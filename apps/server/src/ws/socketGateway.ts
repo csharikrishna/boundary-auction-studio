@@ -45,6 +45,24 @@ export function registerSocketGateway(
     if (coordinator) void coordinator.publishFanout("bidTick", roomId, delta);
   });
 
+  engine.on("lotDelta", (roomId: string, delta: unknown) => {
+    const count = roomCount(roomId);
+    if (count > 0) {
+      io.to(roomId).emit("room:lot_delta", delta);
+      if (onBroadcastBytes) onBroadcastBytes(Buffer.byteLength(JSON.stringify(delta)) * count);
+    }
+    if (coordinator) void coordinator.publishFanout("lotDelta", roomId, delta);
+  });
+
+  engine.on("presence", (roomId: string, delta: unknown) => {
+    const count = roomCount(roomId);
+    if (count > 0) {
+      io.to(roomId).emit("room:presence", delta);
+      if (onBroadcastBytes) onBroadcastBytes(Buffer.byteLength(JSON.stringify(delta)) * count);
+    }
+    if (coordinator) void coordinator.publishFanout("presence", roomId, delta);
+  });
+
   engine.on("chat", (roomId: string, message: unknown) => {
     const count = roomCount(roomId);
     if (count > 0) {

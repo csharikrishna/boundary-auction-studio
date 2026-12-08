@@ -358,6 +358,38 @@ export type BidTickDelta = {
   topEvent?: AuctionEvent;
 };
 
+export type PresenceDelta = {
+  roomId: string;
+  version: number;
+  serverNow: number;
+  participants: RoomParticipant[];
+  hostParticipantId: string | null;
+};
+
+export type LotStateDelta = {
+  roomId: string;
+  version: number;
+  poolVersion: number;
+  serverNow: number;
+  status: RoomState["status"];
+  paused: boolean;
+  pausedRemainingMs: number | null;
+  readyAdvanceAt: number | null;
+  currentPlayerIndex: number;
+  currentAuction: CurrentAuction | null;
+  lastLot: LastLotSummary | null;
+  upcomingPlayers?: Player[];
+  bidTimerSeconds?: number;
+  soldPurchase?: {
+    teamCode: string;
+    purseLakh: number;
+    spentLakh: number;
+    purchase: Purchase;
+  };
+  topEvent?: AuctionEvent;
+  stats?: RoomStats;
+};
+
 export type RoomState = {
   auctionBidCounts?:Record<string,number>;
   roomId: string;

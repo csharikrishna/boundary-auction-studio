@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { api, resolveSocketUrl } from "../lib/api";
-import type { BidTickDelta, ChatMessage, RoomState } from "../lib/types";
+import type { BidTickDelta, ChatMessage, LotStateDelta, PresenceDelta, RoomState } from "../lib/types";
 
 type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null };
 
@@ -169,6 +169,77 @@ export function useAuctionSocket({
         };
       });
 
+    });
+    socket.on("room:lot_delta", (delta: LotStateDelta) => {
+      if (delta.roomId !== normalizedRoomId) return;
+      const current = getRoomState();
+      const version = current?.roomId === delta.roomId ? current.version ?? 0 : 0;
+      if (delta.version <= version) return;
+      if (!version || delta.version !== version + 1) {
+        resync();
+        return;
+      }
+      setRoom((prev) => {
+        if (!prev || prev.roomId !== delta.roomId) return prev;
+        if (prev.version && delta.version <= prev.version) return prev;
+        if (prev.version && delta.version !== prev.version + 1) return prev;
+        const nextEvents =
+          delta.topEvent && prev.events[0]?.id !== delta.topEvent.id
+            ? [delta.topEvent, ...prev.events].slice(0, 40)
+            : prev.events;
+        const nextTeams = delta.soldPurchase
+          ? prev.teams.map((t) =>
+              t.code === delta.soldPurchase!.teamCode
+                ? {
+                    ...t,
+                    purseLakh: delta.soldPurchase!.purseLakh,
+                    spentLakh: delta.soldPurchase!.spentLakh,
+                    squad: [...t.squad, delta.soldPurchase!.purchase],
+                  }
+                : t,
+            )
+          : prev.teams;
+        return {
+          ...prev,
+          version: delta.version,
+          poolVersion: delta.poolVersion,
+          serverNow: delta.serverNow,
+          status: delta.status,
+          paused: delta.paused,
+          pausedRemainingMs: delta.pausedRemainingMs,
+          readyAdvanceAt: delta.readyAdvanceAt,
+          currentPlayerIndex: delta.currentPlayerIndex,
+          currentAuction: delta.currentAuction,
+          lastLot: delta.lastLot,
+          ...(delta.upcomingPlayers !== undefined ? { upcomingPlayers: delta.upcomingPlayers } : {}),
+          ...(delta.bidTimerSeconds !== undefined ? { settings: { ...prev.settings, bidTimerSeconds: delta.bidTimerSeconds } } : {}),
+          teams: nextTeams,
+          events: nextEvents,
+          ...(delta.stats ? { stats: delta.stats } : {}),
+        };
+      });
+    });
+    socket.on("room:presence", (delta: PresenceDelta) => {
+      if (delta.roomId !== normalizedRoomId) return;
+      const current = getRoomState();
+      const version = current?.roomId === delta.roomId ? current.version ?? 0 : 0;
+      if (delta.version <= version) return;
+      if (!version || delta.version !== version + 1) {
+        resync();
+        return;
+      }
+      setRoom((prev) => {
+        if (!prev || prev.roomId !== delta.roomId) return prev;
+        if (prev.version && delta.version <= prev.version) return prev;
+        if (prev.version && delta.version !== prev.version + 1) return prev;
+        return {
+          ...prev,
+          version: delta.version,
+          serverNow: delta.serverNow,
+          participants: delta.participants,
+          hostParticipantId: delta.hostParticipantId,
+        };
+      });
     });
     socket.on("room:chat", (msg: ChatMessage) => {
       setRoom((prev) => {

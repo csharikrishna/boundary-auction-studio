@@ -307,6 +307,29 @@ test("coordinated general mutations isolate uncommitted state, roll back on Redi
     await coordinator.withRoomMutation("GEN01", () => engine.postChat("GEN01", "host", "Good luck!"));
     assert.equal(chats, 1);
     assert.equal(updates, updatesBeforeChat);
+
+    const lotDeltas: Array<{ version: number; soldPurchase?: { teamCode: string; purchase: { playerId: string } } }> = [];
+    const presenceDeltas: Array<{ version: number; participants: Array<{ id: string; connected?: boolean }>; hostParticipantId: string | null }> = [];
+    engine.on("lotDelta", (_id, d) => lotDeltas.push(d));
+    engine.on("presence", (_id, d) => presenceDeltas.push(d));
+
+    await coordinator.withRoomMutation("GEN01", () => engine.setParticipantConnection("GEN01", "host", false));
+    assert.equal(presenceDeltas.length, 1);
+    assert.ok(presenceDeltas[0].participants.every((p) => p.id.startsWith("seat_")));
+    assert.ok(presenceDeltas[0].hostParticipantId?.startsWith("seat_"));
+    assert.equal(presenceDeltas[0].participants[0].connected, false);
+    await coordinator.withRoomMutation("GEN01", () => engine.setParticipantConnection("GEN01", "host", true));
+    assert.equal(presenceDeltas.length, 2);
+    assert.equal(presenceDeltas[1].participants[0].connected, true);
+
+    const cur = engine.getState("GEN01").currentAuction!;
+    await coordinator.withRoomMutation("GEN01", () => engine.bidRealtime("GEN01", "CSK", "host", { playerId: cur.player.id, amountLakh: cur.nextBidLakh! }), { bid: true });
+    await coordinator.withRoomMutation("GEN01", () => engine.tickRoom("GEN01", Date.now() + 60_000));
+    assert.equal(lotDeltas.length, 1);
+    assert.equal(lotDeltas[0].soldPurchase?.teamCode, "CSK");
+    assert.equal(lotDeltas[0].soldPurchase?.purchase.playerId, cur.player.id);
+    assert.ok(Buffer.byteLength(JSON.stringify(lotDeltas[0])) < Buffer.byteLength(JSON.stringify(engine.getState("GEN01"))) / 3);
+    assert.equal(updates, updatesBeforeChat);
   } finally {
     await coordinator.close();
     await cache.close();

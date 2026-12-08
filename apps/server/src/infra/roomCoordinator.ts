@@ -10,7 +10,7 @@ const FANOUT_CHANNEL = "boundary:ws:fanout";
 
 export type CoordinatorFanoutMessage = {
   originInstanceId: string;
-  type: "update" | "bidTick" | "chat" | "revoke";
+  type: "update" | "bidTick" | "lotDelta" | "presence" | "chat" | "revoke";
   roomId: string;
   payload: unknown;
 };
@@ -124,6 +124,8 @@ export class RoomCoordinator {
         if (!hasListeners) return;
         if (msg.type === "update") io.to(msg.roomId).emit("room:state", msg.payload);
         else if (msg.type === "bidTick") io.to(msg.roomId).emit("room:bid_tick", msg.payload);
+        else if (msg.type === "lotDelta") io.to(msg.roomId).emit("room:lot_delta", msg.payload);
+        else if (msg.type === "presence") io.to(msg.roomId).emit("room:presence", msg.payload);
         else if (msg.type === "chat") io.to(msg.roomId).emit("room:chat", msg.payload);
       } catch {
         /* ignore malformed pubsub message */
