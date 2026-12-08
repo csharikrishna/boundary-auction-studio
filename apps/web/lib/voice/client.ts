@@ -1,0 +1,198 @@
+"use client";
+import { io, type Socket } from "socket.io-client";
+import { resolveSocketUrl } from "../api";
+
+export type VoiceMember = { id: string; seat: string; name: string; team: string; host: boolean; publishing: boolean; blocked: boolean };
+type Invite = { id: string; name: string; team: string };
+export type VoiceState = { status: "off"|"connecting"|"connected"|"reconnecting"; channel: string; members: VoiceMember[]; self: string;
+  mic: boolean; speaker: boolean; ptt: boolean; muted: string[]; volumes: Record<string, number>; speaking: string[];
+  invite: Invite|null; error: string; playbackBlocked: boolean; diagnostics: string; busy: boolean };
+type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement };
+const initial = (): VoiceState => ({status:"off",channel:"room",members:[],self:"",mic:false,speaker:true,ptt:false,muted:[],volumes:{},speaking:[],invite:null,error:"",playbackBlocked:false,diagnostics:"",busy:false});
+const description = (pc: RTCPeerConnection) => ({ type: pc.localDescription!.type, sdp: pc.localDescription!.sdp });
+async function gather(pc: RTCPeerConnection) {
+  if (pc.iceGatheringState === "complete") return;
+  await new Promise<void>(resolve => {
+    const finish = () => { clearTimeout(timer); pc.removeEventListener("icegatheringstatechange", check); resolve(); };
+    const check = () => { if (pc.iceGatheringState === "complete") finish(); };
+    const timer = setTimeout(finish, 4000);
+    pc.addEventListener("icegatheringstatechange", check);
+    check();
+  });
+}
+
+export class VoiceClient {
+  private state = initial();
+  private socket: Socket|null = null;
+  private config: RTCConfiguration = {};
+  private peers = new Map<string, Peer>();
+  private pub: RTCPeerConnection|null = null;
+  private capture: MediaStream|null = null;
+  private generation = 0;
+  private queue: Promise<unknown> = Promise.resolve();
+  private syncPending = false;
+  private timer: ReturnType<typeof setInterval>|null = null;
+  private output = "";
+  private input = "";
+  private holding = false;
+  private statsRunning = false;
+  constructor(private room: string, private credential: string, private changed: (state: VoiceState)=>void) {}
+  private update(patch: Partial<VoiceState>) { this.state = {...this.state,...patch}; this.changed(this.state); }
+  private run<T>(fn: ()=>Promise<T>): Promise<T> {
+    const generation = this.generation;
+    const work = this.queue.catch(()=>undefined).then(()=> {
+      if (generation !== this.generation) throw new Error("Voice connection changed.");
+      return fn();
+    });
+    this.queue = work;
+    return work;
+  }
+  private async rpc(action: string, fields: Record<string,unknown> = {}) {
+    const socket = this.socket;
+    if (!socket?.connected) throw new Error("Voice is disconnected.");
+    const result = await socket.timeout(22000).emitWithAck("voice:rpc", {action,...fields});
+    if (!result?.ok) throw new Error(result?.error || "Voice request failed.");
+    return result;
+  }
+  private error(error: unknown) { this.update({error: error instanceof Error ? error.message : "Voice is unavailable."}); }
+  join() {
+    if (this.socket) return;
+    if (typeof RTCPeerConnection === "undefined" || !window.isSecureContext) { this.error(new Error("Voice requires a secure browser connection.")); return; }
+    this.update({status:"connecting",error:""});
+    const socket = io(resolveSocketUrl() + "/voice", {
+      autoConnect:false, forceNew:true, transports:["websocket","polling"],tryAllTransports:true,
+      reconnectionAttempts:5,reconnectionDelay:1500,reconnectionDelayMax:15000,randomizationFactor:.5,
+      auth: {roomId:this.room,participantId:this.credential,roomAccessToken:sessionStorage.getItem("boundary-access-"+this.room)||""},
+    });
+    this.socket=socket;
+    socket.on("connect",()=> {
+      void this.run(async()=> {
+        const generation=this.generation;
+        const res=await this.rpc("init");
+        if(generation!==this.generation) return;
+        this.config={iceServers:res.iceServers};
+        this.update({status:"connected",self:res.self,channel:res.channel,members:res.members,error:""});
+        this.scheduleSync();
+      }).catch(e=>{if(this.socket===socket){this.error(e);this.leave(false);}});
+    });
+    socket.on("connect_error",(e)=>{if(this.socket===socket){this.error(e);this.leave(false);}});
+    socket.on("disconnect",(reason)=>{
+      if(this.socket!==socket)return;
+      this.resetMedia(); this.update({status:reason==="io server disconnect"?"off":"reconnecting",members:[],self:"",invite:null});
+      if(reason==="io server disconnect")this.leave(false);
+    });
+    socket.io.on("reconnect_failed",()=>{if(this.socket===socket)this.leave(false);});
+    socket.on("voice:roster",(data:{channel:string;members:VoiceMember[]})=>{
+      if(this.socket!==socket||!Array.isArray(data.members))return;
+      this.update({channel:data.channel,members:data.members});this.scheduleSync();
+    });
+    socket.on("voice:channel",(channel:string)=>{
+      if(this.socket!==socket)return;
+      this.resetMedia();this.update({channel,members:[],invite:null});this.scheduleSync();
+    });
+    socket.on("voice:muted",()=>{this.stopMic();this.update({error:"Your microphone was muted by the host."});});
+    socket.on("voice:error",(message:string)=>{this.error(new Error(message));});
+    socket.on("voice:invite",(invite:Invite)=>{this.update({invite});});
+    socket.connect();
+    this.timer=setInterval(()=>{this.scheduleSync();void this.sampleStats();},2000);
+  }
+  private stopMic() {
+    this.holding=false; this.capture?.getTracks().forEach(track=>track.stop()); this.capture=null;
+    this.pub?.close();this.pub=null;this.update({mic:false});
+  }
+  private closePeer(id:string) {
+    const peer=this.peers.get(id); if(!peer)return;
+    this.peers.delete(id);peer.audio.pause();peer.audio.srcObject=null;peer.audio.remove();peer.pc.close();
+  }
+  private resetMedia() {
+    this.generation++;this.stopMic();for(const id of [...this.peers.keys()])this.closePeer(id);
+    this.update({speaking:[],playbackBlocked:false});
+  }
+  leave(clearError=true) {
+    const socket=this.socket;this.socket=null;socket?.disconnect();
+    if(this.timer)clearInterval(this.timer);this.timer=null;this.resetMedia();
+    this.update({...initial(),error:clearError?"":this.state.error});
+  }
+  async toggleMic() {
+    if(this.state.busy||this.state.status!=="connected")return;
+    this.update({busy:true,error:""});
+    try{
+      if(this.state.mic){this.stopMic();await this.run(()=>this.rpc("unpublish"));return;}
+      if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone is not supported.");
+      const generation=this.generation;
+      const capture=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true,...(this.input?{deviceId:{exact:this.input}}:{})},video:false});
+      if(generation!==this.generation){capture.getTracks().forEach(t=>t.stop());return;}
+      this.capture=capture;
+      const track=capture.getAudioTracks()[0]; if(!track)throw new Error("Microphone unavailable.");
+      track.enabled=false;
+      const pc=new RTCPeerConnection(this.config);this.pub=pc;
+      const transceiver=pc.addTransceiver(track,{direction:"sendonly",sendEncodings:[{maxBitrate:32000}]});
+      await pc.setLocalDescription(await pc.createOffer());await gather(pc);
+      await this.run(async()=>{
+        const result=await this.rpc("publish",{description:description(pc),mid:transceiver.mid});
+        if(generation!==this.generation||this.pub!==pc)throw new Error("Voice channel changed.");
+        await pc.setRemoteDescription(result.description);
+      });
+      track.enabled=!this.state.ptt||this.holding;this.update({mic:true});
+      track.onended=()=>{if(this.capture===capture){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);}};
+      pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.pub===pc){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(new Error("Microphone connection lost. Enable it again."));}};
+    }catch(e){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(e);}
+    finally{this.update({busy:false});}
+  }
+  setPtt(value:boolean){this.holding=false;this.update({ptt:value});this.capture?.getAudioTracks().forEach(t=>{t.enabled=!value;});}
+  hold(value:boolean){this.holding=value;if(this.state.ptt)this.capture?.getAudioTracks().forEach(t=>{t.enabled=value;});}
+  setSpeaker(value:boolean){this.update({speaker:value});if(!value)for(const p of this.peers.values())p.audio.muted=true;this.scheduleSync();}
+  toggleMute(id:string){
+    const muted=this.state.muted.includes(id)?this.state.muted.filter(x=>x!==id):[...this.state.muted,id].slice(-64);
+    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=muted.includes(id);this.scheduleSync();
+  }
+  volume(id:string,value:number){const volume=Math.min(1,Math.max(0,value));this.update({volumes:{...this.state.volumes,[id]:volume}});const p=this.peers.get(id);if(p)p.audio.volume=volume;}
+  setInput(id:string){this.input=id;}
+  async setOutput(id:string){this.output=id;try{for(const {audio} of this.peers.values())await (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(id);}catch(e){this.error(e);}}
+  async unlockAudio(){let failed=false;for(const p of this.peers.values())try{await p.audio.play();}catch{failed=true;}this.update({playbackBlocked:failed});}
+  command(action:string,fields:Record<string,unknown>={}){return this.run(()=>this.rpc(action,fields)).catch(e=>this.error(e));}
+  dismissInvite(){this.update({invite:null});}
+  private scheduleSync(){
+    if(this.syncPending||this.state.status!=="connected")return;
+    this.syncPending=true;
+    void this.run(async()=>{
+      const desired=new Set(this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&!this.state.muted.includes(m.id)).map(m=>m.id):[]);
+      for(const id of [...this.peers.keys()])if(!desired.has(id)){
+        this.closePeer(id);await this.rpc("unsubscribe",{target:id});
+      }
+      for(const id of desired){
+        if(this.peers.has(id)||!this.state.speaker||this.state.muted.includes(id))continue;
+        const generation=this.generation;
+        const pc=new RTCPeerConnection(this.config),audio=document.createElement("audio");
+        audio.autoplay=true;audio.volume=this.state.volumes[id]??1;audio.style.display="none";document.body.appendChild(audio);
+        const peer={pc,audio};this.peers.set(id,peer);
+        pc.ontrack=event=>{audio.srcObject=new MediaStream([event.track]);void audio.play().catch(()=>this.update({playbackBlocked:true}));};
+        try{
+          const result=await this.rpc("subscribe",{target:id});
+          if(generation!==this.generation)throw new Error("Voice channel changed.");
+          await pc.setRemoteDescription(result.description);await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
+          if(generation!==this.generation)throw new Error("Voice channel changed.");
+          await this.rpc("answer",{target:id,description:description(pc)});
+          if(this.output)await (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(this.output);
+          pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.peers.get(id)===peer){this.closePeer(id);void this.run(()=>this.rpc("unsubscribe",{target:id})).catch(()=>undefined);}};
+        }catch(e){if(this.peers.get(id)===peer)this.closePeer(id);if(generation===this.generation)await this.rpc("unsubscribe",{target:id}).catch(()=>undefined);this.error(e);}
+      }
+    }).catch(()=>undefined).finally(()=>{this.syncPending=false;});
+  }
+  private async sampleStats(){
+    if(this.statsRunning||this.state.status!=="connected")return;
+    this.statsRunning=true;const speaking:string[]=[];let rtt=0;
+    try{
+      for(const [id,{pc}] of this.peers){
+        const stats=await pc.getStats();stats.forEach(report=>{
+          if(report.type==="inbound-rtp"&&report.kind==="audio"&&Number(report.audioLevel)>.025)speaking.push(id);
+          if(report.type==="candidate-pair"&&report.state==="succeeded"&&Number.isFinite(report.currentRoundTripTime))rtt=Math.max(rtt,report.currentRoundTripTime*1000);
+        });
+      }
+      if(this.pub&&this.state.mic){
+        const stats=await this.pub.getStats();stats.forEach(report=>{if(report.type==="media-source"&&report.kind==="audio"&&Number(report.audioLevel)>.025)speaking.push(this.state.self);});
+      }
+      this.update({speaking,diagnostics:rtt?"Media RTT "+Math.round(rtt)+" ms":"Media connection"});
+    }catch{/* Browser stats availability varies. */}finally{this.statsRunning=false;}
+  }
+}
