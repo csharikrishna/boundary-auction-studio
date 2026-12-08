@@ -15,6 +15,11 @@ const seed=await new DataRepository().load(),e1=new AuctionEngine(seed),e2=new A
 const c1=new RoomCoordinator({engine:e1,cache:a,supabase,instanceId:"release-a"}),c2=new RoomCoordinator({engine:e2,cache:b,supabase,instanceId:"release-b"});
 try{
  assert.equal(a.mode,"redis");assert.ok(a.isConnected());assert.ok(b.isConnected());
+ const quota="voice-release-qa:"+Date.now();
+ const reservations=await Promise.all(Array.from({length:12},(_,i)=>(i%2?a:b).consumeSharedQuota!(quota,3,30000)));
+ assert.equal(reservations.filter(Boolean).length,3);
+ assert.equal(await b.consumeSharedQuota!(quota,3,30000),false);
+ console.log("Real Redis: atomic voice admission quota across two clients passed.");
  assert.ok(await a.acquireLock(lock,"owner-a",5000));
  assert.equal(await b.acquireLock(lock,"owner-b",5000),false);
  assert.equal(await b.commitRoomSnapshot!(key,lock,"owner-b",{state:{version:1,status:"active"}},60),false);
