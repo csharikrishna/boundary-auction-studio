@@ -110,9 +110,9 @@ export function registerRoomRoutes(
       return res.json(cached);
     }
     const data = repository.get();
-    const totalSpendLakh = data.purchases.reduce((sum, purchase) => sum + purchase.priceLakh, 0);
-    const totalBids = data.purchases.reduce((sum, purchase) => sum + purchase.bidCount, 0);
-    const top = [...data.purchases].sort((a, b) => b.priceLakh - a.priceLakh)[0];
+    let totalSpendLakh=0,totalBids=0;
+    let top:(typeof data.purchases)[number]|undefined;
+    for(const purchase of data.purchases){totalSpendLakh+=purchase.priceLakh;totalBids+=purchase.bidCount;if(!top||purchase.priceLakh>top.priceLakh)top=purchase;}
     const payload = {
       players: data.players.length,
       processed: data.counts.processedPlayers,

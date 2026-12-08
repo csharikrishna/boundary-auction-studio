@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { Camera, ChevronRight, Clock, Flag, Gavel, List, Pause, Play, SkipForward } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
-import { formatMoney } from "../../lib/teams";
+import { formatMoney, teamManagerLabel } from "../../lib/teams";
 import { AuctionTimerCircle } from "../AuctionTimer";
 import FranchiseRing from "../FranchiseRing";
 import PlayerPortrait from "../PlayerPortrait";
@@ -129,7 +129,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                 <strong>{formatMoney(auction.currentBidLakh)}</strong>
                 {leadingMeta ? (
                   <span className="leading-team-badge" style={{ background: leadingMeta.color }}>
-                    {leadingMeta.code}{ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}
+                    {teamManagerLabel(leadingMeta.code,ctrl.teamLookup.get(leadingMeta.code))}
                   </span>
                 ) : (
                   <span className="no-bid-tag hero-wait">Awaiting opening paddle</span>
@@ -223,7 +223,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
             player={activePlayer}
             currentBidLakh={auction.currentBidLakh}
             leadingMeta={leadingMeta}
-          winnerLabel={leadingMeta?`${leadingMeta.code}${ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}`:undefined}
+          winnerLabel={leadingMeta?teamManagerLabel(leadingMeta.code,ctrl.teamLookup.get(leadingMeta.code)):undefined}
             nextUpPlayer={nextUpPlayer}
             readyAdvanceAt={room.readyAdvanceAt}
             autoAdvanceSeconds={room.settings.autoAdvanceSeconds}

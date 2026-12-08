@@ -259,7 +259,7 @@ export function playAuctionSound(kind: AuctionSoundKind, muted: boolean): void {
     return;
   }
 
-  // Only attempt synchronous unlock for user-initiated clicks or already unlocked sessions
+  // Only attempt resume for user-initiated navigation or bidding gestures.
   if (kind === "myBid" || kind === "select") {
     void ctx
       .resume()

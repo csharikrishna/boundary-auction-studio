@@ -29,8 +29,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          git show "$BASE_SHA:apps/server/src/auction/poolQuery.ts" > apps/server/src/auction/.baselinePoolQuery.ts
+          git show "$BASE_SHA:apps/server/src/auction/rules.ts" > apps/server/src/auction/.baselineRules.ts
+          git show "$BASE_SHA:apps/server/src/auction/poolQuery.ts" | sed 's|from "./rules.js"|from "./.baselineRules.js"|' > apps/server/src/auction/.baselinePoolQuery.ts
           npx tsx scripts/benchmark-runtime.ts
-          rm apps/server/src/auction/.baselinePoolQuery.ts
+          rm apps/server/src/auction/.baselinePoolQuery.ts apps/server/src/auction/.baselineRules.ts
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high

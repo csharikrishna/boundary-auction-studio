@@ -96,6 +96,7 @@ export function useAuctionRoom(roomId: string) {
     const pid = window.localStorage.getItem(pidKey) || "";
     setParticipantId(/^p1\./.test(pid) ? pid : "");
     setIdentityReadyRoom(normalizedRoomId);
+    setWatchlistIds([]);
     try {
       const savedWatch = window.localStorage.getItem(`boundary-watchlist-${normalizedRoomId}`);
       if (savedWatch) {
