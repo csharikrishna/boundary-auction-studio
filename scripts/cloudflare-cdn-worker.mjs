@@ -1,7 +1,7 @@
 /**
  * Cloudflare Worker edge-caching:
  *  - `/player-images/*` (immutable 1y / stock 7d + Render fallback for newly uploaded images)
- *  - `/edge-api/*` (read-through edge cache for public catalog/gallery/dashboard/compact-images APIs)
+ *  - `/edge-api/*` (read-through edge cache for allowlisted public gallery/dashboard/teams APIs)
  * Deploy with: `npx wrangler deploy`
  */
 
@@ -49,17 +49,23 @@ export default {
       return new Response("Authenticated requests must use the origin API", { status: 403, headers: { "Cache-Control": "no-store" } });
     }
     const cache = typeof caches !== "undefined" ? caches.default : null;
+    // All allowlisted public routes and content-addressed image paths ignore query
+    // parameters. Use the same canonical URL at the origin, preventing cache busting.
     const canonicalUrl = new URL(url.toString());
-    canonicalUrl.searchParams.sort();
-    const cacheKey = new Request(canonicalUrl.toString(), { method: request.method === "HEAD" ? "HEAD" : "GET" });
+    canonicalUrl.search = "";
+    const cacheKeyUrl = new URL(canonicalUrl);
+    cacheKeyUrl.searchParams.set("__boundary_cache", "v2");
+    const cacheKey = new Request(cacheKeyUrl.toString(), { method: "GET" });
+    const isHead = request.method === "HEAD";
+    const isRange = request.headers.has("Range");
 
-    if (canCache && cache) {
+    if (!isRange && cache) {
       const cached = await cache.match(cacheKey);
       if (cached) {
         const hitHeaders = new Headers(cached.headers);
         hitHeaders.set("X-Edge-Cache", "HIT");
         hitHeaders.set("X-Content-Type-Options", "nosniff");
-        return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers: hitHeaders });
+        return new Response(isHead ? null : cached.body, { status: cached.status, statusText: cached.statusText, headers: hitHeaders });
       }
     }
 
@@ -78,7 +84,7 @@ export default {
         });
       }
       const upstreamPath = url.pathname.replace(/^\/edge-api/, "/api");
-      const upstreamUrl = `${String(env.API_ORIGIN).replace(/\/$/, "")}${upstreamPath}${url.search}`;
+      const upstreamUrl = `${String(env.API_ORIGIN).replace(/\/$/, "")}${upstreamPath}`;
       originResponse = await fetch(upstreamUrl, {
         method: request.method,
         headers: { Accept: "application/json" },
@@ -105,20 +111,24 @@ export default {
       headers.set("X-Robots-Tag", "noindex, nofollow");
       headers.set("X-Edge-Cache", "MISS");
       const response = new Response(originResponse.body, { status: originResponse.status, headers });
-      if (cache) ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      if (cache && !isHead && !isRange && response.status === 200) ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
       return response;
     }
 
-    originResponse = await env.ASSETS.fetch(request);
+    originResponse = await env.ASSETS.fetch(new Request(canonicalUrl.toString(), { method: request.method }));
     if (originResponse.status === 404 && isImage && env.API_ORIGIN) {
-      const fallbackUrl = `${String(env.API_ORIGIN).replace(/\/$/, "")}${url.pathname}${url.search}`;
-      originResponse = await fetch(fallbackUrl, { method: request.method });
+      const fallbackUrl = `${String(env.API_ORIGIN).replace(/\/$/, "")}${url.pathname}`;
+      originResponse = await fetch(fallbackUrl, { method: request.method, redirect: "error" });
     }
     if (!originResponse.ok) {
       return originResponse;
     }
 
     const headers = new Headers(originResponse.headers);
+    if (!/^image\//i.test(headers.get("Content-Type") || "") || headers.has("Set-Cookie")) {
+      headers.set("Cache-Control", "no-store");
+      return new Response(isHead ? null : originResponse.body, { status: originResponse.status, headers });
+    }
     const isStock = url.pathname.startsWith("/player-images/_stock/");
     const cacheControl = isStock
       ? "public, max-age=604800, stale-while-revalidate=2592000"
@@ -136,19 +146,19 @@ export default {
       headers,
     });
 
-    if (canCache && cache) {
-      ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    if (cache && !isHead && !isRange && response.status === 200) {
+      ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => undefined));
     }
     return response;
   },
 
   async scheduled(_controller, env, ctx) {
-    if (!env.API_ORIGIN) return;
-    const healthUrl = `${String(env.API_ORIGIN).replace(/\/$/, "")}/health`;
+    if (!env.API_ORIGIN || env.ENABLE_ORIGIN_PROBE !== "true") return;
+    const healthUrl = `${String(env.API_ORIGIN).replace(/\/$/, "")}/health/live`;
     ctx.waitUntil(
       fetch(healthUrl, {
-        method: "GET",
-        headers: { "User-Agent": "boundary-media-cdn-keepalive/1.0" },
+        method: "HEAD",
+        headers: { "User-Agent": "boundary-media-cdn-probe/1.0" },
         cf: { cacheTtl: 0, cacheEverything: false },
       }).catch(() => null),
     );
