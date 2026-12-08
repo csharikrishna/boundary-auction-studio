@@ -78,6 +78,7 @@ export class VoiceClient {
   private input = loadPrefs().input || "";
   private holding = false;
   private statsRunning = false;
+  private hostMuted = false;
 
   constructor(private room: string, private credential: string, private changed: (state: VoiceState)=>void) {}
   getInput() { return this.input; }
@@ -109,6 +110,7 @@ export class VoiceClient {
   join() {
     if (this.socket) return;
     if (typeof RTCPeerConnection === "undefined" || !window.isSecureContext) { this.error(new Error("Voice requires a secure browser connection.")); return; }
+    this.hostMuted=false;
     this.update({status:"connecting",error:""});
     const socket = io(resolveSocketUrl() + "/voice", {
       autoConnect:false, forceNew:true, transports:["websocket","polling"],tryAllTransports:true,
@@ -143,7 +145,7 @@ export class VoiceClient {
       if(this.socket!==socket)return;
       this.resetMedia();this.update({channel,members:[],invite:null});this.scheduleSync();
     });
-    socket.on("voice:muted",()=>{this.stopMic();this.update({error:"Your microphone was muted by the host."});});
+    socket.on("voice:muted",()=>{this.hostMuted=true;this.stopMic();this.update({error:"Your microphone was muted by the host."});});
     socket.on("voice:error",(message:string)=>{this.error(new Error(message));});
     socket.on("voice:notice",(message:string)=>{this.update({error:message});});
     socket.on("voice:invite",(invite:Invite)=>{this.update({invite});});
@@ -171,13 +173,16 @@ export class VoiceClient {
   }
   dispose() { this.changed=()=>undefined; this.leave(); }
   leave(clearError=true) {
+    this.hostMuted=false;
     const socket=this.socket;this.socket=null;socket?.disconnect();
     if(this.timer)clearInterval(this.timer);this.timer=null;this.resetMedia();
     this.update({...initial(),error:clearError?"":this.state.error});
   }
   async toggleMic() {
     if(this.state.busy||this.state.deafened||this.state.status!=="connected")return;
+    this.hostMuted=false;
     this.update({busy:true,error:""});
+    let publishStarted=false;
     try{
       if(this.state.mic){this.stopMic();await this.run(()=>this.rpc("unpublish"));return;}
       if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone is not supported.");
@@ -195,6 +200,7 @@ export class VoiceClient {
       await pc.setLocalDescription(await pc.createOffer());await gather(pc);
       if(generation!==this.generation||attempt!==this.micAttempt||this.pub!==pc)throw new Error("Voice channel changed.");
       await this.run(async()=>{
+        publishStarted=true;
         const result=await this.rpc("publish",{description:description(pc),mid:transceiver.mid});
         if(generation!==this.generation||attempt!==this.micAttempt||this.pub!==pc)throw new Error("Voice channel changed.");
         await pc.setRemoteDescription(result.description);
@@ -207,7 +213,11 @@ export class VoiceClient {
       track.enabled=!this.state.ptt||this.holding;this.update({mic:true});
       track.onended=()=>{if(this.capture===capture){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);}};
       pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.pub===pc){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(new Error("Microphone connection lost. Enable it again."));}};
-    }catch(e){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(e);}
+    }catch(e){
+      this.stopMic();
+      if(publishStarted&&!this.hostMuted)void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);
+      if(!this.hostMuted)this.error(e);
+    }
     finally{this.update({busy:false});}
   }
   setPtt(value:boolean){this.holding=false;this.update({ptt:value});this.persistPrefs();this.capture?.getAudioTracks().forEach(t=>{t.enabled=this.state.mic&&!this.state.deafened&&!value;});}
