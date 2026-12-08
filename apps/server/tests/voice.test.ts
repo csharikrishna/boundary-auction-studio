@@ -138,3 +138,21 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
   revoke(getParticipantTokenId(creds.get("RCB")));
   await thirdGone;
 });
+
+test("voice identity is derived from real engine membership, not caller-supplied roles", async () => {
+  const { AuctionEngine } = await import("../src/auction/engine.js");
+  const { DataRepository } = await import("../src/data/repository.js");
+  const engine=new AuctionEngine(await new DataRepository().load());
+  const room="VOICEQA";
+  engine.createRoom(room,{auctionMode:"quick",startingPurseLakh:12000,bidTimerSeconds:15,bidIncrementLakh:20,maxSquadSize:25,maxOverseasPlayers:8});
+  const host=issueParticipantCredential(room), unknown=issueParticipantCredential(room);
+  engine.joinRoom(room,{participantId:host,managerName:"Host",teamCode:"CSK"});
+  const identity=engine.getVoiceIdentity(room,host);
+  assert.ok(identity);
+  assert.equal(identity.person.seat,engine.getSeatId(host));
+  assert.equal(identity.person.team,"CSK");
+  assert.equal(identity.person.host,true);
+  assert.equal(engine.getVoiceIdentity(room,unknown),null);
+  assert.equal(engine.getVoiceIdentity(room,"")?.person.seat,"");
+  assert.equal(engine.getVoiceIdentity("MISSING",""),null);
+});
