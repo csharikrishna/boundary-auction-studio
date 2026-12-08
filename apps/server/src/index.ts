@@ -219,7 +219,7 @@ const coordinator = new RoomCoordinator({
   cache,
   supabase,
   canMutate:()=>pendingEvents.length<1800 && pendingEvents.bytes<auditQueueBudget && dirty.size<500,
-  canEvict:(id)=>!dirty.has(id)&&!inFlight.has(id)&&!restoreInFlight.has(id),
+  canEvict:(id)=>!dirty.has(id)&&!inFlight.has(id)&&!restoreInFlight.has(id)&&!(io?.sockets.adapter.rooms.get(id)?.size),
   onAuditEvent: (event) => {
     if (!supabase.enabled || event.roomId === "TEST" || engine.isTestRoom(event.roomId)) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
@@ -314,9 +314,10 @@ io = new Server(httpServer, {
     if (typeof corsOrigin === "function") corsOrigin(origin, (error, allowed) => callback(error?.message ?? null, Boolean(allowed)));
     else callback(null, true);
   },
-  perMessageDeflate: { threshold: 2048 },
-  pingInterval: 15000,
-  pingTimeout: 8000,
+  perMessageDeflate: { threshold: 2048, serverNoContextTakeover: true, clientNoContextTakeover: true, concurrencyLimit: 4 },
+  httpCompression: { threshold: 2048 },
+  pingInterval: 25000,
+  pingTimeout: 20000,
 });
 
 await coordinator.init(io);
