@@ -19,7 +19,7 @@ async function createQuickTestRoom(preferredId?: string) {
     auctionMode: "quick",
     bidIncrementMode: "ipl",
     autoAdvanceSeconds: 3,
-    aiBotsEnabled: true,
+    aiBotsEnabled: false,
     isPrivate: false,
   });
 }
@@ -35,7 +35,7 @@ export default function TestRoomPage() {
         const remembered = typeof window !== "undefined" ? window.sessionStorage.getItem(STORAGE_KEY) || "TEST" : "TEST";
         try {
           const existing = await api.room(remembered);
-          if (existing.status !== "complete") {
+          if (existing.status !== "complete" && !existing.settings.aiBotsEnabled) {
             rememberCreatedRoom(existing);
             if (alive) setRoomId(existing.roomId);
             return;
