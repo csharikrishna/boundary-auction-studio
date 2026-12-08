@@ -21,7 +21,16 @@ export function useAuctionRoom(roomId: string) {
   const normalizedRoomId = roomId.trim().toUpperCase();
   const [theme, setTheme] = useState<"dark" | "light">("light");
   const [muted, setMuted] = useState(false);
-  const [room, setRoom] = useState<RoomState | null>(null);
+  const [room, setRenderedRoom] = useState<RoomState | null>(null);
+  // REST, socket snapshots and deltas all advance the same synchronous state boundary.
+  const roomRef = useRef<RoomState | null>(null);
+  const getRoomState = useCallback(() => roomRef.current, []);
+  const setRoom = useCallback((update: React.SetStateAction<RoomState | null>) => {
+    const next = typeof update === "function" ? update(roomRef.current) : update;
+    if (next === roomRef.current) return;
+    roomRef.current = next;
+    setRenderedRoom(next);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -123,21 +132,20 @@ export function useAuctionRoom(roomId: string) {
 
   const applyRoomState = useCallback((state: RoomState, reset = false) => {
     if (state.roomId !== normalizedRoomId) return;
+    const current = roomRef.current;
+    if (current?.roomId === state.roomId && (state.version ?? 0) < (current.version ?? 0)) return;
     if(reset)prevStateRef.current=audioBaseline(state);
     setNotFound(false);
     setLoadError("");
     if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
-    setRoom((prev) => {
-      if (!reset && prev?.roomId === state.roomId && prev.version && state.version && state.version < prev.version) return prev;
-      return state;
-    });
+    setRoom(state);
     if (state.serverNow) setClockOffsetMs(state.serverNow - Date.now());
     if (state.status === "complete") {
       try{const old=JSON.parse(localStorage.getItem("boundary-recent-rooms")||"[]");localStorage.setItem("boundary-recent-rooms",JSON.stringify([state.roomId,...(Array.isArray(old)?old.filter(x=>x!==state.roomId):[])].slice(0,30)));}catch{}
       setActiveTab((prev) => (prev === "squads" || prev === "activity" ? prev : "leaderboard"));
       setDesktopSectionState((prev) => (prev === "squads" || prev === "teams" || prev === "pool" ? prev : "leaderboard"));
     }
-  }, [normalizedRoomId]);
+  }, [normalizedRoomId, setRoom]);
 
   const handleSessionRevoked = useCallback((message: string) => {
     if (typeof window !== "undefined") {
@@ -156,6 +164,7 @@ export function useAuctionRoom(roomId: string) {
     onViewerSeatId: setViewerSeatId,
     onSessionRevoked: handleSessionRevoked,
     setRoom,
+    getRoomState,
     showToast,
   });
 
