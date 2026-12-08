@@ -63,7 +63,7 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
     enabled:true,provider,
     engine:{
       hasRoom:(id:string)=>rooms.has(id),isPrivateRoom:(id:string)=>id==="PRIVATE1",
-      getSeatId:(raw:string)=>raw,getState:(id:string)=>({status:"active",participants:rooms.get(id),hostParticipantId:rooms.get(id)?.[0].id}),
+      getVoiceIdentity:(id:string,raw:string)=>{const ps=rooms.get(id),p=ps?.find(x=>x.id===raw);if(!ps||(raw&&!p))return null;return {privateRoom:id==="PRIVATE1",person:p?{seat:p.id,name:p.name,team:p.teamCode,host:ps[0].id===raw}:{seat:"",name:"Spectator",team:"",host:false}};},
     } as any,
     coordinator:{isTokenRevoked:async()=>false,onTokenRevoked:(cb:(id:string)=>void)=>{revoke=cb;return()=>undefined;}} as any,
     cache:{consumeRateLimit:async()=>true,mode:"memory",isConnected:()=>true} as any,restoreRoom:async()=>undefined,
