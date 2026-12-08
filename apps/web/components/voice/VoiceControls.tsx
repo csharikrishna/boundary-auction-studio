@@ -60,7 +60,7 @@ export function VoiceControls(){
       {connected&&<><div className="boundary-voice-channel"><span>{state?.members.length||0} connected</span>{manager&&<><button type="button" onClick={()=>void client.command("channel",{channel:"room"})}>Floor</button><button type="button" onClick={()=>void client.command("channel",{channel:"team"})}>Team</button></>}</div>
       {state?.invite&&<div className="boundary-voice-invite"><strong>{state.invite.name} invited you to a private call</strong><button type="button" onClick={()=>{void client.command("accept",{id:state.invite!.id});client.dismissInvite();}}>Accept</button><button type="button" onClick={()=>client.dismissInvite(true)}>Decline</button></div>}
       <div className="boundary-voice-roster">{state?.members.map(m=>{
-        const you=m.id===state.self,muted=state.muted.includes(m.id);
+        const you=m.id===state.self,muted=client.isMuted(m.id);
         return <div className="boundary-voice-person" key={m.id}><div className="boundary-voice-avatar">{m.team||"S"}</div><div className="boundary-voice-name"><strong>{m.name}{you?" (you)":""}</strong><small>{m.blocked?"Host muted":state.speaking.includes(m.id)?"Speaking":m.publishing?"Mic on":m.seat?"Mic off":"Listening"}</small></div>
         {state.speaking.includes(m.id)&&<AudioLines size={14}/>}
         {!you&&<button type="button" aria-label={muted?"Unmute "+m.name:"Mute "+m.name} aria-pressed={muted} onClick={()=>client.toggleMute(m.id)}>{muted?<VolumeX size={15}/>:<Volume2 size={15}/>}</button>}
