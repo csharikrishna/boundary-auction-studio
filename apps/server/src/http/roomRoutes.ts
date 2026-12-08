@@ -240,7 +240,17 @@ export function registerRoomRoutes(
     if (engine.hasRoom(roomId) && !hasRoomAccess(roomId, req, validPid)) {
       return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
     }
-    try { res.json(engine.getState(roomId, validPid)); }
+    try {
+      const state = engine.getState(roomId, validPid);
+      // Hash the authorized representation, not only its version: restored state
+      // and viewer-specific fields can differ even at the same version.
+      const { serverNow, ...stableState } = state;
+      const etag = `W/"room-${createHash("sha256").update(JSON.stringify(stableState)).digest("hex")}"`;
+      res.setHeader("ETag", etag);
+      res.setHeader("X-Room-Server-Now", String(serverNow ?? Date.now()));
+      if (req.headers["if-none-match"] === etag) return res.status(304).end();
+      res.json(state);
+    }
     catch (error) { res.status(404).json({ error: getErrorMessage(error) }); }
   }));
 
