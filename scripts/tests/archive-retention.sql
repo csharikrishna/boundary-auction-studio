@@ -41,3 +41,33 @@ begin
  if not exists(select 1 from public.auction_purchases where room_id='TRADEQA' and player_id='qa1' and team_code='MI' and price_lakh=475) then raise exception 'atomic purchase projection missing'; end if;
 end $$;
 rollback;
+
+-- Forward reconciliation protects both RPC signatures and skips unchanged purchase updates.
+begin;
+do $$
+declare first jsonb:='{"state":{"roomId":"RECON01","version":1,"status":"active"},"purchases":[{"playerId":"qa2","playerName":"Test player","teamCode":"MI","priceLakh":475,"bidCount":1}]}'::jsonb;
+ next_snap jsonb;
+ before_tid tid;
+ after_tid tid;
+ report jsonb;
+begin
+ if not public.reserve_auction_room_code('RECON01') then raise exception 'reservation failed'; end if;
+ perform public.save_auction_snapshot('RECON01','active',first,14);
+ select ctid into strict before_tid from public.auction_purchases where room_id='RECON01' and player_id='qa2';
+ next_snap:=jsonb_set(first,'{state,version}','2');
+ perform public.save_auction_snapshot('RECON01','active',next_snap,14);
+ select ctid into strict after_tid from public.auction_purchases where room_id='RECON01' and player_id='qa2';
+ if before_tid is distinct from after_tid then raise exception 'unchanged purchase row rewritten'; end if;
+ perform public.save_auction_snapshot('RECON01','active',jsonb_set(next_snap,'{purchases,0,priceLakh}','999'));
+ if not exists(select 1 from public.auction_rooms where room_id='RECON01' and snapshot_json=next_snap) then raise exception 'legacy equal-version writer bypassed fence'; end if;
+ next_snap:=jsonb_set(jsonb_set(next_snap,'{state,version}','3'),'{purchases,0,teamCode}','CSK');
+ if not public.commit_trade_snapshot('RECON01',2,next_snap) then raise exception 'trade commit failed after reconciliation'; end if;
+ if not exists(select 1 from public.auction_purchases where room_id='RECON01' and player_id='qa2' and team_code='CSK') then raise exception 'changed purchase not projected'; end if;
+ update public.auction_rooms set updated_at=now()-interval '48 hours' where room_id='RECON01';
+ report:=public.compact_auction_storage(12);
+ if report->>'dryRun' is distinct from 'true' or coalesce((report->>'candidateStaleRooms')::bigint,0)<1 or report->>'deletedStaleRooms' is distinct from '0' then raise exception 'compaction not inspection-only'; end if;
+ if not exists(select 1 from public.auction_rooms where room_id='RECON01' and snapshot_json=next_snap) then raise exception 'compaction deleted unfinished room'; end if;
+ if not exists(select 1 from public.auction_room_codes where room_id='RECON01' and expired_at is null) then raise exception 'compaction removed reservation'; end if;
+ if public.reserve_auction_room_code('RECON01') then raise exception 'room code reused'; end if;
+end $$;
+rollback;
