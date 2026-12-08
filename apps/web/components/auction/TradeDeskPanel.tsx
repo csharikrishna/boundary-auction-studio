@@ -189,7 +189,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
     if (myTeam.code === listing.sellerTeamCode) return "Your listing";
     if (myTeam.squad.length + (liveReservation ? 1 : 0) >= myTeam.maxSquadSize) return "Squad full";
     if (listing.isOverseas && myOverseas >= myTeam.maxOverseasPlayers) return "OS cap reached";
-    if (availablePurse < listing.askingPriceLakh) return "Low purse";
+    if (availablePurse < listing.askingPriceLakh) return `Only ${formatMoney(availablePurse)} available after live bids`;
     return "";
   };
 
@@ -626,7 +626,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                       setConfirmModal({listingId:listing.id,agreementId:a.id,priceLakh:a.priceLakh});
                       return;
                     }
-                    const payload={actorTeamCode:myTeam.code,action,expectedPriceLakh:a.priceLakh,participantId};
+                    const payload={actorTeamCode:myTeam.code,action,expectedPriceLakh:a.priceLakh,expectedRevision:a.id,participantId};
                     void emitWsOrRest("trade:respond",{roomId:normalizedRoomId,listingId:listing.id,offerId:a.id,...payload},()=>api.respondTradeOffer(normalizedRoomId,listing.id,a.id,payload));
                   };
                   return <section className="trade-agreement" aria-label="Final trade agreement">
@@ -1001,6 +1001,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                       ? "Declined"
                       : "Cancelled"}
                 </strong>
+                <small>{sw.resolutionReason??new Date(sw.updatedAt).toLocaleString()}</small>
               </div>
             ))}
             {closedListings.map((item) => (
@@ -1073,6 +1074,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 </div>
               </div>
               <p>{cashDirectionText(sw.fromTeamCode,sw.toTeamCode,sw.cashDeltaLakh)}. {impact.summary}</p>
+              <p>Proposer: {sw.fromManagerName} · reviewed and confirmed. Recipient: {sw.toManagerName} · your confirmation required.</p>
               {(stale||impact.error)&&<p role="alert">{stale?"Terms changed. Close and review the current proposal.":impact.error}</p>}
               <div className="trade-agreement-actions" style={{ marginTop: 14 }}>
                 <button type="button" className="primary-cta" disabled={busy||stale||!!impact.error||!sw.proposerConfirmed} onClick={acceptSwap}>
@@ -1096,7 +1098,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         const sellerPurse = seller?.purseLakh ?? 0;
         const reserved = room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === a.buyerTeamCode ? room.currentAuction.currentBidLakh : 0;
         const submitConfirm = () => {
-          const payload = { actorTeamCode: myTeam.code, action: "confirm" as const, expectedPriceLakh: a.priceLakh, participantId };
+          const payload = { actorTeamCode: myTeam.code, action: "confirm" as const, expectedPriceLakh: a.priceLakh, expectedRevision:a.id, participantId };
           setConfirmModal(null);
           void emitWsOrRest("trade:respond", { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload }, () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload));
         };

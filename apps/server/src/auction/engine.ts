@@ -936,6 +936,8 @@ export class AuctionEngine extends EventEmitter {
     for (const swap of state.swaps || []) {
       if (swap.status === "pending") {
         swap.status = "cancelled";
+        swap.resolutionReason="Auction completed.";
+        swap.revision=randomUUID();
         swap.updatedAt = new Date().toISOString();
       }
     }
@@ -1200,6 +1202,7 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const ev = respondToTransferOffer(state, this.purchases.get(id) || [], payload);
+    if(ev.noop)return this.getState(id,typeof payload.participantId==="string"?payload.participantId:undefined);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id,ev.type==="TRADE_COMPLETED"||ev.type==="SWAP_ACCEPTED");
     this.emitAudit(id, ev.type, typeof payload.participantId === "string" ? this.getSeatId(payload.participantId) : "system", { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh }, true);
@@ -1241,6 +1244,7 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const ev = respondToPlayerSwap(state, this.purchases.get(id) || [], payload);
+    if(ev.noop)return this.getState(id,typeof payload.participantId==="string"?payload.participantId:undefined);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id,ev.type==="TRADE_COMPLETED"||ev.type==="SWAP_ACCEPTED");
     this.emitAudit(id, ev.type, typeof payload.participantId === "string" ? this.getSeatId(payload.participantId) : "system", { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh }, true);

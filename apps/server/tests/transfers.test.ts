@@ -77,13 +77,13 @@ test("team can list a player open, edit asking price, and another team can buy o
   });
   const agreement=pending.transfers![0].agreement!;
   assert.equal(agreement.sellerSeat,"");assert.equal(agreement.buyerSeat,"");
-  assert.throws(()=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:"MI",participantId:"p-mi",action:"confirm",expectedPriceLakh:200}),/Agreement changed/);
+  assert.throws(()=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:"MI",participantId:"p-mi",action:"confirm",expectedRevision:agreement.id,expectedPriceLakh:200}),/Agreement changed/);
   assert.equal(pending.teams.find(t=>t.code==="MI")!.squad.length,0);
-  const confirm=(code:string,pid:string)=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedPriceLakh:375});
+  const confirm=(code:string,pid:string)=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedRevision:agreement.id,expectedPriceLakh:375});
   assert.equal(confirm("MI","p-mi").transfers![0].status,"open");
   assert.equal(confirm("MI","p-mi").transfers![0].status,"open");
   const soldState=confirm("CSK","p-csk");
-  assert.throws(()=>confirm("CSK","p-csk"),/no longer open/);
+  assert.deepEqual(confirm("CSK","p-csk").teams,soldState.teams);
   const cskAfter = soldState.teams.find((t) => t.code === "CSK")!;
   const miAfter = soldState.teams.find((t) => t.code === "MI")!;
 
@@ -167,8 +167,8 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
   });
   const a=proposed.transfers![0].agreement!;
   assert.equal(proposed.transfers![0].status,"open");
-  engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"GT",action:"confirm",expectedPriceLakh:525,participantId:"p-gt"});
-  const settled=engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"RCB",action:"confirm",expectedPriceLakh:525,participantId:"p-rcb"});
+  engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"GT",action:"confirm",expectedRevision:a.id,expectedPriceLakh:525,participantId:"p-gt"});
+  const settled=engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"RCB",action:"confirm",expectedRevision:a.id,expectedPriceLakh:525,participantId:"p-rcb"});
   assert.equal(settled.transfers![0].status, "sold");
   assert.equal(settled.transfers![0].soldToTeamCode, "GT");
   assert.equal(settled.transfers![0].soldPriceLakh, 525);

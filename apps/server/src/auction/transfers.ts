@@ -14,6 +14,7 @@ const MIN_TRADE_LAKH = 20;
 const MAX_TRADE_LAKH = 50000;
 
 export type TradeEventSpec = {
+  noop?:boolean;
   type: string;
   message: string;
   teamCode?: string | null;
@@ -87,7 +88,7 @@ function proposeAgreement(state:RoomState,listing:TransferListing,buyer:Franchis
   if(listing.agreement)throw new Error("An agreement is already awaiting confirmation.");
   if(!seller.squad.some(p=>p.playerId===listing.playerId))throw new Error("Seller no longer owns this player.");
   assertBuyerEligible(state,buyer,listing.isOverseas,priceLakh);
-  listing.agreement={id:randomUUID(),buyerTeamCode:buyer.code,priceLakh,offerId,sellerConfirmed:false,buyerConfirmed:false,sellerSeat:seatFingerprint(seller),buyerSeat:seatFingerprint(buyer),createdAt:new Date().toISOString()};
+  listing.agreement={id:randomUUID(),sellerManagerName:seller.ownerName??seller.code,buyerManagerName:buyer.ownerName??buyer.code,buyerTeamCode:buyer.code,priceLakh,offerId,sellerConfirmed:false,buyerConfirmed:false,sellerSeat:seatFingerprint(seller),buyerSeat:seatFingerprint(buyer),createdAt:new Date().toISOString()};
   listing.updatedAt=listing.agreement.createdAt;
   return {type:"TRADE_AGREEMENT",message:`${seller.code} and ${buyer.code}: ${listing.playerName} at ${formatCrore(priceLakh)} awaits both confirmations.`,teamCode:buyer.code,playerName:listing.playerName,priceLakh};
 }
@@ -106,25 +107,25 @@ function wasTraded(state:RoomState,id:string):boolean{
 function invalidateConflicts(state:RoomState,players:Set<string>,now:string,exceptId?:string):void{
   for(const l of state.transfers??[]){
     if(l.id===exceptId||l.status!=="open"||!players.has(l.playerId))continue;
-    l.status="cancelled";l.revision=randomUUID();l.updatedAt=now;delete l.agreement;
+    l.status="cancelled";l.resolutionReason="Player transferred in another transaction.";l.revision=randomUUID();l.updatedAt=now;delete l.agreement;
     for(const o of l.offers)if(o.status==="pending"||o.status==="countered"){o.status="rejected";o.revision=randomUUID();o.updatedAt=now;}
   }
   for(const sw of state.swaps??[]){
     if(sw.id===exceptId||sw.status!=="pending"||(!players.has(sw.fromPlayerId)&&!players.has(sw.toPlayerId)))continue;
-    sw.status="rejected";sw.revision=randomUUID();sw.updatedAt=now;
+    sw.status="rejected";sw.resolutionReason="Player transferred in another transaction.";sw.revision=randomUUID();sw.updatedAt=now;
   }
 }
 export function invalidateTeamTrades(state:RoomState,code:string):void {
   const now=new Date().toISOString();
   for(const l of state.transfers??[]){
     if(l.status!=="open")continue;
-    if(l.sellerTeamCode===code){l.status="cancelled";delete l.agreement;}
+    if(l.sellerTeamCode===code){l.status="cancelled";l.resolutionReason="Seller manager seat changed or was revoked.";delete l.agreement;}
     else if(l.agreement?.buyerTeamCode===code)delete l.agreement;
     else if(!l.offers.some(o=>o.buyerTeamCode===code&&(o.status==="pending"||o.status==="countered")))continue;
     l.revision=randomUUID();l.updatedAt=now;
     for(const o of l.offers)if((l.status==="cancelled"||o.buyerTeamCode===code)&&(o.status==="pending"||o.status==="countered")){o.status="rejected";o.revision=randomUUID();o.updatedAt=now;}
   }
-  for(const sw of state.swaps??[])if(sw.status==="pending"&&(sw.fromTeamCode===code||sw.toTeamCode===code)){sw.status="cancelled";sw.revision=randomUUID();sw.updatedAt=now;}
+  for(const sw of state.swaps??[])if(sw.status==="pending"&&(sw.fromTeamCode===code||sw.toTeamCode===code)){sw.status="cancelled";sw.resolutionReason="Manager seat changed or was revoked.";sw.revision=randomUUID();sw.updatedAt=now;}
 }
 function settleTransfer(
   state: RoomState,
@@ -210,6 +211,7 @@ export function createTransferListing(
   }
 
   const transfers = state.transfers || (state.transfers = []);
+  if(transfers.length>=2000)throw new Error("Room trade history capacity reached.");
   if (transfers.some((item) => item.status === "open" && item.playerId === playerId)) {
     throw new Error(`${signed.playerName} is already listed on the open market.`);
   }
@@ -242,13 +244,7 @@ export function createTransferListing(
   };
 
   transfers.unshift(listing);
-  if (transfers.length > 60) {
-    const open = transfers.filter((item) => item.status === "open");
-    const sold = transfers.filter((item) => item.status === "sold");
-    const cancelled = transfers.filter((item) => item.status === "cancelled");
-    const remainingSlots = Math.max(0, 60 - open.length - sold.length);
-    state.transfers = [...open, ...sold, ...cancelled.slice(0, remainingSlots)];
-  }
+
 
   return {
     type: "TRADE_LISTED",
@@ -378,6 +374,7 @@ export function submitTransferOffer(
     existing.status = "pending";
     existing.updatedAt = nowIso;
   } else {
+    if(listing.offers.length>=200)throw new Error("Listing negotiation history capacity reached; create a new listing.");
     const newOffer: TransferOffer = {
       id: randomUUID(),
       revision:randomUUID(),
@@ -421,14 +418,21 @@ export function respondToTransferOffer(
   assertTradeWindowOpen(state);
   if(!["accept","counter","reject","withdraw","accept_counter","confirm","cancel_agreement"].includes(payload.action))throw new Error("Invalid trade action.");
   const actor = assertTeamActor(state, payload.actorTeamCode, payload.participantId);
+  const existing=(state.transfers??[]).find(l=>l.id===payload.listingId);
+  if(existing?.status==="sold"&&payload.action==="confirm"){
+    const a=existing.agreement;
+    if(a&&a.id===payload.offerId&&a.id===payload.expectedRevision&&a.priceLakh===payload.expectedPriceLakh&&((actor.code===existing.sellerTeamCode&&seatFingerprint(actor)===a.sellerSeat)||(actor.code===a.buyerTeamCode&&seatFingerprint(actor)===a.buyerSeat)))return {type:"TRADE_COMPLETED",message:"Trade already completed.",noop:true};
+  }
   const listing = requireOpenListing(state, payload.listingId);
   if(payload.action==="confirm"||payload.action==="cancel_agreement"){
     const a=listing.agreement;
-    if(!a||a.id!==payload.offerId||a.priceLakh!==payload.expectedPriceLakh)throw new Error("Agreement changed. Review latest terms.");
+    if(!a||a.id!==payload.offerId||a.id!==payload.expectedRevision||a.priceLakh!==payload.expectedPriceLakh)throw new Error("Agreement changed. Review latest terms.");
     const seller=state.teams.find(t=>t.code===listing.sellerTeamCode)!;
     const buyer=state.teams.find(t=>t.code===a.buyerTeamCode)!;
     if(actor.code!==seller.code&&actor.code!==buyer.code)throw new Error("Only the two franchises can confirm or cancel this agreement.");
     if(payload.action==="cancel_agreement"){
+      const offer=listing.offers.find(o=>o.id===a.offerId);
+      if(offer){offer.status="withdrawn";offer.revision=randomUUID();offer.updatedAt=new Date().toISOString();}
       delete listing.agreement;
       listing.revision=randomUUID();
       listing.updatedAt=new Date().toISOString();
@@ -437,13 +441,17 @@ export function respondToTransferOffer(
     if(!seller.ownerParticipantId||!buyer.ownerParticipantId||seatFingerprint(seller)!==a.sellerSeat||seatFingerprint(buyer)!==a.buyerSeat)throw new Error("Manager ownership changed. Cancel and renegotiate.");
     assertBuyerEligible(state,buyer,listing.isOverseas,a.priceLakh);
     if(!seller.squad.some(p=>p.playerId===listing.playerId))throw new Error("Seller no longer owns player.");
+    if(actor.code===seller.code?a.sellerConfirmed:a.buyerConfirmed)return {type:"TRADE_CONFIRMED",message:"Confirmation already recorded.",noop:true};
     const sellerConfirmed=a.sellerConfirmed||actor.code===seller.code,buyerConfirmed=a.buyerConfirmed||actor.code===buyer.code;
+    const at=new Date().toISOString();
     if(sellerConfirmed&&buyerConfirmed){
       const result=settleTransfer(state,purchases,listing,buyer,a.priceLakh,a.offerId);
       a.sellerConfirmed=true;a.buyerConfirmed=true;
+      a.sellerConfirmedAt??=at;a.buyerConfirmedAt??=at;
       return result;
     }
     a.sellerConfirmed=sellerConfirmed;a.buyerConfirmed=buyerConfirmed;
+    if(actor.code===seller.code)a.sellerConfirmedAt=at;else a.buyerConfirmedAt=at;
     return {type:"TRADE_CONFIRMED",message:`${actor.code} confirmed ${listing.playerName} at ${formatCrore(a.priceLakh)}. Awaiting other manager.`,teamCode:actor.code,playerName:listing.playerName,priceLakh:a.priceLakh};
   }
   if(listing.agreement)throw new Error("Cancel the pending agreement before renegotiating.");
@@ -593,6 +601,7 @@ export function proposePlayerSwap(
   }
 
   const swaps = state.swaps || (state.swaps = []);
+  if(swaps.length>=2000)throw new Error("Room swap history capacity reached.");
   const dup = swaps.some(
     (s) =>
       s.status === "pending" &&
@@ -606,6 +615,7 @@ export function proposePlayerSwap(
   const nowIso = new Date().toISOString();
   const swap: SwapProposal = {
     proposerConfirmed:payload.reviewedTerms===true,
+    proposerConfirmedAt:payload.reviewedTerms===true?nowIso:undefined,
     id: randomUUID(),
     revision: randomUUID(),
     fromTeamCode: fromTeam.code,
@@ -667,6 +677,10 @@ export function respondToPlayerSwap(
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
   const swap = (state.swaps || []).find((s) => s.id === payload.swapId);
+  if(swap?.status==="accepted"&&payload.action==="accept"&&swap.acceptedRevision===payload.expectedRevision){
+    const actor=assertTeamActor(state,payload.actorTeamCode,payload.participantId??"");
+    if(actor.code===swap.toTeamCode&&seatFingerprint(actor)===swap.toSeat)return {type:"SWAP_ACCEPTED",message:"Swap already completed.",noop:true};
+  }
   if (!swap || swap.status !== "pending") {
     throw new Error("This swap proposal is no longer pending.");
   }
@@ -768,6 +782,8 @@ export function respondToPlayerSwap(
   invalidateConflicts(state,new Set([fromPlayer.playerId,toPlayer.playerId]),nowIso,swap.id);
 
   swap.status = "accepted";
+  swap.acceptedRevision=swap.revision;
+  swap.recipientConfirmedAt=nowIso;
   swap.revision = randomUUID();
   swap.updatedAt = nowIso;
 

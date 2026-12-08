@@ -23,3 +23,19 @@ begin
  if exists(select 1 from public.auction_rooms where room_id='EXPIRE1') or exists(select 1 from public.auction_room_events where room_id='EXPIRE1') then raise exception 'expired room resurrected'; end if;
 end $$;
 rollback;
+
+-- Trade RPC: same-snapshot retries are idempotent, stale/equal conflicting versions fail.
+begin;
+do $$
+declare first jsonb:='{"state":{"roomId":"TRADEQA","version":1,"status":"active"},"purchases":[]}'::jsonb;
+next_snap jsonb:='{"state":{"roomId":"TRADEQA","version":2,"status":"active"},"purchases":[{"playerId":"qa1","playerName":"Test player","teamCode":"MI","priceLakh":475,"bidCount":1}]}'::jsonb;
+begin
+ if not public.reserve_auction_room_code('TRADEQA') then raise exception 'reservation failed'; end if;
+ perform public.save_auction_snapshot('TRADEQA','active',first,14);
+ if not public.commit_trade_snapshot('TRADEQA',1,next_snap) then raise exception 'commit rejected'; end if;
+ if not public.commit_trade_snapshot('TRADEQA',1,next_snap) then raise exception 'same commit retry failed'; end if;
+ if public.commit_trade_snapshot('TRADEQA',1,jsonb_set(next_snap,'{purchases,0,priceLakh}','500')) then raise exception 'conflicting commit accepted'; end if;
+ if public.commit_trade_snapshot('OTHER1',1,next_snap) then raise exception 'cross-room commit accepted'; end if;
+ if not exists(select 1 from public.auction_purchases where room_id='TRADEQA' and player_id='qa1' and team_code='MI' and price_lakh=475) then raise exception 'atomic purchase projection missing'; end if;
+end $$;
+rollback;

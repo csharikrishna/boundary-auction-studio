@@ -35,7 +35,7 @@ with sync_playwright() as p:
     watcher=spectator.new_page()
     watcher.goto(page.url,wait_until="domcontentloaded")
     page.get_by_role("button",name=re.compile("START AUCTION",re.I)).click()
-    expect(watcher.get_by_role("heading",name=re.compile("Spectator mode",re.I))).to_be_visible(timeout=20000)
+    expect(watcher.get_by_text(re.compile("Watching live auction"))).to_be_visible(timeout=20000)
     expect(page.get_by_role("button",name=re.compile("Raise Paddle",re.I)).first).to_be_visible(timeout=20000)
     page.screenshot(path=str(out/"arena-desktop.png"))
     expect(watcher.locator(".orbital-arena-card")).to_be_visible(timeout=20000)
