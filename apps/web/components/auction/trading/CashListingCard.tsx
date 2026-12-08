@@ -47,6 +47,8 @@ if(!room)return null;
               offerCroreById[listing.id] ??
               ((myOffer?.offerPriceLakh ?? Math.max(20, Math.round((listing.askingPriceLakh * 0.9) / 5) * 5)) / 100).toFixed(2);
             const buyBlock = getBuyBlockReason(listing);
+            const askStale=askRevision!==null&&askRevision!==(listing.revision??listing.updatedAt);
+            const offerStale=offerRevision!==null&&(offerRevision.listing!==(listing.revision??listing.updatedAt)||offerRevision.offer!==(myOffer?.revision??myOffer?.updatedAt));
 
             return (<>
               <article key={listing.id} className="arena-card trade-listing-card">
@@ -118,6 +120,7 @@ if(!room)return null;
                   <div className="trade-seller-controls">
                     <div className="trade-inline-edit">
                       <label htmlFor={`edit-ask-${listing.id}`}>Edit Open Price (₹ Cr)</label>
+                      {askStale&&<button type="button" className="secondary-button" onClick={()=>{setAskRevision(null);setEditAskById({});}}>Price changed · reload draft</button>}
                       <input
                         id={`edit-ask-${listing.id}`}
                         type="number"
@@ -130,11 +133,11 @@ if(!room)return null;
                       <button
                         type="button"
                         className="secondary-button"
-                        disabled={busy}
-                        onClick={() => {
+                        disabled={busy||askStale}
+                        onClick={async () => {
                           const nextLakh = parseCroreInputToLakh(editAskVal);
                           if (!nextLakh) return showToast("Enter a valid price in ₹ Cr (0.20–500.00).");
-                          void emitWsOrRest(
+                          if(await emitWsOrRest(
                             "trade:update_price",
                             {
                               roomId: normalizedRoomId,
@@ -149,7 +152,7 @@ if(!room)return null;
                                 askingPriceLakh: nextLakh,expectedRevision:askRevision??listing.revision??listing.updatedAt,
                                 participantId,
                               }),
-                          );
+                          )){setAskRevision(null);setEditAskById({});}
                         }}
                       >
                         <Edit3 size={13} /> Save Price
@@ -372,6 +375,7 @@ if(!room)return null;
                     {listing.allowNegotiation && isTradeWindow && (
                       <div className="trade-negotiate-box">
                         <span className="trade-negotiate-label">OR MAKE AN OFFER (₹ CR)</span>
+                        {offerStale&&<button type="button" className="secondary-button" onClick={()=>{setOfferRevision(null);setOfferCroreById({});}}>Offer changed · reload draft</button>}
                         <div className="trade-negotiate-row">
                         <input
                           type="number"
@@ -392,11 +396,11 @@ if(!room)return null;
                         <button
                           type="button"
                           className="secondary-button"
-                          disabled={busy}
-                          onClick={() => {
+                          disabled={busy||offerStale}
+                          onClick={async () => {
                             const oLakh = parseCroreInputToLakh(offerInputVal);
                             if (!oLakh) return showToast("Enter a valid offer price in ₹ Cr.");
-                            void emitWsOrRest(
+                            if(await emitWsOrRest(
                               "trade:offer",
                               {
                                 roomId: normalizedRoomId,
@@ -413,7 +417,7 @@ if(!room)return null;
                                   note: offerNoteById[listing.id]?.trim() || undefined,
                                   participantId,
                                 }),
-                            );
+                            )){setOfferRevision(null);setOfferCroreById({});setOfferNoteById({});}
                           }}
                         >
                           {myOffer ? "Update Offer" : "Send Offer"}

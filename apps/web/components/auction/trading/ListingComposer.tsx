@@ -6,6 +6,7 @@ import { api } from "../../../lib/api";
 import { parseCroreInputToLakh } from "../../../lib/squadUtils";
 import { formatMoney } from "../../../lib/teams";
 import type { TransferListing } from "../../../lib/types";
+import {TradeReviewDialog} from "./TradeReviewDialog";
 import { useTradeContext } from "./useTradeContext";
 export function ListingComposer({ctrl,openListings}:{ctrl:AuctionRoomController;openListings:TransferListing[]}){
 const {normalizedRoomId,participantId,myTeam,busy,emitWsOrRest,showToast,tradeDraftPlayerId,setTradeDraftPlayerId}=ctrl;
@@ -14,6 +15,7 @@ const {isTradeWindow}=useTradeContext(ctrl);
   const [askCrore, setAskCrore] = useState("");
   const [allowNeg, setAllowNeg] = useState(true);
   const [sellNote, setSellNote] = useState("");
+  const [review,setReview]=useState<Parameters<typeof api.listTradePlayer>[1]|null>(null);
 
   const openPlayerIds=useMemo(()=>new Set(openListings.map(l=>l.playerId)),[openListings]);
   const listablePlayers=useMemo(()=>(myTeam?.squad??[]).filter(p=>!openPlayerIds.has(p.playerId)),[myTeam?.squad,openPlayerIds]);
@@ -41,27 +43,12 @@ const {isTradeWindow}=useTradeContext(ctrl);
       showToast("Enter a valid asking price between 0.20 Cr (₹20 L) and 500.00 Cr.");
       return;
     }
-    if(await emitWsOrRest(
-      "trade:list",
-      {
-        roomId: normalizedRoomId,
-        sellerTeamCode: myTeam.code,
-        playerId: selectedSigned.playerId,
-        askingPriceLakh: priceLakh,
-        allowNegotiation: allowNeg,
-        note: sellNote.trim() || undefined,
-        participantId,
-      },
-      () =>
-        api.listTradePlayer(normalizedRoomId, {
-          sellerTeamCode: myTeam.code,
-          playerId: selectedSigned.playerId,
-          askingPriceLakh: priceLakh,
-          allowNegotiation: allowNeg,
-          note: sellNote.trim() || undefined,
-          participantId,
-        }),
-    ))setSellNote("");
+    setReview({sellerTeamCode:myTeam.code,playerId:selectedSigned.playerId,askingPriceLakh:priceLakh,allowNegotiation:allowNeg,note:sellNote.trim()||undefined,participantId});
+  };
+  const reviewedPlayer=review&&myTeam?.code===review.sellerTeamCode?listablePlayers.find(p=>p.playerId===review.playerId):undefined;
+  const publish=async()=>{
+    if(!review||!reviewedPlayer||!isTradeWindow||busy)return;
+    if(await emitWsOrRest("trade:list",{roomId:normalizedRoomId,...review},()=>api.listTradePlayer(normalizedRoomId,review))){setReview(null);setSellNote("");}
   };
 
   const applyPreset = (multiplier: number) => {
@@ -112,7 +99,7 @@ const {isTradeWindow}=useTradeContext(ctrl);
                   <input
                     id="trade-ask-crore"
                     type="number"
-                    step="0.05"
+                    step="0.01"
                     min="0.20"
                     max="500"
                     value={askCrore}
@@ -145,7 +132,7 @@ const {isTradeWindow}=useTradeContext(ctrl);
                   <span>Allow price negotiation</span>
                 </label>
                 <button type="submit" className="primary-cta" disabled={busy || !selectedSigned}>
-                  <Tag size={14} /> Publish listing
+                  <Tag size={14} /> Review listing
                 </button>
               </div>
             </div>
@@ -153,5 +140,12 @@ const {isTradeWindow}=useTradeContext(ctrl);
         </form>
       )}
 
-</>;
+{review&&<TradeReviewDialog titleId="listing-review-title" busy={busy} onClose={()=>setReview(null)}>
+ <h3 id="listing-review-title">Review sale listing</h3><p>{reviewedPlayer?.playerName??"Player no longer available"} · {review.sellerTeamCode}</p>
+ <div className="trade-agreement-grid"><div><small>Original auction price</small><strong>{reviewedPlayer?.auctionPriceLakh===undefined?"Not recorded":formatMoney(reviewedPlayer.auctionPriceLakh)}</strong></div><div><small>Asking price</small><strong>{formatMoney(review.askingPriceLakh)}</strong></div></div>
+ <p>{review.allowNegotiation?"Offers and counteroffers enabled.":"Fixed price only."} Publishing does not transfer the player or change any purse.</p>
+ {(!reviewedPlayer||!isTradeWindow)&&<p role="alert">Listing is no longer valid. Return and select a player.</p>}
+ <div className="trade-agreement-actions"><button className="primary-cta" type="button" disabled={busy||!reviewedPlayer||!isTradeWindow} onClick={()=>void publish()}>Publish listing · {formatMoney(review.askingPriceLakh)}</button><button type="button" className="secondary-button" disabled={busy} onClick={()=>setReview(null)}>Back to edit</button></div>
+ </TradeReviewDialog>}
+ </>;
 }

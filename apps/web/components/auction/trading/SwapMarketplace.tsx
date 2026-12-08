@@ -40,13 +40,13 @@ const {isTradeWindow}=useTradeContext(ctrl);
 
   useEffect(() => {
     if (!mySwappablePlayers.some((p) => p.playerId === swapFromPlayerId)) {
-      setSwapFromPlayerId(mySwappablePlayers[0]?.playerId || "");
+      setSwapFromPlayerId("");
     }
   }, [mySwappablePlayers, swapFromPlayerId]);
 
   useEffect(() => {
     if (!swapEligibleTeams.some((t) => t.code === swapTargetTeamCode)) {
-      setSwapTargetTeamCode(swapEligibleTeams[0]?.code || "");
+      setSwapTargetTeamCode("");
     }
   }, [swapEligibleTeams, swapTargetTeamCode]);
 
@@ -58,7 +58,7 @@ const {isTradeWindow}=useTradeContext(ctrl);
 
   useEffect(() => {
     if (!targetSwappablePlayers.some((p) => p.playerId === swapToPlayerId)) {
-      setSwapToPlayerId(targetSwappablePlayers[0]?.playerId || "");
+      setSwapToPlayerId("");
     }
   }, [targetSwappablePlayers, swapToPlayerId]);
 
@@ -111,6 +111,7 @@ return <>      {true && (
                   <div className="trade-field">
                     <label htmlFor="swap-from-player">YOUR PLAYER ({myTeam.code})</label>
                     <select id="swap-from-player" value={swapFromPlayerId} onChange={(e) => setSwapFromPlayerId(e.target.value)}>
+                      <option value="">Choose your outgoing player</option>
                       {mySwappablePlayers.map((p) => (
                         <option key={p.playerId} value={p.playerId}>
                           {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}
@@ -121,7 +122,8 @@ return <>      {true && (
 
                   <div className="trade-field">
                     <label htmlFor="swap-target-team">TARGET FRANCHISE</label>
-                    <select id="swap-target-team" value={swapTargetTeamCode} onChange={(e) => setSwapTargetTeamCode(e.target.value)}>
+                    <select id="swap-target-team" value={swapTargetTeamCode} onChange={(e) => {setSwapTargetTeamCode(e.target.value);setSwapToPlayerId("");}}>
+                      <option value="">Choose another franchise</option>
                       {swapEligibleTeams.map((t) => (
                         <option key={t.code} value={t.code}>
                           {t.code} — {t.ownerName || t.name} ({t.squad.length} players · {formatMoney(t.purseLakh)})
@@ -133,6 +135,7 @@ return <>      {true && (
                   <div className="trade-field">
                     <label htmlFor="swap-to-player">THEIR PLAYER ({targetSwapTeam?.code || "—"})</label>
                     <select id="swap-to-player" value={swapToPlayerId} onChange={(e) => setSwapToPlayerId(e.target.value)}>
+                      <option value="">Choose your incoming player</option>
                       {targetSwappablePlayers.map((p) => (
                         <option key={p.playerId} value={p.playerId}>
                           {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}

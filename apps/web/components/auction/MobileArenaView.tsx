@@ -6,6 +6,7 @@ import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { formatMoney } from "../../lib/teams";
 import { AuctionAnalyticsPanel } from "./AuctionAnalyticsPanel";
 import { ActivityChatPanel } from "./ActivityChatPanel";
+import {AuctionTimerCircle} from "../AuctionTimer";
 import { MobileStageCard } from "./MobileStageCard";
 import { PoolBrowserPanel } from "./PoolBrowserPanel";
 import { RoomHeader } from "./RoomHeader";
@@ -40,6 +41,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
   } = ctrl;
 
   if (!room) return null;
+  const focusedTrade=activeTab==="trades"&&(room.status==="active"||room.status==="ready");
 
   return (
     <main className="arena-shell" data-theme={theme}>
@@ -48,7 +50,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
       <div className={`arena-container ${showMobileDock ? "with-mobile-dock" : ""}`}>
         {(room.status === "active" || room.status === "ready") && (
           <div className="mobile-quick-jump" aria-label="Quick section jump">
-            <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+            <button type="button" onClick={() => {if(focusedTrade)setActiveTab("activity");window.scrollTo({top:0,behavior:"smooth"});}}>
               <Gavel size={12} /> Stage
             </button>
             <button
@@ -82,10 +84,11 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
         )}
         <WaitingLobbySection ctrl={ctrl} />
 
-        <div className={room.status === "active" || room.status === "ready" ? "arena-workspace" : "arena-single-col"}>
-          {(room.status === "active" || room.status === "ready") && <MobileStageCard ctrl={ctrl} />}
+        <div className={focusedTrade?"arena-single-col":room.status === "active" || room.status === "ready" ? "arena-workspace" : "arena-single-col"}>
+          {!focusedTrade&&(room.status === "active" || room.status === "ready") && <MobileStageCard ctrl={ctrl} />}
+          {focusedTrade&&auction&&activePlayer&&<section className="arena-card trade-mobile-lot" aria-label="Current live auction"><div><small>LIVE LOT · {auction.status==="active"?"Bidding":auction.status}</small><strong>{activePlayer.name}</strong><small>{auction.highestTeamCode??"Opening price"} · {formatMoney(auction.currentBidLakh||activePlayer.basePrice)}</small></div>{auction.status==="active"&&<AuctionTimerCircle deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active={true} clockOffsetMs={ctrl.clockOffsetMs} muted={ctrl.muted}/>}<button type="button" className="secondary-button" onClick={()=>{setActiveTab("activity");window.scrollTo({top:0,behavior:"smooth"});}}>Stage</button></section>}
 
-          {room.status !== "waiting" && (
+          {!focusedTrade&&room.status !== "waiting" && (
             <section className="live-totals-strip" aria-label="Live auction totals">
               <div className="total-stat-cell">
                 <div className="total-stat-kicker">
