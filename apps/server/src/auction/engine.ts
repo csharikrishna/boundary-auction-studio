@@ -114,11 +114,10 @@ export class AuctionEngine extends EventEmitter {
     const normalizedId = roomId.trim().toUpperCase();
     if (!/^[A-Z0-9-]{4,16}$/.test(normalizedId)) throw new Error("Room ID must be 4–16 letters, numbers or hyphens.");
     if (this.rooms.has(normalizedId)) throw new Error("That room ID is already in use.");
+    // Capacity pressure must not invoke an uncoordinated sweep: the coordinator
+    // owns idle eviction and checks pending durable writes before reclaiming rooms.
     if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
-      this.sweepIdleRooms(Date.now(), { idleTtlMs: 60_000, aiPauseMs: EMPTY_AI_PAUSE_MS });
-      if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
-        throw new Error("Server room capacity reached. Please try again shortly.");
-      }
+      throw new Error("Server room capacity reached. Please try again shortly.");
     }
 
     const normalizedSettings: RoomSettings = {
