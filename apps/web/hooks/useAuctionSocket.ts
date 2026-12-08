@@ -169,17 +169,17 @@ export function useAuctionSocket({
             const timeout = window.setTimeout(() => reject(new Error("ws-timeout")), 2500);
             socket.emit(eventName, payload, (ack?: WsAck) => {
               window.clearTimeout(timeout);
-              if (ack && !ack.ok) reject(new Error(ack.error || "Action failed."));
+              if (!ack?.ok) reject(new Error(ack?.error || "Action confirmation missing. Refresh and check the result."));
               else resolve();
             });
           });
-          return;
+          return true;
         } catch (err) {
           if (err instanceof Error && err.message === "ws-timeout") {
             showToast("Action confirmation lost. Refreshing room; check the result before retrying.");
             socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() });
           } else showToast(err instanceof Error ? err.message : "Action failed.");
-          return;
+          return false;
         } finally {
           setBusy(false);
         }
@@ -188,8 +188,10 @@ export function useAuctionSocket({
       setBusy(true);
       try {
         applyRoomState(await restFallback());
+        return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : "Action failed.");
+        return false;
       } finally {
         setBusy(false);
       }

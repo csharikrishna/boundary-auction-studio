@@ -100,11 +100,16 @@ export type TransferOffer = {
   updatedAt: string;
 };
 
-export type TradeAgreement = { id:string; buyerTeamCode:string; priceLakh:number; offerId?:string; sellerConfirmed:boolean; buyerConfirmed:boolean; sellerSeat:string; buyerSeat:string; createdAt:string };
+export type TradeAgreement = { id:string; sellerManagerName?:string; buyerManagerName?:string; sellerConfirmedAt?:string; buyerConfirmedAt?:string; buyerTeamCode:string; priceLakh:number; offerId?:string; sellerConfirmed:boolean; buyerConfirmed:boolean; sellerSeat:string; buyerSeat:string; createdAt:string };
 
 export type SwapStatus = "pending" | "accepted" | "rejected" | "cancelled";
 
 export type SwapProposal = {
+  proposerConfirmed?:boolean;
+  proposerConfirmedAt?:string;
+  acceptedRevision?:string;
+  recipientConfirmedAt?:string;
+  resolutionReason?:string;
   id: string;
   revision: string;
   fromTeamCode: string;
@@ -137,6 +142,7 @@ export type SwapProposal = {
 };
 
 export type TransferListing = {
+  resolutionReason?:string;
   revision?: string;
   auctionPriceLakh?: number;
   agreement?: TradeAgreement;

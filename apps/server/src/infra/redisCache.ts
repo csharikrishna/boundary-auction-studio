@@ -8,6 +8,9 @@ export interface CacheClient {
   getJson<T>(key: string): Promise<T | null>;
   getSharedJson?<T>(key:string):Promise<T|null>;
   commitRoomSnapshot?(key:string,lockKey:string,owner:string,value:unknown,ttl:number):Promise<boolean>;
+  getPendingTrade?<T>(roomId:string):Promise<T|null>;
+  markPendingTrade?(roomId:string,lockKey:string,owner:string,value:unknown):Promise<boolean>;
+  clearPendingTrade?(roomId:string,lockKey:string,owner:string):Promise<boolean>;
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
   del(key: string): Promise<void>;
   consumeRateLimit(key: string, max: number, windowMs: number): Promise<boolean>;
@@ -27,6 +30,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
   const memoryFallback = new Map<string, { raw: string; expiresAt: number }>();
   const windows = new Map<string, {count:number; until:number}>();
   const localLocks = new Map<string, { owner: string; until: number }>();
+  const pendingTrades=new Map<string,string>();
+  const ownsLocalLock=(key:string,owner:string)=>{const l=localLocks.get(key);return !!l&&l.owner===owner&&l.until>Date.now();};
   const localRevoked = new Map<string, number>();
   const localBus = new EventEmitter();
   localBus.setMaxListeners(100);
@@ -103,6 +108,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     return {
       mode: "memory",
       isConnected: () => true,
+      async getPendingTrade<T>(id:string){const raw=pendingTrades.get(id);return raw?JSON.parse(raw) as T:null;},
+      async markPendingTrade(id,key,owner,value){if(!ownsLocalLock(key,owner)||pendingTrades.has(id))return false;pendingTrades.set(id,JSON.stringify(value));return true;},
+      async clearPendingTrade(id,key,owner){if(!ownsLocalLock(key,owner))return false;pendingTrades.delete(id);return true;},
       async getJson<T>(key: string) {
         return memGet<T>(key);
       },
@@ -130,6 +138,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         memoryFallback.clear();
         windows.clear();
         localLocks.clear();
+        pendingTrades.clear();
         localRevoked.clear();
         localBus.removeAllListeners();
       },
@@ -162,14 +171,35 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     ready = false;
   }
 
+  // Exact retries are safe; conflicting snapshots with the same room version are not.
+  const snapshotFence=`
+    local function equal(a,b)
+      if type(a)~=type(b) then return false end
+      if type(a)~='table' then return a==b end
+      for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+      for k,_ in pairs(b) do if a[k]==nil then return false end end
+      return true
+    end
+    local function valid(old,new)
+      if not old or old==new then return true end
+      local a=cjson.decode(old); local b=cjson.decode(new)
+      local o=a.state; local n=b.state
+      if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return false end
+      if (o.version or 0)==(n.version or 0) then return equal(a,b) end
+      return true
+    end
+  `;
   return {
     mode: "redis",
     isConnected: () => ready && client.status === "ready",
+    async getPendingTrade<T>(id:string){if(!ready||client.status!=="ready")throw new Error("Shared coordination unavailable.");const raw=await client.get(`boundary:trade-pending:${id}`);return raw?JSON.parse(raw) as T:null;},
+    async markPendingTrade(id,key,owner,value){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('EXISTS',KEYS[2])==1 then return 0 end; redis.call('SET',KEYS[2],ARGV[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner,JSON.stringify(value)))===1;},
+    async clearPendingTrade(id,key,owner){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('DEL',KEYS[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner))===1;},
     async getSharedJson<T>(key:string){if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");const raw=await client.get(key);return raw?JSON.parse(raw) as T:null;},
     async commitRoomSnapshot(key,lockKey,owner,value,ttl){
       if(!ready||client.status!=="ready")return false;
       const payload=JSON.stringify(value);
-      const result=await client.eval("if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; local old=redis.call('GET',KEYS[1]); if old then local o=cjson.decode(old).state; local n=cjson.decode(ARGV[2]).state; if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return 0 end end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
+      const result=await client.eval(snapshotFence+"if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
       if(Number(result)!==1)return false;memSet(key,value,ttl);return true;
     },
     async getJson<T>(key: string) {
@@ -178,11 +208,6 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           const raw = await client.get(key);
           if (raw) {
             const remote = JSON.parse(raw) as T;
-            const local = memGet<T>(key);
-            if (key.startsWith("boundary:room:") && local) {
-              const version = (value: unknown) => (value as {state?: {version?: number}})?.state?.version ?? 0;
-              if (version(local) > version(remote)) return local;
-            }
             return remote;
           }
         } catch { /* fall back to local memory cache */ }
@@ -190,12 +215,14 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       return memGet<T>(key);
     },
     async setJson(key: string, value: unknown, ttlSeconds = 3600) {
-      memSet(key, value, ttlSeconds);
+      const roomKey=key.startsWith("boundary:room:");
+      if(!roomKey)memSet(key,value,ttlSeconds);
       if (ready && client.status === "ready") {
         try {
           const payload = JSON.stringify(value);
           if(key.startsWith("boundary:room:")){
-            await client.eval("local old=redis.call('GET',KEYS[1]); if old then local o=cjson.decode(old).state; local n=cjson.decode(ARGV[1]).state; if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return 0 end end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
+            const accepted=await client.eval(snapshotFence+"if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
+            if(Number(accepted)===1)memSet(key,value,ttlSeconds);
           }else if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
           else await client.set(key, payload);
         } catch { /* keep auction loop non-blocking */ }

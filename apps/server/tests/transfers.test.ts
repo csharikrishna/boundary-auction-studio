@@ -50,7 +50,7 @@ test("team can list a player open, edit asking price, and another team can buy o
   const edited = engine.updateTradeListingPrice("STARTER", {
     listingId: listing.id,
     sellerTeamCode: "CSK",
-    askingPriceLakh: 375,
+    askingPriceLakh: 375,expectedRevision:listing.revision??listing.updatedAt,
     participantId: "p-csk",
   });
   assert.equal(edited.transfers?.[0].askingPriceLakh, 375);
@@ -77,13 +77,13 @@ test("team can list a player open, edit asking price, and another team can buy o
   });
   const agreement=pending.transfers![0].agreement!;
   assert.equal(agreement.sellerSeat,"");assert.equal(agreement.buyerSeat,"");
-  assert.throws(()=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:"MI",participantId:"p-mi",action:"confirm",expectedPriceLakh:200}),/Agreement changed/);
+  assert.throws(()=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:"MI",participantId:"p-mi",action:"confirm",expectedRevision:agreement.id,expectedPriceLakh:200}),/Agreement changed/);
   assert.equal(pending.teams.find(t=>t.code==="MI")!.squad.length,0);
-  const confirm=(code:string,pid:string)=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedPriceLakh:375});
+  const confirm=(code:string,pid:string)=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedRevision:agreement.id,expectedPriceLakh:375});
   assert.equal(confirm("MI","p-mi").transfers![0].status,"open");
   assert.equal(confirm("MI","p-mi").transfers![0].status,"open");
   const soldState=confirm("CSK","p-csk");
-  assert.throws(()=>confirm("CSK","p-csk"),/no longer open/);
+  assert.deepEqual(confirm("CSK","p-csk").teams,soldState.teams);
   const cskAfter = soldState.teams.find((t) => t.code === "CSK")!;
   const miAfter = soldState.teams.find((t) => t.code === "MI")!;
 
@@ -127,7 +127,7 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
   const offer1 = engine.submitTradeOffer("STARTER", {
     listingId,
     buyerTeamCode: "GT",
-    offerPriceLakh: 400,
+    offerPriceLakh: 400,expectedRevision:listed.transfers![0].revision??listed.transfers![0].updatedAt,
     note: "Opening offer",
     participantId: "p-gt",
   });
@@ -136,11 +136,12 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
   const offer2 = engine.submitTradeOffer("STARTER", {
     listingId,
     buyerTeamCode: "GT",
-    offerPriceLakh: 480,
+    offerPriceLakh: 480,expectedRevision:offer1.transfers![0].revision??offer1.transfers![0].updatedAt,expectedOfferRevision:offer1.transfers![0].offers[0].revision??offer1.transfers![0].offers[0].updatedAt,
     note: "Raised offer",
     participantId: "p-gt",
   });
   assert.equal(offer2.transfers![0].offers.length, 1);
+  assert.throws(()=>engine.submitTradeOffer("STARTER",{listingId,buyerTeamCode:"GT",offerPriceLakh:490,expectedRevision:listed.transfers![0].revision??listed.transfers![0].updatedAt,expectedOfferRevision:offer1.transfers![0].offers[0].revision??offer1.transfers![0].offers[0].updatedAt,participantId:"p-gt"}),/changed/);
   const offerId = offer2.transfers![0].offers[0].id;
   assert.equal(offer2.transfers![0].offers[0].offerPriceLakh, 480);
 
@@ -167,8 +168,8 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
   });
   const a=proposed.transfers![0].agreement!;
   assert.equal(proposed.transfers![0].status,"open");
-  engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"GT",action:"confirm",expectedPriceLakh:525,participantId:"p-gt"});
-  const settled=engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"RCB",action:"confirm",expectedPriceLakh:525,participantId:"p-rcb"});
+  engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"GT",action:"confirm",expectedRevision:a.id,expectedPriceLakh:525,participantId:"p-gt"});
+  const settled=engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"RCB",action:"confirm",expectedRevision:a.id,expectedPriceLakh:525,participantId:"p-rcb"});
   assert.equal(settled.transfers![0].status, "sold");
   assert.equal(settled.transfers![0].soldToTeamCode, "GT");
   assert.equal(settled.transfers![0].soldPriceLakh, 525);
@@ -216,7 +217,7 @@ test("trade validation enforces overseas cap, purse limits, and listing withdraw
   // Seller withdraws listing cleanly
   const cancelled = engine.cancelTradeListing("STARTER", {
     listingId,
-    sellerTeamCode: "SRH",
+    sellerTeamCode: "SRH",expectedRevision:listed.transfers![0].revision??listed.transfers![0].updatedAt,
     participantId: "p-srh",
   });
   assert.equal(cancelled.transfers![0].status, "cancelled");
@@ -248,6 +249,7 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
     toTeamCode: "MI",
     toPlayerId: miPlayer.playerId,
     cashDeltaLakh: 0,
+    reviewedTerms:true,
     note: "Straight swap",
     participantId: "p-rcb",
   });
@@ -269,6 +271,8 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
     /Swap proposal changed/,
   );
 
+  assert.throws(()=>engine.respondToSwap("STARTER",{swapId:swap.id,actorTeamCode:"MI",action:"invalid" as "accept",expectedRevision:swap.revision,participantId:"p-mi"}),/Invalid swap action/);
+  assert.throws(()=>engine.respondToSwap("STARTER",{swapId:swap.id,actorTeamCode:"MI",action:"accept",participantId:"p-mi"}),/Swap proposal changed/);
   // Accept straight swap
   const accepted = engine.respondToSwap("STARTER", {
     swapId: swap.id,
@@ -293,6 +297,7 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
     toTeamCode: "RCB",
     toPlayerId: miPlayer.playerId,
     cashDeltaLakh: 250,
+    reviewedTerms:true,
     participantId: "p-mi",
   });
   const cashSwap = cashProposed.swaps![0];
@@ -307,6 +312,9 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
   const miFinal = cashAccepted.teams.find((t) => t.code === "MI")!;
   assert.equal(rcbFinal.purseLakh, rcbMid.purseLakh + 250);
   assert.equal(miFinal.purseLakh, miMid.purseLakh - 250);
+  assert.equal(rcbFinal.tradeNetLakh,250);
+  assert.equal(miFinal.tradeNetLakh,-250);
+  assert.equal(cashAccepted.teams.reduce((sum,t)=>sum+(t.tradeNetLakh??0),0),0);
   assert.equal(rcbFinal.purseLakh + rcbFinal.spentLakh, cashAccepted.settings.startingPurseLakh);
   assert.equal(miFinal.purseLakh + miFinal.spentLakh, cashAccepted.settings.startingPurseLakh);
 

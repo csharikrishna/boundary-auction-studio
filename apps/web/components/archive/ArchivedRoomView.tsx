@@ -181,7 +181,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
 
         <section className="arena-card archive-section">
           <h2>Recorded trades</h2>
-          {data.trades.length?data.trades.map((t,i)=><p key={i}>{t.player} · {t.from} → {t.to} · {formatMoney(t.priceLakh)}</p>):<p>No completed trades recorded.</p>}
+          {data.trades.length?data.trades.map((t,i)=><p key={i}>{t.player} · {t.priceLakh===0?"No cash compensation":t.cashPayer&&t.cashRecipient?`${t.cashPayer} pays ${t.cashRecipient} ${formatMoney(t.priceLakh)}`:`${t.from} → ${t.to} · ${formatMoney(t.priceLakh)}`}</p>):<p>No completed trades recorded.</p>}
         </section>
       </>}
     </main>

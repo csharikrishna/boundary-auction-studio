@@ -3,6 +3,7 @@ import { getParticipantTokenId, verifyParticipantCredential, verifyRoomAccessTok
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
+import {listSchema,updatePriceSchema,cancelSchema,buySchema,offerSchema,respondSchema,swapProposeSchema,swapRespondSchema} from "../auction/trading/schemas.js";
 
 type SocketAck = (res: { ok: boolean; error?: string; viewerSeatId?: string | null }) => void;
 
@@ -67,6 +68,10 @@ export function registerSocketGateway(
       if (set && !set.size) socketsByTokenId.delete(boundTokenId);
       boundTokenId = "";
     };
+    const setPresence=(room:string,pid:string,connected:boolean)=>{
+      const apply=()=>{const count=presence.get(presenceKey(room,pid))?.size??0;if(connected?count>0:count===0)engine.setParticipantConnection(room,pid,connected);};
+      if(coordinator)void coordinator.withRoomMutation(room,apply).catch(()=>undefined);else apply();
+    };
     const detach = () => {
       untrackToken();
       if (!boundRoomId) return;
@@ -76,7 +81,7 @@ export function registerSocketGateway(
         sockets?.delete(socket.id);
         if (!sockets?.size) {
           presence.delete(key);
-          engine.setParticipantConnection(boundRoomId, boundParticipantId, false);
+          setPresence(boundRoomId,boundParticipantId,false);
         }
       }
       void socket.leave(boundRoomId);
@@ -134,7 +139,7 @@ export function registerSocketGateway(
           const sockets = presence.get(key) || new Set<string>();
           sockets.add(socket.id);
           presence.set(key, sockets);
-          engine.setParticipantConnection(roomId, participantId, true);
+          setPresence(roomId,participantId,true);
         }
         socket.emit("room:state", engine.getState(state.roomId, participantId || undefined));
         ack?.({ ok: true, viewerSeatId: engine.getSeatId(participantId) });
@@ -145,7 +150,9 @@ export function registerSocketGateway(
       }
     });
 
-    const runWsAction = (fn: () => void, ack?: SocketAck) => {
+    const runWsAction = (fn: () => void, ack?: SocketAck,trade=false) => {
+      const room=boundRoomId,pid=boundParticipantId,generation=joinGeneration;
+      const checkBinding=()=>{if(!room||!pid||room!==boundRoomId||pid!==boundParticipantId||generation!==joinGeneration||!socket.connected)throw new Error("Socket room or session changed.");};
       void (async () => {
         try {
           if (!boundRoomId || !boundParticipantId) throw new Error("Join a team before performing this action.");
@@ -155,8 +162,10 @@ export function registerSocketGateway(
             throw new Error("Session revoked.");
           }
           if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId, boundParticipantId))) throw new Error("Too many room actions.");
-          if (coordinator) await coordinator.withRoomMutation(boundRoomId, fn);
-          else fn();
+          const authorize=async()=>{checkBinding();if(coordinator&&await coordinator.isTokenRevoked(pid))throw new Error("Session revoked.");};
+          const act=()=>{checkBinding();fn();};
+          if(coordinator){if(trade)await coordinator.withTradeMutation(room,act,authorize);else await coordinator.withRoomMutation(room,act,{authorize});}
+          else act();
           ack?.({ ok: true });
         } catch (error) {
           const msg = getErrorMessage(error);
@@ -257,13 +266,14 @@ export function registerSocketGateway(
           note: payload?.note,
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
     socket.on("trade:update_price", (payload: {
       roomId?: string;
       listingId?: string;
       sellerTeamCode?: string;
+      expectedRevision?:string;
       askingPriceLakh?: number;
       allowNegotiation?: boolean;
       note?: string;
@@ -272,6 +282,7 @@ export function registerSocketGateway(
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.updateTradeListingPrice(boundRoomId, {
+          expectedRevision:payload?.expectedRevision,
           listingId: String(payload?.listingId || ""),
           sellerTeamCode: String(payload?.sellerTeamCode || ""),
           askingPriceLakh: Number(payload?.askingPriceLakh || 0),
@@ -279,18 +290,19 @@ export function registerSocketGateway(
           note: payload?.note,
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
-    socket.on("trade:cancel", (payload: { roomId?: string; listingId?: string; sellerTeamCode?: string; participantId?: string }, ack?: SocketAck) => {
+    socket.on("trade:cancel", (payload: { roomId?: string; listingId?: string; sellerTeamCode?: string; participantId?: string;expectedRevision?:string }, ack?: SocketAck) => {
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.cancelTradeListing(boundRoomId, {
+          expectedRevision:payload?.expectedRevision,
           listingId: String(payload?.listingId || ""),
           sellerTeamCode: String(payload?.sellerTeamCode || ""),
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
     socket.on("trade:buy", (payload: { roomId?: string; listingId?: string; buyerTeamCode?: string; participantId?: string; expectedPriceLakh?:number; expectedRevision?:string }, ack?: SocketAck) => {
@@ -302,13 +314,15 @@ export function registerSocketGateway(
           buyerTeamCode: String(payload?.buyerTeamCode || ""),
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
     socket.on("trade:offer", (payload: {
       roomId?: string;
       listingId?: string;
       buyerTeamCode?: string;
+      expectedRevision?:string;
+      expectedOfferRevision?:string;
       offerPriceLakh?: number;
       note?: string;
       participantId?: string;
@@ -316,13 +330,14 @@ export function registerSocketGateway(
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.submitTradeOffer(boundRoomId, {
+          expectedRevision:payload?.expectedRevision,expectedOfferRevision:payload?.expectedOfferRevision,
           listingId: String(payload?.listingId || ""),
           buyerTeamCode: String(payload?.buyerTeamCode || ""),
           offerPriceLakh: Number(payload?.offerPriceLakh || 0),
           note: payload?.note,
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
     socket.on("trade:respond", (payload: {
@@ -346,10 +361,10 @@ export function registerSocketGateway(
           counterPriceLakh: payload?.counterPriceLakh !== undefined ? Number(payload.counterPriceLakh) : undefined,
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
-    socket.on("swap:propose", (payload: { fromTeamCode?: string; fromPlayerId?: string; toTeamCode?: string; toPlayerId?: string; cashDeltaLakh?: number; note?: string }, ack?: SocketAck) => {
+    socket.on("swap:propose", (payload: { fromTeamCode?: string; fromPlayerId?: string; toTeamCode?: string; toPlayerId?: string; cashDeltaLakh?: number; reviewedTerms?:boolean; note?: string }, ack?: SocketAck) => {
       if (!boundRoomId) return ack?.({ ok: false, error: "Join a room first." });
       const actorPid = boundParticipantId;
       runWsAction(() => {
@@ -358,11 +373,12 @@ export function registerSocketGateway(
           fromPlayerId: String(payload?.fromPlayerId || ""),
           toTeamCode: String(payload?.toTeamCode || ""),
           toPlayerId: String(payload?.toPlayerId || ""),
-          cashDeltaLakh: payload?.cashDeltaLakh !== undefined ? Number(payload.cashDeltaLakh) : 0,
+          reviewedTerms:payload?.reviewedTerms===true,
+          cashDeltaLakh: payload?.cashDeltaLakh ?? 0,
           note: payload?.note,
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
     socket.on("swap:respond", (payload: { swapId?: string; actorTeamCode?: string; action?: "accept" | "reject" | "cancel"; expectedRevision?: string }, ack?: SocketAck) => {
@@ -376,7 +392,7 @@ export function registerSocketGateway(
           expectedRevision: payload?.expectedRevision,
           participantId: actorPid,
         });
-      }, ack);
+      }, ack,true);
     });
 
     socket.use(([event, payload, ack], next) => {
@@ -389,9 +405,12 @@ export function registerSocketGateway(
       if (event !== "room:join" && payload?.roomId && String(payload.roomId).trim().toUpperCase() !== boundRoomId) {
         return reject("Socket is bound to another room.");
       }
-      if (event === "trade:respond" && !["accept", "counter", "reject", "withdraw", "accept_counter","confirm","cancel_agreement"].includes(payload?.action)) {
-        return reject("Invalid trade action.");
-      }
+      const schemas:Record<string,{safeParse(input:unknown):{success:boolean}}>={"trade:list":listSchema,"trade:update_price":updatePriceSchema,"trade:cancel":cancelSchema,"trade:buy":buySchema,"trade:offer":offerSchema,"trade:respond":respondSchema,"swap:propose":swapProposeSchema,"swap:respond":swapRespondSchema};
+      const schema=schemas[event];
+      if(schema&&!schema.safeParse({...payload,participantId:undefined}).success)return reject("Invalid trade request or missing revision.");
+      if(["trade:update_price","trade:cancel","trade:buy","trade:offer","trade:respond"].includes(event)&&(typeof payload?.listingId!=="string"||!payload.listingId||payload.listingId.length>120))return reject("Invalid listing ID.");
+      if(event==="trade:respond"&&(typeof payload?.offerId!=="string"||!payload.offerId||payload.offerId.length>120))return reject("Invalid offer ID.");
+      if(event==="swap:respond"&&(typeof payload?.swapId!=="string"||!payload.swapId||payload.swapId.length>120))return reject("Invalid swap ID.");
       next();
     });
     socket.on("error", (error) => { socket.emit("room:error", { message: getErrorMessage(error) }); });

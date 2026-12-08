@@ -19,7 +19,7 @@ interface LotResultBannerProps {
   isHost: boolean;
   busy: boolean;
   roomId: string;
-  emitWsOrRest: (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<any>) => Promise<void>;
+  emitWsOrRest: (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<any>) => Promise<boolean>;
 }
 
 export function LotResultBanner({

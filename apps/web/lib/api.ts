@@ -135,7 +135,7 @@ async function edgeRequest<T>(path: string): Promise<T> {
   return request<T>(path);
 }
 
-export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{player:string;from:string;to:string;priceLakh:number;at:string}>};
+export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{id?:string;kind?:"cash"|"swap";player:string;from:string;to:string;cashPayer?:string;cashRecipient?:string;priceLakh:number;at:string}>};
 let pendingCreate: {body:string;key:string;expiresAt:number}|undefined;
 export const api = {
   archive: (id:string)=>request<ArchiveResult>(`/api/rooms/${encodeURIComponent(id)}/archive`),
@@ -292,7 +292,7 @@ export const api = {
   updateTradePrice: (
     roomId: string,
     listingId: string,
-    payload: { sellerTeamCode: string; askingPriceLakh: number; allowNegotiation?: boolean; note?: string; participantId?: string },
+    payload: { sellerTeamCode: string; askingPriceLakh: number; expectedRevision:string; allowNegotiation?: boolean; note?: string; participantId?: string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}`, {
       method: "PATCH",
@@ -301,7 +301,7 @@ export const api = {
   cancelTradeListing: (
     roomId: string,
     listingId: string,
-    payload: { sellerTeamCode: string; participantId?: string },
+    payload: { sellerTeamCode: string; participantId?: string;expectedRevision:string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}`, {
       method: "DELETE",
@@ -319,7 +319,7 @@ export const api = {
   submitTradeOffer: (
     roomId: string,
     listingId: string,
-    payload: { buyerTeamCode: string; offerPriceLakh: number; note?: string; participantId?: string },
+    payload: { buyerTeamCode: string; offerPriceLakh: number; expectedRevision:string; expectedOfferRevision?:string; note?: string; participantId?: string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/offer`, {
       method: "POST",
@@ -349,6 +349,7 @@ export const api = {
       toTeamCode: string;
       toPlayerId: string;
       cashDeltaLakh?: number;
+      reviewedTerms?:boolean;
       note?: string;
       participantId?: string;
     },

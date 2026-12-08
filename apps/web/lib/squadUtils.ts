@@ -20,9 +20,11 @@ export type RoomTab = "activity" | "pool" | "trades" | "squads" | "teams" | "ana
 export type DesktopSection = "live" | "pool" | "trades" | "squads" | "teams" | "analytics" | "settings" | "leaderboard";
 
 export function parseCroreInputToLakh(raw: string): number | null {
-  const num = Number(String(raw || "").trim());
-  if (!Number.isFinite(num) || num <= 0) return null;
-  const lakh = Math.round(num * 100);
+  const clean=String(raw??"").trim();
+  if(!/^\d+(?:\.\d{1,2})?$/.test(clean))return null;
+  const [whole,fraction=""]=clean.split(".");
+  const lakh=Number(whole)*100+Number(fraction.padEnd(2,"0"));
+  if(!Number.isSafeInteger(lakh))return null;
   return lakh >= 20 && lakh <= 50000 ? lakh : null;
 }
 

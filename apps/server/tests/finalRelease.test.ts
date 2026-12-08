@@ -68,14 +68,14 @@ test("sold trades are preserved in archive projection even after >60 cancelled l
  engine.tickRoom(created.roomId,engine.getState(created.roomId).currentAuction!.deadlineAt+5000);
  const listing=engine.listPlayerForTrade(created.roomId,{sellerTeamCode:"CSK",playerId:lot.player.id,askingPriceLakh:Math.max(20,lot.player.basePrice),participantId:"p1"}).transfers![0];
  const agreement=engine.buyTradeListingDirect(created.roomId,{listingId:listing.id,buyerTeamCode:"MI",participantId:"p2",expectedPriceLakh:listing.askingPriceLakh,expectedRevision:listing.revision??listing.updatedAt}).transfers![0].agreement!;
- for(const [code,pid] of [["MI","p2"],["CSK","p1"]])engine.respondToTradeOffer(created.roomId,{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedPriceLakh:agreement.priceLakh});
+ for(const [code,pid] of [["MI","p2"],["CSK","p1"]])engine.respondToTradeOffer(created.roomId,{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedRevision:agreement.id,expectedPriceLakh:agreement.priceLakh});
  engine.next(created.roomId,"p1");
  const lot2=engine.getState(created.roomId).currentAuction!;
  engine.bid(created.roomId,"MI","p2",{playerId:lot2.player.id,amountLakh:lot2.nextBidLakh!});
  engine.tickRoom(created.roomId,engine.getState(created.roomId).currentAuction!.deadlineAt+5000);
  for(let i=0;i<62;i++){
   const l=engine.listPlayerForTrade(created.roomId,{sellerTeamCode:"MI",playerId:lot2.player.id,askingPriceLakh:Math.max(20,lot2.player.basePrice),participantId:"p2"}).transfers![0];
-  engine.cancelTradeListing(created.roomId,{listingId:l.id,sellerTeamCode:"MI",participantId:"p2"});
+  engine.cancelTradeListing(created.roomId,{listingId:l.id,sellerTeamCode:"MI",expectedRevision:l.revision??l.updatedAt,participantId:"p2"});
  }
  engine.endAuction(created.roomId,"p1");
  const archive=projectArchive(engine.exportRoomSnapshot(created.roomId)!.state,null,null);
