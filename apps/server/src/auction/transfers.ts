@@ -48,8 +48,8 @@ function assertTeamActor(state: RoomState, teamCode: string, participantId: Auct
 }
 
 function assertTradePrice(lakh: number, label = "Trade price"): number {
-  const clean = Math.round(Number(lakh));
-  if (!Number.isFinite(clean) || clean < MIN_TRADE_LAKH || clean > MAX_TRADE_LAKH) {
+  const clean = lakh;
+  if (!Number.isSafeInteger(clean) || clean < MIN_TRADE_LAKH || clean > MAX_TRADE_LAKH) {
     throw new Error(`${label} must be between ₹20 L and ₹500.00 Cr.`);
   }
   return clean;
@@ -91,6 +91,41 @@ function proposeAgreement(state:RoomState,listing:TransferListing,buyer:Franchis
   listing.updatedAt=listing.agreement.createdAt;
   return {type:"TRADE_AGREEMENT",message:`${seller.code} and ${buyer.code}: ${listing.playerName} at ${formatCrore(priceLakh)} awaits both confirmations.`,teamCode:buyer.code,playerName:listing.playerName,priceLakh};
 }
+function moveCash(payer:Franchise,recipient:Franchise,amount:number):void {
+  payer.purseLakh-=amount; payer.spentLakh+=amount; payer.tradeNetLakh=(payer.tradeNetLakh??0)-amount;
+  recipient.purseLakh+=amount; recipient.spentLakh-=amount; recipient.tradeNetLakh=(recipient.tradeNetLakh??0)+amount;
+}
+function assertLedger(purchases:Purchase[],player:Purchase,team:Franchise):number {
+  const matches=purchases.map((p,i)=>({p,i})).filter(x=>x.p.playerId===player.playerId);
+  if(matches.length!==1||matches[0].p.teamCode!==team.code)throw new Error("Player ownership ledger is inconsistent; refresh room before trading.");
+  return matches[0].i;
+}
+function wasTraded(state:RoomState,id:string):boolean{
+  return (state.transfers??[]).some(t=>t.playerId===id&&t.status==="sold")||(state.swaps??[]).some(s=>s.status==="accepted"&&(s.fromPlayerId===id||s.toPlayerId===id));
+}
+function invalidateConflicts(state:RoomState,players:Set<string>,now:string,exceptId?:string):void{
+  for(const l of state.transfers??[]){
+    if(l.id===exceptId||l.status!=="open"||!players.has(l.playerId))continue;
+    l.status="cancelled";l.revision=randomUUID();l.updatedAt=now;delete l.agreement;
+    for(const o of l.offers)if(o.status==="pending"||o.status==="countered"){o.status="rejected";o.revision=randomUUID();o.updatedAt=now;}
+  }
+  for(const sw of state.swaps??[]){
+    if(sw.id===exceptId||sw.status!=="pending"||(!players.has(sw.fromPlayerId)&&!players.has(sw.toPlayerId)))continue;
+    sw.status="rejected";sw.revision=randomUUID();sw.updatedAt=now;
+  }
+}
+export function invalidateTeamTrades(state:RoomState,code:string):void {
+  const now=new Date().toISOString();
+  for(const l of state.transfers??[]){
+    if(l.status!=="open")continue;
+    if(l.sellerTeamCode===code){l.status="cancelled";delete l.agreement;}
+    else if(l.agreement?.buyerTeamCode===code)delete l.agreement;
+    else if(!l.offers.some(o=>o.buyerTeamCode===code&&(o.status==="pending"||o.status==="countered")))continue;
+    l.revision=randomUUID();l.updatedAt=now;
+    for(const o of l.offers)if((l.status==="cancelled"||o.buyerTeamCode===code)&&(o.status==="pending"||o.status==="countered")){o.status="rejected";o.revision=randomUUID();o.updatedAt=now;}
+  }
+  for(const sw of state.swaps??[])if(sw.status==="pending"&&(sw.fromTeamCode===code||sw.toTeamCode===code)){sw.status="cancelled";sw.revision=randomUUID();sw.updatedAt=now;}
+}
 function settleTransfer(
   state: RoomState,
   purchases: Purchase[],
@@ -110,12 +145,13 @@ function settleTransfer(
 
   assertBuyerEligible(state, buyer, listing.isOverseas, priceLakh);
 
+  const ledgerIdx=assertLedger(purchases,seller.squad[squadIdx],seller);
   const [existingPurchase] = seller.squad.splice(squadIdx, 1);
   if (seller.playingXI) seller.playingXI=seller.playingXI.filter(id=>id!==listing.playerId);
   const transferredPurchase: Purchase = {
     ...existingPurchase,
     auctionPriceLakh: existingPurchase.auctionPriceLakh ?? listing.auctionPriceLakh,
-    auctionTeamCode:existingPurchase.auctionTeamCode??(listing.auctionPriceLakh!==undefined?seller.code:undefined),
+    auctionTeamCode:existingPurchase.auctionTeamCode??(!wasTraded(state,listing.playerId)&&listing.auctionPriceLakh!==undefined?seller.code:undefined),
     teamCode: buyer.code,
     teamName: buyer.name,
     managerLabel: buyer.ownerName || undefined,
@@ -123,28 +159,15 @@ function settleTransfer(
     priceCrore: Number((priceLakh / 100).toFixed(2)),
   };
 
-  // Atomic purse & net trade cash flow update
-  buyer.purseLakh -= priceLakh;
-  buyer.spentLakh += priceLakh;
-  buyer.tradeNetLakh = (buyer.tradeNetLakh || 0) - priceLakh;
-
-  seller.purseLakh += priceLakh;
-  seller.spentLakh -= priceLakh;
-  seller.tradeNetLakh = (seller.tradeNetLakh || 0) + priceLakh;
-
+  moveCash(buyer,seller,priceLakh);
   buyer.squad.push(transferredPurchase);
-
-  // Sync flat room purchase ledger so Pool Browser, Top Sale, and Leaderboard reflect new owner & price
-  const ledgerIdx = purchases.findIndex((p) => p.playerId === listing.playerId);
-  if (ledgerIdx !== -1) {
-    purchases[ledgerIdx] = transferredPurchase;
-  }
-
+  purchases[ledgerIdx]=transferredPurchase;
   const nowIso = new Date().toISOString();
   listing.status = "sold";
   listing.soldToTeamCode = buyer.code;
   listing.soldPriceLakh = priceLakh;
   listing.updatedAt = nowIso;
+  invalidateConflicts(state,new Set([listing.playerId]),nowIso,listing.id);
 
   for (const offer of listing.offers) {
     if (acceptedOfferId && offer.id === acceptedOfferId) {
@@ -207,7 +230,7 @@ export function createTransferListing(
     sellerTeamName: seller.name,
     sellerOwnerName: seller.ownerName || null,
     originalPriceLakh: signed.priceLakh,
-    auctionPriceLakh: signed.auctionPriceLakh ?? ((state.transfers||[]).some(t=>t.playerId===signed.playerId&&t.status==="sold") ? undefined : signed.priceLakh),
+    auctionPriceLakh: signed.auctionPriceLakh ?? (wasTraded(state,signed.playerId)?undefined:signed.priceLakh),
     revision: randomUUID(),
     askingPriceLakh: priceLakh,
     allowNegotiation: payload.allowNegotiation !== false,
@@ -260,6 +283,8 @@ export function updateTransferListingPrice(
   if (typeof payload.allowNegotiation === "boolean") {
     listing.allowNegotiation = payload.allowNegotiation;
   }
+  // Previous offers cannot be accepted against changed listing terms.
+  for(const o of listing.offers)if(o.status==="pending"||o.status==="countered"){o.status="rejected";o.revision=randomUUID();o.updatedAt=new Date().toISOString();}
   if (payload.note !== undefined) {
     listing.note = payload.note.trim().slice(0, 100) || undefined;
   }
@@ -394,6 +419,7 @@ export function respondToTransferOffer(
   },
 ): TradeEventSpec {
   assertTradeWindowOpen(state);
+  if(!["accept","counter","reject","withdraw","accept_counter","confirm","cancel_agreement"].includes(payload.action))throw new Error("Invalid trade action.");
   const actor = assertTeamActor(state, payload.actorTeamCode, payload.participantId);
   const listing = requireOpenListing(state, payload.listingId);
   if(payload.action==="confirm"||payload.action==="cancel_agreement"){
@@ -502,7 +528,8 @@ function assertSwapFeasible(
   toPlayer: Purchase,
   cashDeltaLakh: number,
 ): void {
-  const liveAuction = state.currentAuction;
+  const liveAuction = state.status==="active"&&state.currentAuction?.status==="active"?state.currentAuction:null;
+  for(const team of [fromTeam,toTeam])if(team.squad.length+(liveAuction?.highestTeamCode===team.code?1:0)>team.maxSquadSize)throw new Error(`${team.code} would exceed their squad limit.`);
   const fromLiveOs = liveAuction?.highestTeamCode === fromTeam.code && liveAuction.player.isOverseas ? 1 : 0;
   const toLiveOs = liveAuction?.highestTeamCode === toTeam.code && liveAuction.player.isOverseas ? 1 : 0;
   const fromOsCount = fromTeam.squad.filter((p) => p.isOverseas).length;
@@ -510,10 +537,10 @@ function assertSwapFeasible(
   const fromOsAfter = fromOsCount - (fromPlayer.isOverseas ? 1 : 0) + (toPlayer.isOverseas ? 1 : 0) + fromLiveOs;
   const toOsAfter = toOsCount - (toPlayer.isOverseas ? 1 : 0) + (fromPlayer.isOverseas ? 1 : 0) + toLiveOs;
 
-  if (toPlayer.isOverseas && !fromPlayer.isOverseas && fromOsAfter > fromTeam.maxOverseasPlayers) {
+  if (fromOsAfter > fromTeam.maxOverseasPlayers) {
     throw new Error(`${fromTeam.code} would exceed their ${fromTeam.maxOverseasPlayers} overseas limit.`);
   }
-  if (fromPlayer.isOverseas && !toPlayer.isOverseas && toOsAfter > toTeam.maxOverseasPlayers) {
+  if (toOsAfter > toTeam.maxOverseasPlayers) {
     throw new Error(`${toTeam.code} would exceed their ${toTeam.maxOverseasPlayers} overseas limit.`);
   }
 
@@ -559,8 +586,8 @@ export function proposePlayerSwap(
   );
   if (locked) throw new Error("One of these players already has a locked cash trade agreement.");
 
-  const cashDeltaLakh = Math.round(Number(payload.cashDeltaLakh || 0));
-  if (!Number.isFinite(cashDeltaLakh) || Math.abs(cashDeltaLakh) > MAX_TRADE_LAKH) {
+  const cashDeltaLakh = payload.cashDeltaLakh ?? 0;
+  if (!Number.isSafeInteger(cashDeltaLakh) || Math.abs(cashDeltaLakh) > MAX_TRADE_LAKH || (cashDeltaLakh!==0&&Math.abs(cashDeltaLakh)<MIN_TRADE_LAKH)) {
     throw new Error("Cash add-on is out of bounds.");
   }
 
@@ -608,7 +635,7 @@ export function proposePlayerSwap(
     updatedAt: nowIso,
   };
   swaps.unshift(swap);
-  if (swaps.length > 60) state.swaps = swaps.slice(0, 60);
+  // Preserve all pending and completed transactions; room retention owns their lifetime.
 
   const cashText =
     cashDeltaLakh > 0
@@ -641,7 +668,8 @@ export function respondToPlayerSwap(
   if (!swap || swap.status !== "pending") {
     throw new Error("This swap proposal is no longer pending.");
   }
-  if (payload.expectedRevision && payload.expectedRevision !== swap.revision) {
+  if (!["accept","reject","cancel"].includes(payload.action))throw new Error("Invalid swap action.");
+  if (payload.expectedRevision !== swap.revision) {
     throw new Error("Swap proposal changed; refresh and retry.");
   }
   const actor = assertTeamActor(state, payload.actorTeamCode, payload.participantId ?? "");
@@ -676,6 +704,8 @@ export function respondToPlayerSwap(
     };
   }
 
+  if(payload.action!=="accept")throw new Error("Invalid swap action.");
+  if(!Number.isSafeInteger(swap.cashDeltaLakh)||Math.abs(swap.cashDeltaLakh)>MAX_TRADE_LAKH||(swap.cashDeltaLakh!==0&&Math.abs(swap.cashDeltaLakh)<MIN_TRADE_LAKH))throw new Error("Invalid legacy cash compensation; cancel and propose again.");
   // Accept & settle swap atomically
   const fromTeam = state.teams.find((t) => t.code === swap.fromTeamCode);
   const toTeam = state.teams.find((t) => t.code === swap.toTeamCode);
@@ -702,6 +732,7 @@ export function respondToPlayerSwap(
   const toPlayer = toTeam.squad[toIdx];
   assertSwapFeasible(state, fromTeam, toTeam, fromPlayer, toPlayer, swap.cashDeltaLakh);
 
+  const fromLedger=assertLedger(purchases,fromPlayer,fromTeam),toLedger=assertLedger(purchases,toPlayer,toTeam);
   fromTeam.squad.splice(fromIdx, 1);
   toTeam.squad.splice(toIdx, 1);
   if (fromTeam.playingXI) fromTeam.playingXI = fromTeam.playingXI.filter((id) => id !== fromPlayer.playerId);
@@ -712,65 +743,26 @@ export function respondToPlayerSwap(
     teamCode: toTeam.code,
     teamName: toTeam.name,
     managerLabel: toTeam.ownerName || toTeam.code,
-    auctionPriceLakh: fromPlayer.auctionPriceLakh ?? fromPlayer.priceLakh,
-    auctionTeamCode: fromPlayer.auctionTeamCode ?? fromTeam.code,
+    auctionPriceLakh: fromPlayer.auctionPriceLakh ?? (wasTraded(state,fromPlayer.playerId)?undefined:fromPlayer.priceLakh),
+    auctionTeamCode: fromPlayer.auctionTeamCode ?? (wasTraded(state,fromPlayer.playerId)?undefined:fromTeam.code),
   };
   const settledToPlayer: Purchase = {
     ...toPlayer,
     teamCode: fromTeam.code,
     teamName: fromTeam.name,
     managerLabel: fromTeam.ownerName || fromTeam.code,
-    auctionPriceLakh: toPlayer.auctionPriceLakh ?? toPlayer.priceLakh,
-    auctionTeamCode: toPlayer.auctionTeamCode ?? toTeam.code,
+    auctionPriceLakh: toPlayer.auctionPriceLakh ?? (wasTraded(state,toPlayer.playerId)?undefined:toPlayer.priceLakh),
+    auctionTeamCode: toPlayer.auctionTeamCode ?? (wasTraded(state,toPlayer.playerId)?undefined:toTeam.code),
   };
 
   fromTeam.squad.push(settledToPlayer);
   toTeam.squad.push(settledFromPlayer);
 
-  fromTeam.purseLakh -= swap.cashDeltaLakh;
-  fromTeam.spentLakh += swap.cashDeltaLakh;
-  toTeam.purseLakh += swap.cashDeltaLakh;
-  toTeam.spentLakh -= swap.cashDeltaLakh;
-
-  for (const p of purchases) {
-    if (p.playerId === fromPlayer.playerId && p.teamCode === fromTeam.code) {
-      p.teamCode = toTeam.code;
-      p.teamName = toTeam.name;
-      p.managerLabel = toTeam.ownerName || toTeam.code;
-    } else if (p.playerId === toPlayer.playerId && p.teamCode === toTeam.code) {
-      p.teamCode = fromTeam.code;
-      p.teamName = fromTeam.name;
-      p.managerLabel = fromTeam.ownerName || fromTeam.code;
-    }
-  }
-
-  for (const listing of state.transfers || []) {
-    if (listing.status === "open" && (listing.playerId === fromPlayer.playerId || listing.playerId === toPlayer.playerId)) {
-      listing.status = "cancelled";
-      listing.updatedAt = nowIso;
-      for (const o of listing.offers) {
-        if (o.status === "pending" || o.status === "countered") {
-          o.status = "rejected";
-          o.updatedAt = nowIso;
-        }
-      }
-    }
-  }
-
-  for (const other of state.swaps || []) {
-    if (
-      other.id !== swap.id &&
-      other.status === "pending" &&
-      (other.fromPlayerId === fromPlayer.playerId ||
-        other.toPlayerId === fromPlayer.playerId ||
-        other.fromPlayerId === toPlayer.playerId ||
-        other.toPlayerId === toPlayer.playerId)
-    ) {
-      other.status = "rejected";
-      other.revision = randomUUID();
-      other.updatedAt = nowIso;
-    }
-  }
+  if(swap.cashDeltaLakh>0)moveCash(fromTeam,toTeam,swap.cashDeltaLakh);
+  if(swap.cashDeltaLakh<0)moveCash(toTeam,fromTeam,-swap.cashDeltaLakh);
+  purchases[fromLedger]=settledFromPlayer;
+  purchases[toLedger]=settledToPlayer;
+  invalidateConflicts(state,new Set([fromPlayer.playerId,toPlayer.playerId]),nowIso,swap.id);
 
   swap.status = "accepted";
   swap.revision = randomUUID();

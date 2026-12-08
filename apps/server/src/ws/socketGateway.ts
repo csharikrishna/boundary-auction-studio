@@ -3,6 +3,7 @@ import { getParticipantTokenId, verifyParticipantCredential, verifyRoomAccessTok
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
+import {listSchema,updatePriceSchema,cancelSchema,buySchema,offerSchema,respondSchema,swapProposeSchema,swapRespondSchema} from "../http/tradeRoutes.js";
 
 type SocketAck = (res: { ok: boolean; error?: string; viewerSeatId?: string | null }) => void;
 
@@ -389,9 +390,12 @@ export function registerSocketGateway(
       if (event !== "room:join" && payload?.roomId && String(payload.roomId).trim().toUpperCase() !== boundRoomId) {
         return reject("Socket is bound to another room.");
       }
-      if (event === "trade:respond" && !["accept", "counter", "reject", "withdraw", "accept_counter","confirm","cancel_agreement"].includes(payload?.action)) {
-        return reject("Invalid trade action.");
-      }
+      const schemas:Record<string,{safeParse(input:unknown):{success:boolean}}>={"trade:list":listSchema,"trade:update_price":updatePriceSchema,"trade:cancel":cancelSchema,"trade:buy":buySchema,"trade:offer":offerSchema,"trade:respond":respondSchema,"swap:propose":swapProposeSchema,"swap:respond":swapRespondSchema};
+      const schema=schemas[event];
+      if(schema&&!schema.safeParse({...payload,participantId:undefined}).success)return reject("Invalid trade request or missing revision.");
+      if(["trade:update_price","trade:cancel","trade:buy","trade:offer","trade:respond"].includes(event)&&(typeof payload?.listingId!=="string"||!payload.listingId||payload.listingId.length>120))return reject("Invalid listing ID.");
+      if(event==="trade:respond"&&(typeof payload?.offerId!=="string"||!payload.offerId||payload.offerId.length>120))return reject("Invalid offer ID.");
+      if(event==="swap:respond"&&(typeof payload?.swapId!=="string"||!payload.swapId||payload.swapId.length>120))return reject("Invalid swap ID.");
       next();
     });
     socket.on("error", (error) => { socket.emit("room:error", { message: getErrorMessage(error) }); });

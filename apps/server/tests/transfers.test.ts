@@ -269,6 +269,8 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
     /Swap proposal changed/,
   );
 
+  assert.throws(()=>engine.respondToSwap("STARTER",{swapId:swap.id,actorTeamCode:"MI",action:"invalid" as "accept",expectedRevision:swap.revision,participantId:"p-mi"}),/Invalid swap action/);
+  assert.throws(()=>engine.respondToSwap("STARTER",{swapId:swap.id,actorTeamCode:"MI",action:"accept",participantId:"p-mi"}),/Swap proposal changed/);
   // Accept straight swap
   const accepted = engine.respondToSwap("STARTER", {
     swapId: swap.id,
@@ -307,6 +309,9 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
   const miFinal = cashAccepted.teams.find((t) => t.code === "MI")!;
   assert.equal(rcbFinal.purseLakh, rcbMid.purseLakh + 250);
   assert.equal(miFinal.purseLakh, miMid.purseLakh - 250);
+  assert.equal(rcbFinal.tradeNetLakh,250);
+  assert.equal(miFinal.tradeNetLakh,-250);
+  assert.equal(cashAccepted.teams.reduce((sum,t)=>sum+(t.tradeNetLakh??0),0),0);
   assert.equal(rcbFinal.purseLakh + rcbFinal.spentLakh, cashAccepted.settings.startingPurseLakh);
   assert.equal(miFinal.purseLakh + miFinal.spentLakh, cashAccepted.settings.startingPurseLakh);
 

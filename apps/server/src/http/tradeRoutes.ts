@@ -5,7 +5,7 @@ import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { AuctionEngine } from "../auction/engine.js";
 import { asyncRoute, getErrorMessage } from "./utils.js";
 
-const listSchema = z.object({
+export const listSchema = z.object({
   sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
   playerId: z.string().min(1).max(120),
   askingPriceLakh: z.number().int().min(20).max(50000),
@@ -14,7 +14,7 @@ const listSchema = z.object({
   participantId: z.string().max(80).optional(),
 });
 
-const updatePriceSchema = z.object({
+export const updatePriceSchema = z.object({
   sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
   askingPriceLakh: z.number().int().min(20).max(50000),
   allowNegotiation: z.boolean().optional(),
@@ -22,26 +22,26 @@ const updatePriceSchema = z.object({
   participantId: z.string().max(80).optional(),
 });
 
-const cancelSchema = z.object({
+export const cancelSchema = z.object({
   sellerTeamCode: z.string().min(2).max(5).toUpperCase(),
   participantId: z.string().max(80).optional(),
 });
 
-const buySchema = z.object({
+export const buySchema = z.object({
   expectedPriceLakh:z.number().int().min(20).max(50000),
   expectedRevision:z.string().min(1).max(100),
   buyerTeamCode: z.string().min(2).max(5).toUpperCase(),
   participantId: z.string().max(80).optional(),
 });
 
-const offerSchema = z.object({
+export const offerSchema = z.object({
   buyerTeamCode: z.string().min(2).max(5).toUpperCase(),
   offerPriceLakh: z.number().int().min(20).max(50000),
   note: z.string().max(100).optional(),
   participantId: z.string().max(80).optional(),
 });
 
-const respondSchema = z.object({
+export const respondSchema = z.object({
   actorTeamCode: z.string().min(2).max(5).toUpperCase(),
   action: z.enum(["accept", "counter", "reject", "withdraw", "accept_counter","confirm","cancel_agreement"]),
   expectedPriceLakh:z.number().int().min(20).max(50000).optional(),
@@ -50,20 +50,20 @@ const respondSchema = z.object({
   participantId: z.string().max(80).optional(),
 });
 
-const swapProposeSchema = z.object({
+export const swapProposeSchema = z.object({
   fromTeamCode: z.string().min(2).max(5).toUpperCase(),
   fromPlayerId: z.string().min(1).max(80),
   toTeamCode: z.string().min(2).max(5).toUpperCase(),
   toPlayerId: z.string().min(1).max(80),
-  cashDeltaLakh: z.number().int().min(-50000).max(50000).optional(),
+  cashDeltaLakh: z.number().int().min(-50000).max(50000).refine(n=>n===0||Math.abs(n)>=20).optional(),
   note: z.string().max(100).optional(),
   participantId: z.string().max(80).optional(),
 });
 
-const swapRespondSchema = z.object({
+export const swapRespondSchema = z.object({
   actorTeamCode: z.string().min(2).max(5).toUpperCase(),
   action: z.enum(["accept", "reject", "cancel"]),
-  expectedRevision: z.string().min(1).max(100).optional(),
+  expectedRevision: z.string().min(1).max(100),
   participantId: z.string().max(80).optional(),
 });
 
