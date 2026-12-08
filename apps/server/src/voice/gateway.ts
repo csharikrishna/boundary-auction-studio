@@ -10,7 +10,9 @@ type Person = { seat: string; name: string; team: string; host: boolean };
 type Member = {
   socket: Socket; room: string; channel: string; raw: string; access: unknown; person: Person;
   generation: number; joinedAt: number; blocked: boolean; busy: boolean; published?: MediaRef; publicationId?: string; readyAt?: number; publishPendingUntil?: number; ice?: Awaited<ReturnType<VoiceProvider["ice"]>>;
-  subscriptions: Map<string, MediaRef>; subscriptionPending: Map<string, number>; operations: number; windowAt: number;
+  subscriptions: Map<string, MediaRef>; subscriptionPublications: Map<string, string>;
+  receiveSession?: string; receivePending?: { id: string; deadline: number }; receiveAllocated: number;
+  operationDone?: Promise<void>; operations: number; windowAt: number;
 };
 type Invite = { from: string; to: string; expiresAt: number };
 type Ack = (reply: Record<string, unknown>) => void;
@@ -54,12 +56,22 @@ export function registerVoiceGateway(io: Server, deps: {
   const seatKey = (room: string, seat: string) => room + ":" + seat;
   const roster = (m: Member) => [...members.values()].filter(p => p.room === m.room && p.channel === m.channel)
     .map(p => ({ id: p.socket.id, ...p.person, publishing: Boolean(p.published && p.readyAt), publicationId: p.readyAt ? p.publicationId || "" : "", blocked: p.blocked }));
+  // One projection/serialization per channel, and no unchanged roster fan-out.
+  const lastRoster = new Map<string,string>();
   const emitRoster = (room: string) => {
+    const groups = new Map<string,Member[]>();
     for (const p of members.values()) if (p.room === room) {
-      const payload = { channel: p.channel, members: roster(p) };
-      const bytes = Buffer.byteLength(JSON.stringify(payload)); signalingBytes += bytes; deps.recordBytes?.(bytes);
-      p.socket.emit("voice:roster", payload);
+      const group = groups.get(p.channel) ?? []; group.push(p); groups.set(p.channel,group);
     }
+    for (const [channel,group] of groups) {
+      const payload = { channel, members: roster(group[0]) };
+      const raw = JSON.stringify(payload), key = room+":"+channel;
+      if (lastRoster.get(key) === raw) continue;
+      lastRoster.set(key,raw);
+      const bytes = Buffer.byteLength(raw)*group.length; signalingBytes += bytes; deps.recordBytes?.(bytes);
+      for (const p of group) p.socket.emit("voice:roster",payload);
+    }
+    for (const key of lastRoster.keys()) if (key.startsWith(room+":") && !groups.has(key.slice(room.length+1))) lastRoster.delete(key);
   };
   const close = async (ref: MediaRef): Promise<boolean> => {
     try { await provider.close(ref); closing.delete(ref); return true; }
@@ -68,26 +80,35 @@ export function registerVoiceGateway(io: Server, deps: {
   const withdrawPublication = async (m: Member) => {
     const pub = m.published;
     m.published = undefined; m.publicationId = undefined; m.readyAt = undefined; m.publishPendingUntil = undefined;
-    const refs: MediaRef[] = [];
-    if (pub) {
-      refs.push(pub);
-      for (const p of members.values()) {
-        const sub = p.subscriptions.get(m.socket.id);
-        if (sub) { p.subscriptions.delete(m.socket.id); p.subscriptionPending.delete(m.socket.id); refs.push(sub); }
-      }
-    }
+    // Closing the source stops forwarding to every listener. Their receiving
+    // session owners reconcile obsolete tracks; never mutate another live SDP session.
     emitRoster(m.room);
-    return (await Promise.all(refs.map(close))).every(Boolean);
+    return pub ? close(pub) : true;
+  };
+  const closeBatch = async (refs: MediaRef[]): Promise<boolean> => {
+    if (!refs.length) return true;
+    try { await provider.closeRemote(refs); for (const ref of refs) closing.delete(ref); return true; }
+    catch {
+      providerFailures++;
+      for (const ref of refs) { if (closing.size < 512) closing.add(ref); else closed = true; }
+      return false;
+    }
+  };
+  const withdrawReceiver = async (m: Member) => {
+    const refs = [...m.subscriptions.values()];
+    m.subscriptions.clear(); m.subscriptionPublications.clear();
+    m.receiveSession = undefined; m.receivePending = undefined; m.receiveAllocated = 0;
+    return closeBatch(refs);
   };
   const withdraw = async (m: Member) => {
-    const refs = [...m.subscriptions.values()]; m.subscriptions.clear(); m.subscriptionPending.clear();
-    return (await Promise.all([withdrawPublication(m), ...refs.map(close)])).every(Boolean);
+    return (await Promise.all([withdrawPublication(m), withdrawReceiver(m)])).every(Boolean);
   };
   const remove = async (m: Member) => {
     if (!members.delete(m.socket.id)) return;
     m.generation++;
     for (const [id, invite] of invites) if (invite.from === m.socket.id || invite.to === m.socket.id) invites.delete(id);
     emitRoster(m.room);
+    await m.operationDone;
     await withdraw(m);
     if (m.ice) await provider.revokeIce?.(m.ice).catch(() => { providerFailures++; });
   };
@@ -131,7 +152,7 @@ export function registerVoiceGateway(io: Server, deps: {
     if (info.person.seat && [...members.values()].some(p => p.room === info.room && p.person.seat === info.person.seat)) {
       socket.emit("voice:error", "Voice is already connected in another tab."); socket.disconnect(); return;
     }
-    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), subscriptionPending: new Map(), operations: 0, windowAt: Date.now() };
+    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), subscriptionPublications: new Map(), receiveAllocated: 0, operations: 0, windowAt: Date.now() };
     members.set(socket.id, m);
     socket.on("disconnect", () => { void remove(m); });
     socket.on("voice:rpc", async (input: unknown, ack?: Ack) => {
@@ -144,11 +165,14 @@ export function registerVoiceGateway(io: Server, deps: {
       if (++m.operations > 90 || closed || (!testProvider && leaseUntil <= Date.now())) { socket.disconnect(); return; }
       if (!body || typeof body.action !== "string" || m.busy) return ack({ ok: false, error: "Voice is busy." });
       m.busy = true;
+      let finish!: () => void;
+      m.operationDone = new Promise<void>(resolve => { finish = resolve; });
       try {
         const latest = await identity(m.room, m.raw, m.access);
         if (latest.seat !== m.person.seat || latest.team !== m.person.team) { socket.disconnect(); throw new Error("Voice identity changed."); }
         m.person = latest;
         if (!members.has(socket.id)) throw new Error("Voice disconnected.");
+        if (m.receivePending && !["receive-answer","receive-reset","unpublish"].includes(body.action)) throw new Error("Receiver negotiation pending.");
         const generation = m.generation;
         const current = () => members.has(socket.id) && generation === m.generation && (testProvider || leaseUntil > Date.now());
         const target = typeof body.target === "string" ? members.get(body.target) : undefined;
@@ -178,25 +202,64 @@ export function registerVoiceGateway(io: Server, deps: {
             if (!await withdrawPublication(m)) { socket.disconnect(); throw new Error("Publication closure unconfirmed."); }
             break;
           }
-          case "subscribe": {
-            if (!target || !sameChannel || target === m || !target.published || !target.readyAt || m.subscriptions.has(target.socket.id)) throw new Error("Audio source unavailable.");
-            const source = target.published;
-            if (body.publicationId !== target.publicationId) throw new Error("Audio source changed.");
-            const sub = await provider.subscribe(source);
-            if (!current() || target.published !== source || target.channel !== m.channel) { await close(sub.ref); throw new Error("Audio source changed."); }
-            m.subscriptions.set(target.socket.id, sub.ref); m.subscriptionPending.set(target.socket.id,Date.now()+30000); result = { description: sub.description, publicationId: target.publicationId }; break;
+          case "receive-update": {
+            if (m.receivePending || !Array.isArray(body.desired) || body.desired.length > MAX_ROOM-1) throw new Error("Receiver negotiation pending or invalid.");
+            const desired = new Map<string, { publicationId: string; source: MediaRef; person: Member }>();
+            for (const item of body.desired) {
+              if (!item || typeof item.target !== "string" || typeof item.publicationId !== "string" || desired.has(item.target)) throw new Error("Invalid subscription.");
+              const p = members.get(item.target);
+              if (!p || p === m || p.room !== m.room || p.channel !== m.channel || !p.published || !p.readyAt || p.publicationId !== item.publicationId) throw new Error("Audio source changed.");
+              desired.set(item.target,{publicationId:item.publicationId,source:p.published,person:p});
+            }
+            const additions = [...desired].filter(([id,d])=>m.subscriptionPublications.get(id)!==d.publicationId);
+            // Forced closure can leave inactive SDP sections. Rotate before
+            // accumulating excessive SDP and browser transceivers.
+            if (m.receiveAllocated + additions.length > 28) { result = { resetRequired: true }; break; }
+            const removals = [...m.subscriptions].filter(([id])=>desired.get(id)?.publicationId!==m.subscriptionPublications.get(id));
+            try {
+              if (!await closeBatch(removals.map(([,ref])=>ref))) throw new Error("Receiver closure unconfirmed.");
+              for (const [id] of removals) { m.subscriptions.delete(id); m.subscriptionPublications.delete(id); }
+              if (!current()) throw new Error("Voice channel changed.");
+              let description = null;
+              if (additions.length) {
+                const batch = await provider.addRemote(m.receiveSession ?? null, additions.map(([,d])=>d.source));
+                m.receiveSession = batch.sessionId;
+                for (const entry of batch.tracks) {
+                  const found = additions.find(([,d])=>d.source.sessionId===entry.source.sessionId && d.source.trackName===entry.source.trackName);
+                  if (!found) throw new Error("Unexpected remote allocation.");
+                  const [id,d] = found;
+                  m.subscriptions.set(id,entry.ref); m.subscriptionPublications.set(id,d.publicationId);
+                }
+                m.receiveAllocated += batch.tracks.length;
+                if (!current() || additions.some(([,d])=>d.person.published!==d.source || d.person.channel!==m.channel || !members.has(d.person.socket.id))) throw new Error("Audio source changed.");
+                description = batch.description;
+                if (description) m.receivePending = { id: randomUUID(), deadline: Date.now()+30000 };
+              }
+              result = { description, negotiationId: m.receivePending?.id, tracks: [...m.subscriptions].map(([id,ref])=>({target:id,mid:ref.mid,publicationId:m.subscriptionPublications.get(id)})) };
+            } catch (error) {
+              await withdrawReceiver(m);
+              socket.disconnect(); // Never repeat an ambiguous SDP mutation.
+              throw error;
+            }
+            break;
           }
-          case "answer": {
-            const ref = typeof body.target === "string" ? m.subscriptions.get(body.target) : undefined;
-            if (!ref || !sameChannel || !m.subscriptionPending.has(String(body.target))) throw new Error("Audio subscription unavailable.");
-            await provider.answer(ref, audioDescription(body.description, "answer")); m.subscriptionPending.delete(String(body.target)); break;
+          case "receive-answer": {
+            const pending = m.receivePending;
+            const ref = m.subscriptions.values().next().value as MediaRef | undefined;
+            if (!pending || pending.id !== body.negotiationId || !ref || pending.deadline <= Date.now()) throw new Error("Receiver negotiation unavailable.");
+            try {
+              await provider.answer(ref,audioDescription(body.description,"answer",32));
+              if (!current()) throw new Error("Voice channel changed.");
+              m.receivePending = undefined;
+            } catch (error) { await withdrawReceiver(m); socket.disconnect(); throw error; }
+            break;
           }
-          case "unsubscribe": {
-            const id = String(body.target || ""), ref = m.subscriptions.get(id);
-            m.subscriptions.delete(id); m.subscriptionPending.delete(id); if (ref && !await close(ref)) { socket.disconnect(); throw new Error("Subscription closure unconfirmed."); } break;
+          case "receive-reset": {
+            if (!await withdrawReceiver(m)) { socket.disconnect(); throw new Error("Receiver closure unconfirmed."); }
+            break;
           }
           case "channel": {
-            if (!["room", "team"].includes(String(body.channel))) throw new Error("Invalid channel.");
+            if (m.receivePending || !["room", "team"].includes(String(body.channel))) throw new Error("Invalid channel.");
             if (body.channel === "team" && !m.person.team) throw new Error("Claim a team first.");
             const nextChannel = body.channel === "room" ? "room" : "team:" + m.person.team;
             if (nextChannel === m.channel) break;
@@ -220,7 +283,7 @@ export function registerVoiceGateway(io: Server, deps: {
             const id = String(body.id || ""), invite = invites.get(id);
             if (!invite || invite.to !== socket.id || invite.expiresAt < Date.now()) throw new Error("Invitation expired.");
             invites.delete(id); const other = members.get(invite.from);
-            if (!other || other.room !== m.room || !m.person.seat || other.busy) throw new Error("Manager unavailable.");
+            if (!other || other.room !== m.room || !m.person.seat || other.busy || m.receivePending || other.receivePending) throw new Error("Manager unavailable.");
             other.busy = true;
             try {
               m.generation++; other.generation++;
@@ -251,7 +314,7 @@ export function registerVoiceGateway(io: Server, deps: {
         }
         ack({ ok: true, ...result });
       } catch { ack({ ok: false, error: "Voice action failed. Check your connection or permissions." }); }
-      finally { m.busy = false; }
+      finally { m.busy = false; finish(); m.operationDone = undefined; }
     });
     emitRoster(m.room);
   });
@@ -269,7 +332,7 @@ export function registerVoiceGateway(io: Server, deps: {
       for (const m of members.values()) {
         try {
           if (now - m.joinedAt >= SESSION_MS) throw new Error("Voice session expired.");
-          if ((m.publishPendingUntil && m.publishPendingUntil <= now) || [...m.subscriptionPending.values()].some(deadline=>deadline<=now)) throw new Error("Incomplete media negotiation expired.");
+          if ((m.publishPendingUntil && m.publishPendingUntil <= now) || (m.receivePending && m.receivePending.deadline<=now)) throw new Error("Incomplete media negotiation expired.");
           const next = await identity(m.room, m.raw, m.access);
           if (next.team !== m.person.team || next.seat !== m.person.seat) throw new Error("Voice identity changed.");
           m.person = next;
