@@ -31,3 +31,6 @@
 .boundary-voice-error{color:#d75050!important;font-size:11px}
 .boundary-voice-notice{position:absolute;right:0;top:100%;z-index:96;min-width:130px;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:7px}
 @media(max-width:1199px){.boundary-voice-panel{position:fixed;top:60px;right:12px;width:320px}.boundary-voice-trigger{min-height:36px}.boundary-voice-label{display:none}}
+
+.boundary-voice{display:inline-flex;align-items:center;gap:4px}.boundary-voice-quick{display:flex;gap:4px}.boundary-voice-quick button{padding:0 6px;min-width:30px}.boundary-voice-quick button[aria-pressed=true]{color:#16885e;border-color:#16885e}.boundary-voice-quick button[aria-pressed=false]{color:#d75050}
+@media(max-width:420px){.boundary-voice-quick{gap:2px}.boundary-voice-quick button{min-width:27px;padding:0 4px}.boundary-voice{gap:2px}}
