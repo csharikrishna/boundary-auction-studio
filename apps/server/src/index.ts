@@ -322,7 +322,7 @@ io = new Server(httpServer, {
 });
 
 await coordinator.init(io);
-const voiceGateway = registerVoiceGateway(io, { engine, coordinator, cache, restoreRoom, recordBytes: bytes => resourceMonitor.recordWsBytes(0, bytes) });
+const voiceGateway = registerVoiceGateway(io, { engine, coordinator, cache, restoreRoom, recordBytes: bytes => resourceMonitor.recordWsBytes(0, bytes), recordProviderBytes: bytes => resourceMonitor.recordVoiceProviderBytes(bytes) });
 registerSocketGateway(io, engine, restoreRoom, coordinator, (bytes) => resourceMonitor.recordWsBytes(0, bytes));
 resourceMonitor.start(60_000);
 
