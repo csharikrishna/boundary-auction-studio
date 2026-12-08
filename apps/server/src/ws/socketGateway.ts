@@ -191,7 +191,7 @@ export function registerSocketGateway(
       }
     });
 
-    const runWsAction = (fn: () => void, ack?: SocketAck,trade=false) => {
+    const runWsAction = (fn: () => void, ack?: SocketAck,trade=false,bid=false) => {
       const room=boundRoomId,pid=boundParticipantId,generation=joinGeneration;
       const checkBinding=()=>{if(!room||!pid||room!==boundRoomId||pid!==boundParticipantId||generation!==joinGeneration||!socket.connected)throw new Error("Socket room or session changed.");};
       void (async () => {
@@ -205,7 +205,7 @@ export function registerSocketGateway(
           if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId, boundParticipantId))) throw new Error("Too many room actions.");
           const authorize=async()=>{checkBinding();if(coordinator&&await coordinator.isTokenRevoked(pid))throw new Error("Session revoked.");};
           const act=()=>{checkBinding();fn();};
-          if(coordinator){if(trade)await coordinator.withTradeMutation(room,act,authorize);else await coordinator.withRoomMutation(room,act,{authorize});}
+          if(coordinator){if(trade)await coordinator.withTradeMutation(room,act,authorize);else await coordinator.withRoomMutation(room,act,{authorize,bid});}
           else act();
           ack?.({ ok: true });
         } catch (error) {
@@ -225,7 +225,7 @@ export function registerSocketGateway(
       runWsAction(() => {
         if (typeof payload?.playerId !== "string" || typeof payload?.amountLakh !== "number" || !Number.isSafeInteger(payload.amountLakh)) throw new Error("Provide the current lot and bid price.");
         engine.bidRealtime(boundRoomId, String(payload?.teamCode || "").toUpperCase(), actorPid, {playerId:payload.playerId,amountLakh:payload.amountLakh});
-      }, ack);
+      }, ack,false,true);
     });
 
     socket.on("room:chat", (payload: { roomId?: string; participantId?: string; message?: string }, ack?: SocketAck) => {
