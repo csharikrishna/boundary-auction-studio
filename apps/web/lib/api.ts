@@ -349,6 +349,7 @@ export const api = {
       toTeamCode: string;
       toPlayerId: string;
       cashDeltaLakh?: number;
+      reviewedTerms?:boolean;
       note?: string;
       participantId?: string;
     },

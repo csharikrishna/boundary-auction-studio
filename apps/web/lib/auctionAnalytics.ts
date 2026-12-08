@@ -1,7 +1,8 @@
 import type {RoomState} from "./types";
 export function buildAuctionAnalytics(room:RoomState){
  const completedTrades=(room.transfers??[]).filter(t=>t.status==="sold");
- const traded=new Set(completedTrades.map(t=>t.playerId));
+ const completedSwaps=(room.swaps??[]).filter(s=>s.status==="accepted");
+ const traded=new Set([...completedTrades.map(t=>t.playerId),...completedSwaps.flatMap(s=>[s.fromPlayerId,s.toPlayerId])]);
  const players=room.teams.flatMap(team=>team.squad.map(p=>{
    const known=p.auctionPriceLakh??(!traded.has(p.playerId)?p.priceLakh:undefined);
    return {id:p.playerId,name:p.playerName,team:team.code,originalTeam:p.auctionTeamCode??(!traded.has(p.playerId)?team.code:undefined),auctionPrice:known,price:p.priceLakh,base:p.basePriceLakh,bids:p.bidCount,role:p.role,lot:p.playerIndex};
@@ -18,5 +19,5 @@ export function buildAuctionAnalytics(room:RoomState){
  const total=room.stats?.totalBids??sum(players.map(p=>p.bids));
  const processed=room.stats?.processedCount??players.length;
  const started=processed+(room.currentAuction?.status==="active"?1:0);
- return {players,known,sorted,teams,roles:[...roleMap.entries()].sort((a,b)=>b[1]-a[1]),mostContested:[...players].sort((a,b)=>b.bids-a.bids),bestValue:[...known].filter(p=>p.base>0).sort((a,b)=>a.auctionPrice/a.base-b.auctionPrice/b.base),trend:[...known].sort((a,b)=>a.lot-b.lot),avgBids:started?total/started:null,total,processed,completeBidCounts:!!room.auctionBidCounts,tradeCount:completedTrades.length,tradeVolume:sum(completedTrades.map(t=>t.soldPriceLakh||0)),auctionSpend:sum(known.map(p=>p.auctionPrice)),missing:players.length-known.length};
+ return {players,known,sorted,teams,roles:[...roleMap.entries()].sort((a,b)=>b[1]-a[1]),mostContested:[...players].sort((a,b)=>b.bids-a.bids),bestValue:[...known].filter(p=>p.base>0).sort((a,b)=>a.auctionPrice/a.base-b.auctionPrice/b.base),trend:[...known].sort((a,b)=>a.lot-b.lot),avgBids:started?total/started:null,total,processed,completeBidCounts:!!room.auctionBidCounts,tradeCount:completedTrades.length+completedSwaps.length,cashTradeCount:completedTrades.length,swapCount:completedSwaps.length,straightSwapCount:completedSwaps.filter(s=>s.cashDeltaLakh===0).length,swapCashVolume:sum(completedSwaps.map(s=>Math.abs(s.cashDeltaLakh))),tradeVolume:sum(completedTrades.map(t=>t.soldPriceLakh||0))+sum(completedSwaps.map(s=>Math.abs(s.cashDeltaLakh))),auctionSpend:sum(known.map(p=>p.auctionPrice)),missing:players.length-known.length};
 }

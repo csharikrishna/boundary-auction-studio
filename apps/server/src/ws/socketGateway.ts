@@ -350,7 +350,7 @@ export function registerSocketGateway(
       }, ack);
     });
 
-    socket.on("swap:propose", (payload: { fromTeamCode?: string; fromPlayerId?: string; toTeamCode?: string; toPlayerId?: string; cashDeltaLakh?: number; note?: string }, ack?: SocketAck) => {
+    socket.on("swap:propose", (payload: { fromTeamCode?: string; fromPlayerId?: string; toTeamCode?: string; toPlayerId?: string; cashDeltaLakh?: number; reviewedTerms?:boolean; note?: string }, ack?: SocketAck) => {
       if (!boundRoomId) return ack?.({ ok: false, error: "Join a room first." });
       const actorPid = boundParticipantId;
       runWsAction(() => {
@@ -359,7 +359,8 @@ export function registerSocketGateway(
           fromPlayerId: String(payload?.fromPlayerId || ""),
           toTeamCode: String(payload?.toTeamCode || ""),
           toPlayerId: String(payload?.toPlayerId || ""),
-          cashDeltaLakh: payload?.cashDeltaLakh !== undefined ? Number(payload.cashDeltaLakh) : 0,
+          reviewedTerms:payload?.reviewedTerms===true,
+          cashDeltaLakh: payload?.cashDeltaLakh ?? 0,
           note: payload?.note,
           participantId: actorPid,
         });

@@ -1178,6 +1178,7 @@ export class AuctionEngine extends EventEmitter {
       toTeamCode: string;
       toPlayerId: string;
       cashDeltaLakh?: number;
+      reviewedTerms?:boolean;
       note?: string;
       participantId?: AuctionActor;
     },

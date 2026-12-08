@@ -7,6 +7,8 @@ import { api } from "../../lib/api";
 import { parseCroreInputToLakh } from "../../lib/squadUtils";
 import { formatMoney, getTeamMeta } from "../../lib/teams";
 import type { SwapProposal, TransferListing } from "../../lib/types";
+import { TradeReviewDialog } from "./trading/TradeReviewDialog";
+import { swapImpact,cashDirectionText } from "../../lib/tradePresentation";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { TeamLogo } from "./TeamLogo";
 
@@ -37,24 +39,13 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const [swapCashCrore, setSwapCashCrore] = useState("1.00");
   const [swapNote, setSwapNote] = useState("");
   const [swapConfirmModal, setSwapConfirmModal] = useState<SwapProposal | null>(null);
+  const [draftReview,setDraftReview]=useState<Parameters<typeof api.proposeSwap>[1]|null>(null);
 
   const [editAskById, setEditAskById] = useState<Record<string, string>>({});
   const [offerCroreById, setOfferCroreById] = useState<Record<string, string>>({});
   const [offerNoteById, setOfferNoteById] = useState<Record<string, string>>({});
   const [counterCroreById, setCounterCroreById] = useState<Record<string, string>>({});
   const [confirmModal, setConfirmModal] = useState<{ listingId: string; agreementId: string; priceLakh: number } | null>(null);
-
-  useEffect(() => {
-    if (!confirmModal && !swapConfirmModal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setConfirmModal(null);
-        setSwapConfirmModal(null);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [confirmModal, swapConfirmModal]);
 
   const transfers = room?.transfers || [];
   const swaps = room?.swaps || [];
@@ -73,6 +64,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   useEffect(() => {
     if (tradeDraftPlayerId && listablePlayers.some((p) => p.playerId === tradeDraftPlayerId)) {
       const target = listablePlayers.find((p) => p.playerId === tradeDraftPlayerId)!;
+      setTradeMode("open");
       setSelectedPlayerId(target.playerId);
       setAskCrore((target.priceLakh / 100).toFixed(2));
       setTradeDraftPlayerId("");
@@ -150,12 +142,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
       note: swapNote.trim() || undefined,
       participantId,
     };
-    void emitWsOrRest(
-      "swap:propose",
-      { roomId: normalizedRoomId, ...payload },
-      () => api.proposeSwap(normalizedRoomId, payload),
-    );
-    setSwapNote("");
+    setDraftReview({...payload,reviewedTerms:true});
   };
 
   const handleListPlayer = (e: React.FormEvent) => {
@@ -213,11 +200,11 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           <div className="trade-kicker">
             <ArrowLeftRight size={14} /> PLAYER TRANSFER DESK
           </div>
-          <h2>Buy or Negotiate Players</h2>
+          <h2>{tradeMode==="swap"?"Player swaps":"Cash market"}</h2>
           <div className="trade-steps-strip" aria-label="How trading works">
-            <span>1. Buy Now or Send Offer</span>
-            <span>2. Seller Accepts or Counters</span>
-            <span>3. Both Managers Tap Confirm</span>
+            <span>1. {tradeMode==="swap"?"Choose both players":"List or make an offer"}</span>
+            <span>2. {tradeMode==="swap"?"Review exact exchange":"Agree on price"}</span>
+            <span>3. Both managers consent</span>
           </div>
         </div>
 
@@ -244,7 +231,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         </div>
       </div>
 
-      {myTeam && isTradeWindow && (
+      {(
         <div className="trade-mode-tabs" role="tablist" aria-label="Trade mode">
           <button
             type="button"
@@ -371,7 +358,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
                   <div className="trade-submit-col">
                     <button type="submit" className="primary-cta" disabled={busy || !swapFromPlayerId || !swapToPlayerId}>
-                      <ArrowLeftRight size={14} /> Send Swap Proposal
+                      <ArrowLeftRight size={14} /> Review Swap Proposal
                     </button>
                   </div>
                 </div>
@@ -385,7 +372,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 No pending direct swap proposals yet. Pick your player and another team&apos;s player above to propose a swap!
               </div>
             ) : (
-              pendingSwaps.map((swap) => {
+              [...pendingSwaps].sort((a,b)=>Number(b.toTeamCode===myTeam?.code)-Number(a.toTeamCode===myTeam?.code)).map((swap) => {
                 const isRecipient = Boolean(myTeam && myTeam.code === swap.toTeamCode);
                 const isSender = Boolean(myTeam && myTeam.code === swap.fromTeamCode);
                 const fromTeam = teamLookup.get(swap.fromTeamCode);
@@ -426,20 +413,17 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                         <strong>{swap.toTeamCode}</strong> ({swap.toManagerName})
                       </span>
                       <span className="trade-neg-pill">
-                        {swap.cashDeltaLakh === 0
-                          ? "Straight 1-for-1"
-                          : swap.cashDeltaLakh > 0
-                            ? `${swap.fromTeamCode} +${formatMoney(swap.cashDeltaLakh)}`
-                            : `${swap.toTeamCode} +${formatMoney(Math.abs(swap.cashDeltaLakh))}`}
+                        {cashDirectionText(swap.fromTeamCode,swap.toTeamCode,swap.cashDeltaLakh)}
                       </span>
                     </div>
 
+                    {!swap.proposerConfirmed&&<p className="trade-empty-note">Legacy proposal: proposer must cancel and submit reviewed terms again.</p>}
                     {swap.note && <p className="trade-seller-note">&ldquo;{swap.note}&rdquo;</p>}
 
                     {isRecipient && isTradeWindow && (
                       <div className="trade-buyer-actions">
-                        <button type="button" className="primary-cta" disabled={busy} onClick={() => setSwapConfirmModal(swap)}>
-                          <Check size={14} /> Review &amp; Accept Swap
+                        <button type="button" className="primary-cta" disabled={busy||!swap.proposerConfirmed} onClick={() => setSwapConfirmModal(swap)}>
+                          <Check size={14} /> Review &amp; Confirm Swap
                         </button>
                         <button
                           type="button"
@@ -868,7 +852,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                         }
                       >
                         <Gavel size={14} />
-                        {buyBlock ? buyBlock : `Buy Now · ${formatMoney(listing.askingPriceLakh)}`}
+                        {buyBlock ? buyBlock : `Review fixed-price trade · ${formatMoney(listing.askingPriceLakh)}`}
                       </button>
                       <small className="trade-step-hint">Both managers must confirm before player moves.</small>
                     </div>
@@ -1012,7 +996,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   {sw.status === "accepted"
                     ? sw.cashDeltaLakh === 0
                       ? "Swapped · 1-for-1"
-                      : `Swapped · +${formatMoney(Math.abs(sw.cashDeltaLakh))}`
+                      : `Swapped · ${cashDirectionText(sw.fromTeamCode,sw.toTeamCode,sw.cashDeltaLakh)}`
                     : sw.status === "rejected"
                       ? "Declined"
                       : "Cancelled"}
@@ -1036,8 +1020,22 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         </section>
       )}
 
+      {draftReview&&myTeam&&(()=>{
+        const impact=swapImpact(room,draftReview.fromTeamCode,draftReview.toTeamCode,draftReview.fromPlayerId,draftReview.toPlayerId,draftReview.cashDeltaLakh??0);
+        return <TradeReviewDialog titleId="swap-draft-title" busy={busy} onClose={()=>setDraftReview(null)}>
+          <h3 id="swap-draft-title">Review your swap proposal</h3>
+          <p>Your submission records consent to these exact player IDs and cash terms. The other manager must independently confirm.</p>
+          <div className="trade-agreement-grid"><div><small>You give</small><strong>{impact.fromPlayer?.playerName??"Unavailable"}</strong><span>{draftReview.fromTeamCode}</span></div><div><small>You receive</small><strong>{impact.toPlayer?.playerName??"Unavailable"}</strong><span>{draftReview.toTeamCode}</span></div></div>
+          <p>{cashDirectionText(draftReview.fromTeamCode,draftReview.toTeamCode,draftReview.cashDeltaLakh??0)}</p>
+          <p>{impact.summary}</p>{impact.error&&<p role="alert">{impact.error}</p>}
+          <div className="trade-agreement-actions"><button type="button" className="primary-cta" disabled={busy||!!impact.error||!isTradeWindow} onClick={()=>{const payload=draftReview;setDraftReview(null);void emitWsOrRest("swap:propose",{roomId:normalizedRoomId,...payload},()=>api.proposeSwap(normalizedRoomId,payload));}}>Confirm and send proposal</button><button type="button" className="secondary-button" onClick={()=>setDraftReview(null)}>Back to edit</button></div>
+        </TradeReviewDialog>;
+      })()}
       {swapConfirmModal && myTeam && (() => {
-        const sw = pendingSwaps.find((s) => s.id === swapConfirmModal.id) || swapConfirmModal;
+        const sw = swapConfirmModal;
+        const current=pendingSwaps.find(s=>s.id===sw.id);
+        const stale=!current||current.revision!==sw.revision;
+        const impact=swapImpact(room,sw.fromTeamCode,sw.toTeamCode,sw.fromPlayerId,sw.toPlayerId,sw.cashDeltaLakh);
         const fromT = teamLookup.get(sw.fromTeamCode);
         const toT = teamLookup.get(sw.toTeamCode);
         const fromPurse = fromT?.purseLakh ?? 0;
@@ -1045,6 +1043,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         const fromNewPurse = fromPurse - sw.cashDeltaLakh;
         const toNewPurse = toPurse + sw.cashDeltaLakh;
         const acceptSwap = () => {
+          if(stale||impact.error)return;
           setSwapConfirmModal(null);
           void emitWsOrRest(
             "swap:respond",
@@ -1053,8 +1052,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           );
         };
         return (
-          <div className="modal-backdrop" role="presentation" onClick={() => setSwapConfirmModal(null)}>
-            <div className="arena-card trade-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="swap-confirm-title" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520, width: "92vw", padding: 20 }}>
+          <TradeReviewDialog titleId="swap-confirm-title" busy={busy} onClose={()=>setSwapConfirmModal(null)}>
               <div className="trade-agreement-title">
                 <span id="swap-confirm-title">CONFIRM DIRECT PLAYER SWAP</span>
                 <strong>{sw.cashDeltaLakh === 0 ? "1-for-1 Swap" : `+${formatMoney(Math.abs(sw.cashDeltaLakh))}`}</strong>
@@ -1074,23 +1072,24 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   <span>{sw.cashDeltaLakh > 0 ? `Receives ${formatMoney(sw.cashDeltaLakh)}` : sw.cashDeltaLakh < 0 ? `Pays ${formatMoney(Math.abs(sw.cashDeltaLakh))}` : "No cash change"}</span>
                 </div>
               </div>
+              <p>{cashDirectionText(sw.fromTeamCode,sw.toTeamCode,sw.cashDeltaLakh)}. {impact.summary}</p>
+              {(stale||impact.error)&&<p role="alert">{stale?"Terms changed. Close and review the current proposal.":impact.error}</p>}
               <div className="trade-agreement-actions" style={{ marginTop: 14 }}>
-                <button type="button" className="primary-cta" disabled={busy} onClick={acceptSwap}>
-                  <Check size={14} /> Confirm Swap
+                <button type="button" className="primary-cta" disabled={busy||stale||!!impact.error||!sw.proposerConfirmed} onClick={acceptSwap}>
+                  <Check size={14} /> {sw.cashDeltaLakh<0?`Confirm & pay ${formatMoney(-sw.cashDeltaLakh)}`:"Confirm swap"}
                 </button>
                 <button type="button" className="secondary-button" onClick={() => setSwapConfirmModal(null)}>
                   Cancel
                 </button>
               </div>
-            </div>
-          </div>
+          </TradeReviewDialog>
         );
       })()}
 
       {confirmModal && (() => {
         const listing = openListings.find((l) => l.id === confirmModal.listingId && l.agreement?.id === confirmModal.agreementId);
         const a = listing?.agreement;
-        if (!listing || !a || !myTeam) return null;
+        if (!listing || !a || !myTeam || a.priceLakh!==confirmModal.priceLakh) return <TradeReviewDialog titleId="stale-trade" busy={busy} onClose={()=>setConfirmModal(null)}><h3 id="stale-trade">Agreement changed</h3><p>Close and review the latest terms before confirming.</p><button className="secondary-button" onClick={()=>setConfirmModal(null)}>Close</button></TradeReviewDialog>;
         const seller = teamLookup.get(listing.sellerTeamCode);
         const buyer = teamLookup.get(a.buyerTeamCode);
         const buyerPurse = buyer?.purseLakh ?? 0;
@@ -1102,8 +1101,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           void emitWsOrRest("trade:respond", { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload }, () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload));
         };
         return (
-          <div className="modal-backdrop" role="presentation" onClick={() => setConfirmModal(null)}>
-            <div className="arena-card trade-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="trade-confirm-title" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520, width: "92vw", padding: 20 }}>
+          <TradeReviewDialog titleId="trade-confirm-title" busy={busy} onClose={()=>setConfirmModal(null)}>
               <div className="trade-agreement-title">
                 <span id="trade-confirm-title">CONFIRM FINAL TRADE AGREEMENT</span>
                 <strong>{formatMoney(a.priceLakh)}</strong>
@@ -1134,8 +1132,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                   Cancel
                 </button>
               </div>
-            </div>
-          </div>
+          </TradeReviewDialog>
         );
       })()}
     </section>

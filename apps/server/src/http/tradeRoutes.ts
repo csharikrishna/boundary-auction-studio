@@ -51,6 +51,7 @@ export const respondSchema = z.object({
 });
 
 export const swapProposeSchema = z.object({
+  reviewedTerms:z.literal(true),
   fromTeamCode: z.string().min(2).max(5).toUpperCase(),
   fromPlayerId: z.string().min(1).max(80),
   toTeamCode: z.string().min(2).max(5).toUpperCase(),

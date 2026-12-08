@@ -592,3 +592,13 @@
 .trade-swap-side {min-width:0;}
 .trade-swap-arrow {display:grid;place-items:center;width:30px;height:30px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);color:var(--accent);}
 @media (max-width:600px){.trade-swap-pair{grid-template-columns:1fr;justify-items:stretch;}.trade-swap-arrow{justify-self:center;transform:rotate(90deg);}}
+
+.trade-native-dialog{position:fixed;inset:0;margin:auto;max-width:min(560px,calc(100vw - 24px));width:100%;max-height:calc(100dvh - 32px);overflow:auto;padding:20px;border:1px solid var(--border);border-radius:16px;background:var(--surface);color:var(--text);overscroll-behavior:contain;}
+.trade-native-dialog::backdrop{background:rgba(8,18,37,.65)}
+.trade-native-dialog h3,.trade-native-dialog p{margin:0 0 12px;overflow-wrap:anywhere;}
+.trade-native-dialog .trade-agreement-grid{margin:12px 0;}
+.trade-native-dialog [role=alert]{color:var(--text);border:1px solid #b45309;padding:10px;border-radius:8px;}
+.trade-desk-shell,.trade-listing-card,.trade-composer-card,.trade-player-copy{min-width:0;overflow-wrap:anywhere;}
+.trade-swap-grid>*{min-width:0;}.trade-swap-grid select{max-width:100%;}.trade-swap-cash-row{flex-wrap:wrap;}.trade-mode-tab{min-height:44px;}
+@media(max-width:600px){.trade-mode-tabs{display:grid;grid-template-columns:1fr 1fr;}.trade-mode-tab{justify-content:center;flex-wrap:wrap;padding:8px;}.trade-native-dialog .trade-agreement-actions>button{flex:1 1 100%;min-height:44px;}.trade-history-row{flex-wrap:wrap;}.trade-swap-cash-row input{flex:1;min-width:90px;}.trade-native-dialog{padding:14px;}.trade-swap-grid{grid-template-columns:minmax(0,1fr);}}
+@media(prefers-reduced-motion:reduce){.trade-desk-shell *{animation:none!important;transition:none!important;}}

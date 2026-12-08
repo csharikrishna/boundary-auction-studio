@@ -105,6 +105,7 @@ export type TradeAgreement = { id:string; buyerTeamCode:string; priceLakh:number
 export type SwapStatus = "pending" | "accepted" | "rejected" | "cancelled";
 
 export type SwapProposal = {
+  proposerConfirmed?:boolean;
   id: string;
   revision: string;
   fromTeamCode: string;

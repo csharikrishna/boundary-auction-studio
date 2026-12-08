@@ -138,6 +138,7 @@ export type TransferOffer = {
 export type SwapStatus = "pending" | "accepted" | "rejected" | "cancelled";
 
 export type SwapProposal = {
+  proposerConfirmed?:boolean;
   id: string;
   revision: string;
   fromTeamCode: string;

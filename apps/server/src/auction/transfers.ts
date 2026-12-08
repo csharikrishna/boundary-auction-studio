@@ -562,6 +562,7 @@ export function proposePlayerSwap(
     toTeamCode: string;
     toPlayerId: string;
     cashDeltaLakh?: number;
+      reviewedTerms?:boolean;
     note?: string;
     participantId?: AuctionActor;
   },
@@ -604,6 +605,7 @@ export function proposePlayerSwap(
 
   const nowIso = new Date().toISOString();
   const swap: SwapProposal = {
+    proposerConfirmed:payload.reviewedTerms===true,
     id: randomUUID(),
     revision: randomUUID(),
     fromTeamCode: fromTeam.code,
@@ -705,6 +707,7 @@ export function respondToPlayerSwap(
   }
 
   if(payload.action!=="accept")throw new Error("Invalid swap action.");
+  if(!swap.proposerConfirmed)throw new Error("Legacy proposal has no verified proposer consent. Cancel and submit reviewed terms again.");
   if(!Number.isSafeInteger(swap.cashDeltaLakh)||Math.abs(swap.cashDeltaLakh)>MAX_TRADE_LAKH||(swap.cashDeltaLakh!==0&&Math.abs(swap.cashDeltaLakh)<MIN_TRADE_LAKH))throw new Error("Invalid legacy cash compensation; cancel and propose again.");
   // Accept & settle swap atomically
   const fromTeam = state.teams.find((t) => t.code === swap.fromTeamCode);

@@ -248,6 +248,7 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
     toTeamCode: "MI",
     toPlayerId: miPlayer.playerId,
     cashDeltaLakh: 0,
+    reviewedTerms:true,
     note: "Straight swap",
     participantId: "p-rcb",
   });
@@ -295,6 +296,7 @@ test("direct player swap supports 1-for-1 and cash add-ons with full atomic inva
     toTeamCode: "RCB",
     toPlayerId: miPlayer.playerId,
     cashDeltaLakh: 250,
+    reviewedTerms:true,
     participantId: "p-mi",
   });
   const cashSwap = cashProposed.swaps![0];

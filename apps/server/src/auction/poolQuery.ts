@@ -24,10 +24,11 @@ export function computeRoomStats(
   const totalSpentLakh = state.teams.reduce((sum, team) => sum + team.spentLakh, 0);
   const totalRemainingPurseLakh = state.teams.reduce((sum, team) => sum + team.purseLakh, 0);
   let topSale: RoomStats["topSale"] = null;
-  const traded=new Set((state.transfers??[]).filter(t=>t.status==="sold").map(t=>t.playerId));
+  const traded=new Set([...(state.transfers??[]).filter(t=>t.status==="sold").map(t=>t.playerId),...(state.swaps??[]).filter(s=>s.status==="accepted").flatMap(s=>[s.fromPlayerId,s.toPlayerId])]);
   for (const p of purchases) {
     const price=p.auctionPriceLakh??(!traded.has(p.playerId)?p.priceLakh:undefined);
-    if(price!==undefined&&(!topSale||price>topSale.priceLakh))topSale={playerName:p.playerName,teamCode:p.auctionTeamCode??p.teamCode,priceLakh:price};
+    const originalTeam=p.auctionTeamCode??(!traded.has(p.playerId)?p.teamCode:undefined);
+    if(price!==undefined&&originalTeam&&(!topSale||price>topSale.priceLakh))topSale={playerName:p.playerName,teamCode:originalTeam,priceLakh:price};
   }
   const processedCount = purchases.length + unsoldList.length;
   return {
