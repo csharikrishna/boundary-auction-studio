@@ -44,8 +44,23 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   assert.equal(hijack.status,409);
   const token: string = joined.participantCredential;
   assert.match(token,/^p1\./);
-  const publicState = await (await fetch(base+"/api/rooms/ROOM-A")).json();
+  const publicResponse = await fetch(base+"/api/rooms/ROOM-A");
+  const publicEtag = publicResponse.headers.get("etag")!;
+  const publicState = await publicResponse.json();
   assert.ok(!JSON.stringify(publicState).includes(token));
+  assert.ok(publicEtag);
+  const unchanged = await fetch(base+"/api/rooms/ROOM-A",{headers:{"If-None-Match":publicEtag}});
+  assert.equal(unchanged.status,304);
+  assert.equal(await unchanged.text(),"");
+  assert.ok(Number(unchanged.headers.get("x-room-server-now"))>0);
+  const viewer = await fetch(base+"/api/rooms/ROOM-A",{headers:{"If-None-Match":publicEtag,"x-participant-id":token}});
+  assert.equal(viewer.status,200);
+  assert.notEqual(viewer.headers.get("etag"),publicEtag);
+  assert.ok((await viewer.json()).viewerSeatId);
+  const privateRoom = await post("/api/rooms",{roomId:"ROOM-PRIVATE",isPrivate:true,roomPasscode:"secret-pass"});
+  assert.equal(privateRoom.status,201);
+  const forbidden = await fetch(base+"/api/rooms/ROOM-PRIVATE",{headers:{"If-None-Match":publicEtag}});
+  assert.equal(forbidden.status,403);
   assert.equal((await post("/api/rooms/ROOM-B/start",{},token)).status,401);
   const open = async () => {
     const socket=connect(base,{transports:["websocket"],forceNew:true,reconnection:false});
@@ -62,6 +77,9 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   const bid={roomId:"ROOM-A",playerId:lot.player.id,amountLakh:lot.nextBidLakh};
   assert.equal((await first.timeout(2000).emitWithAck("auction:bid",{...bid,teamCode:"MI"})).ok,false);
   assert.equal((await second.timeout(2000).emitWithAck("auction:bid",{...bid,teamCode:"CSK"})).ok,true);
+  const changed = await fetch(base+"/api/rooms/ROOM-A",{headers:{"If-None-Match":publicEtag}});
+  assert.equal(changed.status,200);
+  assert.equal((await changed.json()).currentAuction.highestTeamCode,"CSK");
   assert.equal((await second.timeout(2000).emitWithAck("auction:bid",{...bid,teamCode:"CSK"})).ok,false);
   first.disconnect();
   await new Promise(resolve=>setTimeout(resolve,100));
