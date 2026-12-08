@@ -83,8 +83,7 @@ async function flushRoom(roomId: string): Promise<void> {
       await supabase.saveRoomSnapshot(roomId, snap, snap.state.status);
       if (dirty.get(roomId) === snap) dirty.delete(roomId);
       lastPersistError.delete(roomId);
-      // Once a completed auction is durably persisted to Supabase, clear Redis copy so Redis RAM stays lean.
-      if (snap.state.status === "complete") void cache.del("boundary:room:" + roomId);
+      // Keep shared state until its TTL expires; deleting here can race a coordinated writer.
     } catch {
       lastPersistError.set(roomId, Date.now());
       console.error("Room persistence failed:", roomId);
@@ -103,9 +102,9 @@ engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
   }
 });
 engine.on("evict", (roomId: string) => {
-  dirty.delete(roomId);
-  lastPersistError.delete(roomId);
-  void cache.del("boundary:room:" + roomId);
+  // Residency is independent of durability. Never discard pending writes or a shared
+  // snapshot just because this worker no longer needs its local engine instance.
+  if (!dirty.has(roomId) && !inFlight.has(roomId)) lastPersistError.delete(roomId);
 });
 // Durable append-only audit event queue with non-blocking retry.
 const pendingEvents = new AuditQueue<EngineAuditEvent>();
@@ -207,6 +206,7 @@ const coordinator = new RoomCoordinator({
   cache,
   supabase,
   canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
+  canEvict:(id)=>!dirty.has(id)&&!inFlight.has(id)&&!restoreInFlight.has(id),
   onAuditEvent: (event) => {
     if (!supabase.enabled || event.roomId === "TEST" || engine.isTestRoom(event.roomId)) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
