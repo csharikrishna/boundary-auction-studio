@@ -8,6 +8,7 @@ import { parseCroreInputToLakh } from "../../lib/squadUtils";
 import { formatMoney, getTeamMeta } from "../../lib/teams";
 import type { SwapProposal, TransferListing } from "../../lib/types";
 import { TradeReviewDialog } from "./trading/TradeReviewDialog";
+import { TradeHistoryPanel } from "./trading/TradeHistoryPanel";
 import { swapImpact,cashDirectionText } from "../../lib/tradePresentation";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { TeamLogo } from "./TeamLogo";
@@ -983,43 +984,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
       </div>
       )}
 
-      {(closedListings.length > 0 || closedSwaps.length > 0) && (
-        <section className="arena-card trade-history-card">
-          <h3>Transfer &amp; swap history</h3>
-          <div className="trade-history-list">
-            {closedSwaps.map((sw) => (
-              <div key={sw.id} className="trade-history-row">
-                <span>
-                  <b>{sw.fromPlayerName}</b> ({sw.fromTeamCode}) ↔ <b>{sw.toPlayerName}</b> ({sw.toTeamCode})
-                </span>
-                <strong className={sw.status === "accepted" ? "green" : ""}>
-                  {sw.status === "accepted"
-                    ? sw.cashDeltaLakh === 0
-                      ? "Swapped · 1-for-1"
-                      : `Swapped · ${cashDirectionText(sw.fromTeamCode,sw.toTeamCode,sw.cashDeltaLakh)}`
-                    : sw.status === "rejected"
-                      ? "Declined"
-                      : "Cancelled"}
-                </strong>
-                <small>{sw.resolutionReason??new Date(sw.updatedAt).toLocaleString()}</small>
-              </div>
-            ))}
-            {closedListings.map((item) => (
-              <div key={item.id} className="trade-history-row">
-                <span>
-                  <b>{item.playerName}</b> ({item.sellerTeamCode}
-                  {item.soldToTeamCode ? ` → ${item.soldToTeamCode}` : ""})
-                </span>
-                <strong className={item.status === "sold" ? "green" : ""}>
-                  {item.status === "sold" && item.soldPriceLakh
-                    ? `Completed · ${formatMoney(item.soldPriceLakh)}`
-                    : "Withdrawn"}
-                </strong>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      <TradeHistoryPanel listings={closedListings} swaps={closedSwaps}/>
 
       {draftReview&&myTeam&&(()=>{
         const impact=swapImpact(room,draftReview.fromTeamCode,draftReview.toTeamCode,draftReview.fromPlayerId,draftReview.toPlayerId,draftReview.cashDeltaLakh??0);
@@ -1029,7 +994,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           <div className="trade-agreement-grid"><div><small>You give</small><strong>{impact.fromPlayer?.playerName??"Unavailable"}</strong><span>{draftReview.fromTeamCode}</span></div><div><small>You receive</small><strong>{impact.toPlayer?.playerName??"Unavailable"}</strong><span>{draftReview.toTeamCode}</span></div></div>
           <p>{cashDirectionText(draftReview.fromTeamCode,draftReview.toTeamCode,draftReview.cashDeltaLakh??0)}</p>
           <p>{impact.summary}</p>{impact.error&&<p role="alert">{impact.error}</p>}
-          <div className="trade-agreement-actions"><button type="button" className="primary-cta" disabled={busy||!!impact.error||!isTradeWindow} onClick={()=>{const payload=draftReview;setDraftReview(null);void emitWsOrRest("swap:propose",{roomId:normalizedRoomId,...payload},()=>api.proposeSwap(normalizedRoomId,payload));}}>Confirm and send proposal</button><button type="button" className="secondary-button" onClick={()=>setDraftReview(null)}>Back to edit</button></div>
+          <div className="trade-agreement-actions"><button type="button" className="primary-cta" disabled={busy||!!impact.error||!isTradeWindow} onClick={async()=>{const payload=draftReview;if(await emitWsOrRest("swap:propose",{roomId:normalizedRoomId,...payload},()=>api.proposeSwap(normalizedRoomId,payload)))setDraftReview(null);}}>Confirm and send proposal</button><button type="button" className="secondary-button" onClick={()=>setDraftReview(null)}>Back to edit</button></div>
         </TradeReviewDialog>;
       })()}
       {swapConfirmModal && myTeam && (() => {
@@ -1043,14 +1008,13 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         const toPurse = toT?.purseLakh ?? 0;
         const fromNewPurse = fromPurse - sw.cashDeltaLakh;
         const toNewPurse = toPurse + sw.cashDeltaLakh;
-        const acceptSwap = () => {
-          if(stale||impact.error)return;
-          setSwapConfirmModal(null);
-          void emitWsOrRest(
+        const acceptSwap = async () => {
+          if(stale||impact.error||busy)return;
+          if(await emitWsOrRest(
             "swap:respond",
             { roomId: normalizedRoomId, swapId: sw.id, actorTeamCode: myTeam.code, action: "accept", expectedRevision: sw.revision, participantId },
             () => api.respondSwap(normalizedRoomId, sw.id, { actorTeamCode: myTeam.code, action: "accept", expectedRevision: sw.revision, participantId }),
-          );
+          ))setSwapConfirmModal(null);
         };
         return (
           <TradeReviewDialog titleId="swap-confirm-title" busy={busy} onClose={()=>setSwapConfirmModal(null)}>
@@ -1080,7 +1044,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 <button type="button" className="primary-cta" disabled={busy||stale||!!impact.error||!sw.proposerConfirmed} onClick={acceptSwap}>
                   <Check size={14} /> {sw.cashDeltaLakh<0?`Confirm & pay ${formatMoney(-sw.cashDeltaLakh)}`:"Confirm swap"}
                 </button>
-                <button type="button" className="secondary-button" onClick={() => setSwapConfirmModal(null)}>
+                <button type="button" className="secondary-button" disabled={busy} onClick={() => setSwapConfirmModal(null)}>
                   Cancel
                 </button>
               </div>
@@ -1097,10 +1061,10 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         const buyerPurse = buyer?.purseLakh ?? 0;
         const sellerPurse = seller?.purseLakh ?? 0;
         const reserved = room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === a.buyerTeamCode ? room.currentAuction.currentBidLakh : 0;
-        const submitConfirm = () => {
+        const submitConfirm = async () => {
           const payload = { actorTeamCode: myTeam.code, action: "confirm" as const, expectedPriceLakh: a.priceLakh, expectedRevision:a.id, participantId };
-          setConfirmModal(null);
-          void emitWsOrRest("trade:respond", { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload }, () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload));
+          if(busy)return;
+          if(await emitWsOrRest("trade:respond", { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload }, () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload)))setConfirmModal(null);
         };
         return (
           <TradeReviewDialog titleId="trade-confirm-title" busy={busy} onClose={()=>setConfirmModal(null)}>
@@ -1130,7 +1094,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 <button type="button" className="primary-cta" disabled={busy || buyerPurse - reserved < a.priceLakh} onClick={submitConfirm}>
                   <Check size={14} /> Confirm Final Trade ({formatMoney(a.priceLakh)})
                 </button>
-                <button type="button" className="secondary-button" onClick={() => setConfirmModal(null)}>
+                <button type="button" className="secondary-button" disabled={busy} onClick={() => setConfirmModal(null)}>
                   Cancel
                 </button>
               </div>
