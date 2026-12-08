@@ -1,0 +1,49 @@
+# Boundary Voice Engine
+
+## Design and safety
+
+Voice is an optional, audio-only feature. Browser WebRTC media travels directly to Cloudflare Realtime SFU (and Cloudflare TURN when required), not to the Render Socket.IO server. Render handles bounded, authenticated SDP signaling and provider control requests only. The separate /voice namespace never accepts audio packets, video, data channels, files or arbitrary forwarding. No recordings, transcription, AI, new Supabase tables, or persistent audio are introduced. Voice failure must not interrupt the game.
+
+The application uses a publishing peer connection and an independent receiving connection per subscribed microphone. A subscription is negotiated only for a currently authorized publication in the same room and channel. Muted listeners unsubscribe, and the client stops capture on mic-off, disconnect, channel change, or leave. Reconnecting never reopens the microphone automatically. The host may stop a manager's publication or remove their voice access, but cannot remotely activate a microphone. Private calls require an accepted, expiring invitation; switching channel stops previous media. Team channels follow verified team membership. Because the current game supports one manager per franchise, a team channel can contain only that manager until multi-manager teams are supported.
+
+Voice is currently single-instance only. The in-memory membership, channel, moderation and track registries deliberately do not introduce another distributed state system. Do not enable this feature on multiple Render replicas or overlapping deployments until distributed voice ownership and provider cleanup have been validated. Moderation state is ephemeral and expires or resets on restart. A provider outage can delay forced track closure; do not describe the system as end-to-end encrypted or guaranteed instantaneous moderation. Voice data is encrypted in transit by WebRTC but routed through a third-party SFU.
+
+## Setup (staging first)
+
+1. Create a Cloudflare Realtime SFU application and a TURN key in the Cloudflare dashboard. Review account activation, current allowance and overage pricing.
+2. On Render, configure **server-only** environment variables:
+   - ENABLE_BOUNDARY_VOICE=true
+   - VOICE_SINGLE_INSTANCE=true (only for a verified single-replica deployment)
+   - CF_SFU_APP_ID
+   - CF_SFU_APP_SECRET
+   - CF_TURN_KEY_ID and CF_TURN_KEY_SECRET (optional but recommended for restrictive networks)
+   - VOICE_MAX_MONTHLY_JOINS=300 (range 1–400)
+3. On Vercel configure NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE=true and rebuild. Keep the existing API/socket origins. Never prefix provider secrets with NEXT_PUBLIC.
+4. Use HTTPS except localhost, with microphone permission and supported WebRTC browser. TURN credentials are short-lived and issued to authenticated managers only; spectators without relay support may be unable to connect on restricted networks.
+5. To disable: switch ENABLE_BOUNDARY_VOICE=false and redeploy backend, then remove the Vercel public flag and redeploy. No migrations or changes to auction records are needed. The default configuration is off.
+
+Provider documentation:
+- https://developers.cloudflare.com/realtime/sfu/api/
+- https://developers.cloudflare.com/realtime/sfu/platform/pricing/
+- https://developers.cloudflare.com/realtime/turn/
+
+## Bandwidth and limits
+
+Initial limits: 16 voice members per room, 48 per process, 3 hours per connection, 90 signaling operations/minute per connection, 30 admission attempts/minute per IP. Monthly join allowance reserves a full session at admission; reconnects consume another admission. The existing Redis rate limiter is used and can fall back to process memory, so the allowance is not a durable hard billing cap. With 300 admissions, a conservative model of 15 received audio tracks at 64 kbps each for 3 hours yields roughly 389 GB SFU egress, before atypical traffic or misuse. This is only an estimate, not a provider-enforced cap. Browser encoding requests 32 kbps mono audio; actual codec, overhead, silence behavior and relay usage vary. Cloudflare TURN/SFU share the first 1,000 GB of monthly egress under current published pricing; excess costs money. Confirm live provider billing controls and monitor the account, not just application counters. Render still carries SDP, roster messages, heartbeat and provider API traffic; logical signaling counters exclude TLS overhead and provider HTTP traffic. No claim of zero Render bandwidth or zero charges.
+
+## Acceptance gate before merge/release
+
+Automated tests cover audio-only validation, the adapter's HTTP request shapes (mocked), real Socket.IO namespace authorization and media-reference lifecycle (mocked provider). These do not prove live microphone transport.
+
+Run npm ci, npm run typecheck, npm test, npm run build, and all existing integration CI. On isolated staging with actual SFU/TURN credentials:
+
+- Two authenticated managers join on separate physical devices and networks. Confirm two-way intelligible audio; no capture before explicit permission.
+- Test three or more managers, spectators, full room, microphone denial, hardware removal, mobile Chrome/Safari, background/foreground, speaker toggle and individual volume.
+- Use a forced relay/restricted network scenario and verify TURN connectivity. Confirm output-device selection only where supported.
+- Switch floor/team/private channels; verify no previous-channel audio and no uninvited third-party reception. Decline and expire invitations.
+- Host-mute, allow, kick and reconnect. Verify actual received packets stop and microphone does not restart automatically.
+- Test server/transport failure, provider timeouts, room completion, seat revocation and tab close; verify no orphan media and no auction mutation errors.
+- Check developer tools: RTP is never carried over Render socket frames. Record Render egress and Cloudflare usage for a representative auction. Test a long 10-manager session and memory/CPU under load.
+- Verify disabled flags hide controls and reject voice joins; validate mobile header and all legacy bidding/trade flows with voice enabled and disabled.
+
+Keep PR draft until all merge-blocking gates pass. Do not apply production credentials, enable billing, or deploy without operator approval.
