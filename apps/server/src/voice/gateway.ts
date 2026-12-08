@@ -103,8 +103,8 @@ export function registerVoiceGateway(io: Server, deps: {
       const access = socket.handshake.auth?.roomAccessToken;
       const person = await identity(room, raw, access);
       if (person.seat && (blockedSeats.get(seatKey(room, person.seat)) || 0) > Date.now()) throw new Error("Voice access removed.");
-      if (deps.cache.mode === "redis" && !deps.cache.isConnected()) throw new Error("Voice quota unavailable.");
-      if (!await deps.cache.consumeRateLimit("voice:monthly:" + monthKey(), maxMonthlyJoins, 32 * 86400000)) throw new Error("Voice allowance reached.");
+      const quota = deps.cache.consumeSharedQuota?.bind(deps.cache) ?? (deps.provider && deps.enabled ? deps.cache.consumeRateLimit.bind(deps.cache) : undefined);
+      if (!quota || !await quota("voice:monthly:" + monthKey(), maxMonthlyJoins, 32 * 86400000)) throw new Error("Voice allowance unavailable or exhausted.");
       socket.data.voiceIdentity = { room, raw, access, person };
       next();
     } catch { next(new Error("Voice access unavailable.")); }
