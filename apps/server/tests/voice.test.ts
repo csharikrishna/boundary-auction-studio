@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { io as connect, type Socket } from "socket.io-client";
 import { registerVoiceGateway } from "../src/voice/gateway.js";
-import { audioDescription, CloudflareVoiceProvider, type VoiceProvider, type MediaRef, type Description } from "../src/voice/provider.js";
+import { audioDescription, CloudflareVoiceProvider, type VoiceProvider, type MediaRef, type Description, RemoteBatchFailure } from "../src/voice/provider.js";
 import { issueParticipantCredential, issueRoomAccessToken, getParticipantTokenId } from "../src/infra/participantSession.js";
 
 const offer: Description = {type:"offer",sdp:"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"};
@@ -207,4 +207,49 @@ test("batched provider correlates reordered results by publication, reuses sessi
   assert.equal(calls.filter(c=>c.url.endsWith("/sessions/new")).length,1);
   assert.equal(calls.filter(c=>c.url.endsWith("/tracks/new")).length,2);
   assert.equal(calls.at(-1)?.body.tracks.length,3);
+});
+
+test("nine remote tracks use one session and one offer/answer exchange",async()=>{
+  const calls:string[]=[];
+  const transport:typeof fetch=async(url,opts)=>{
+    const href=String(url);calls.push(href);
+    const body=opts?.body?JSON.parse(String(opts.body)):null;
+    if(href.endsWith("/sessions/new"))return Response.json({sessionId:"rx"});
+    if(href.endsWith("/tracks/new"))return Response.json({
+      tracks:body.tracks.map((t:any,i:number)=>({...t,mid:String(i)})),
+      requiresImmediateRenegotiation:true,
+      sessionDescription:{type:"offer",sdp:"v=0\r\n"+body.tracks.map((_:any,i:number)=>"m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:"+i+"\r\n").join("")}
+    });
+    if(href.endsWith("/tracks/close"))return Response.json({tracks:body.tracks});
+    return Response.json({});
+  };
+  const provider=new CloudflareVoiceProvider("app","secret","","",transport);
+  const sources=Array.from({length:9},(_,i)=>({sessionId:"pub"+i,mid:"0",trackName:"mic-"+i}));
+  const batch=await provider.addRemote(null,sources);
+  assert.equal(batch.tracks.length,9);
+  assert.equal(new Set(batch.tracks.map(t=>t.ref.sessionId)).size,1);
+  assert.equal(new Set(batch.tracks.map(t=>t.ref.mid)).size,9);
+  await provider.answer(batch.tracks[0].ref,{...batch.description!,type:"answer"});
+  assert.equal(calls.length,3);
+  await provider.closeRemote(batch.tracks.map(t=>t.ref));
+  assert.equal(calls.length,4);
+  console.log("Nine remote audio tracks: one receiving session, three setup requests, one batched closure (mock SFU).");
+});
+
+test("ambiguous partial allocation is inspected, not replayed, and unresolved mids are retained",async()=>{
+  const calls:string[]=[];
+  const transport:typeof fetch=async(url,opts)=>{
+    const href=String(url);calls.push(href);
+    if(href.endsWith("/sessions/new"))return Response.json({sessionId:"rx"});
+    if(href.endsWith("/tracks/new"))return Response.json({tracks:[{mid:"0",trackName:"mic-A",sessionId:"A"},{errorCode:"internal_error"}],sessionDescription:offer});
+    if(opts?.method==="GET")return Response.json({tracks:[{location:"remote",mid:"1",trackName:"mic-B",status:"active"}]});
+    return Response.json({tracks:[{mid:"0"},{mid:"1",errorCode:"internal_error"}]});
+  };
+  const provider=new CloudflareVoiceProvider("app","secret","","",transport);
+  await assert.rejects(()=>provider.addRemote(null,[{sessionId:"A",mid:"0",trackName:"mic-A"},{sessionId:"B",mid:"0",trackName:"mic-B"}]),error=>{
+    assert.ok(error instanceof RemoteBatchFailure);
+    assert.deepEqual(error.unresolved.map(r=>r.mid).sort(),["0","1"]);
+    return true;
+  });
+  assert.equal(calls.filter(c=>c.endsWith("/tracks/new")).length,1);
 });
