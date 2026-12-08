@@ -25,10 +25,39 @@ The Worker Cache API is data-center-local, not tiered (https://developers.cloudf
 5. Verify no private API data is stored in the edge cache. Check unauthorized/revoked clients, stale versions, duplicate settlements, Redis and DB outages, and reconnects.
 6. Deploy only after CI, rollback and recovery gates pass. Do not stress or clear production.
 
-## Next measured optimization gates
+## Implemented compact persistence (migration 007)
 
-- Reduce external snapshot payload size with pinned immutable catalogue references and a lossless, versioned snapshot schema. Validate migration and replay across old and new versions before rollout.
-- Evaluate bounded bid-only checkpoint coalescing or compact durable incremental updates. Do not widen the acknowledged-state recovery-loss window without an explicit durability design and failure tests.
-- Replace unnecessary full-state WebSocket broadcasts with typed versioned deltas, preserving complete resync and correct authorization.
-- Evaluate safe event batching, compression and reconnect behavior with real clients and isolated infrastructure.
-- Use 5 GB as a hard planning constraint for the Hobby workspace, not an assertion that unlimited live games fit within it.
+Apply 006 and 007 through an authorized, backed-up migration rollout before enabling `ENABLE_COMPACT_BID_CHECKPOINTS=true` on Render. The flag defaults off to preserve deployment compatibility. Existing full snapshot RPCs remain available for rollback. Disable the flag to return to legacy full uploads; do not drop the additive database functions during rollback.
+
+The new checked full RPC establishes an exact durable baseline. A typed bid checkpoint sends the version, current auction, events, bid counters and total bid count only when the fingerprint of every other snapshot field is unchanged. PostgreSQL locks the existing row, validates the base version and lot, and reconstructs a full JSONB snapshot. A rejected or ambiguous compact request falls back to a checked full write; an equal-version conflicting full write is not reported as successful. This does not change snapshot cadence, weaken durable trades, or remove historical player provenance.
+
+CI at df47b92 measured a Mega fixture full request body of 226,090 bytes versus 1,275 bytes for an eligible compact request (99.44% smaller, about 177x). This is a mocked transport request-body measurement, not actual provider-billed bytes or total-auction bandwidth. The migration matrix and real isolated Redis workflow passed at that commit. Measure the actual compact eligibility ratio, fallback frequency, and bytes per complete auction after isolated deployment.
+
+Audit events now support FIFO batches of at most 32 entries with a 512 KiB target payload budget. A single larger head entry is still attempted rather than dropped. A failed batch falls back to its idempotent head. The audit admission budget defaults to 16 MiB logical payload bytes; it is not a hard RSS limit.
+
+Unchanged private room and pool GETs can use conditional requests. Room validators hash the authorized representation excluding only the clock; the fresh server clock is exposed via a header. Cache data is browser-tab-local, bounded, and credential-scoped. Never use shared edge caching for either endpoint.
+
+## Redis correctness-critical keys
+
+| Namespace | Purpose | Lifetime / policy |
+|---|---|---|
+| boundary:room:* | Shared recoverable snapshot | Existing room TTL; do not evict for disposable caches |
+| boundary:lock:* | Distributed room mutex | Existing 30-second lease, ownership-checked release |
+| boundary:ticklease:* | Tick ownership | Existing short lease |
+| boundary:trade-pending:* | Durable trade recovery barrier | No TTL; clear only after recovery/commit confirmation |
+| boundary:revoked:* | Session revocation marker | Retain at least durable remaining TTL; never shorten a newer marker |
+| boundary:revocation-index:v1 | Durable index readiness | No TTL; missing marker triggers fenced restoration |
+| boundary:revocation-index:restore-lock | Revocation rebuild ownership | 30-second lease; readiness written only after all batches |
+| boundary:limit:* | Request rate limit | Fixed window expiry |
+| boundary:ws:fanout | Pub/Sub channel | Transient, not durable replay |
+
+The atomic room pre-read combines the pending trade marker and version lookup without weakening either fence. Revocation recovery refuses negative authorization decisions while the index is missing and durable recovery cannot complete. Verify real Redis memory, rejected writes, connection buffers, key counts, and private networking before choosing capacity limits. Existing participant credential lifetime/retention policy requires a separate security review.
+
+## Remaining measured optimization gates
+
+- Validate actual production configuration, backup/restore, recovery loss window and provider egress breakdown. No destructive production tests.
+- Reduce full-state Socket.IO fan-out further with typed events and replay only after publication correctness is proven for all lifecycle paths, including automated bids.
+- Profile snapshot serialization CPU, Redis memory and key overhead, dirty snapshot bytes, and browser rendering; evaluate compression only with real workload measurements.
+- Test slow clients, spectator-only rooms, reconnect storms, cross-worker failures, and long-duration real socket load.
+- Verify Cloudflare actual hit ratio, origin fallback and 5 GB workspace consumption. Do not treat the measured compact payload ratio as a total monthly bandwidth guarantee.
+- Keep the PR in draft until unresolved correctness gates pass and the rollout is authorized.
