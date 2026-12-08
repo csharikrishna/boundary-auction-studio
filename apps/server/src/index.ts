@@ -252,7 +252,7 @@ app.use((_req, res, next) => {
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key", "If-None-Match"], exposedHeaders: ["ETag"] }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key", "If-None-Match"], exposedHeaders: ["ETag", "X-Room-Server-Now"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",
