@@ -60,7 +60,7 @@ test("capped/uncapped pool filters and ResourceMonitor Render Free Tier telemetr
  const uncapped=e.getPool("STARTER",{status:"all",capped:"uncapped",category:"bowler"});
  assert.equal(uncapped.total,queue.filter(p=>!p.isCapped&&p.role.toLowerCase().includes("bowl")).length);
 
- const mon=new ResourceMonitor(()=>({activeRooms:3,activeSockets:25}),false);
+ const mon=new ResourceMonitor(()=>({activeRooms:3,activeSockets:25}),false,()=>12000);
  try{
   mon.recordHttpBandwidth(1200,8400);
   mon.recordWsBytes(0,16000);
@@ -68,12 +68,14 @@ test("capped/uncapped pool filters and ResourceMonitor Render Free Tier telemetr
   const snap=mon.sample(false);
   assert.equal(snap.history.length,60);
   assert.equal(snap.totals.inBytes,1200);
-  assert.equal(snap.totals.outBytes,24400);
+  assert.equal(snap.totals.outBytes,36400);
+  assert.equal(snap.totals.supabaseRequestBodyBytes,12000);
+  assert.equal(snap.totals.measurement,"logical-payload-estimate");
   assert.equal(snap.totals.wsBroadcastBytes,16000);
   assert.equal(snap.current.activeRooms,3);
   assert.equal(snap.current.activeSockets,25);
   assert.equal(snap.renderFreeTier.limits.ramMb,512);
-  assert.equal(snap.renderFreeTier.limits.outboundMonthlyGb,100);
+  assert.equal(snap.renderFreeTier.limits.outboundMonthlyGb,Number(process.env.RENDER_OUTBOUND_MONTHLY_GB)||5);
   assert.ok(snap.cloudflareOffload.some(r=>r.includes("CDN_BASE_URL")));
  }finally{
   mon.stop();
