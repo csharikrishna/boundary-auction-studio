@@ -40,6 +40,7 @@ export class VoiceClient {
   private capture: MediaStream|null = null;
   private generation = 0;
   private queue: Promise<unknown> = Promise.resolve();
+  private pendingOperations = 0;
   private syncPending = false;
   private timer: ReturnType<typeof setInterval>|null = null;
   private output = "";
@@ -50,13 +51,16 @@ export class VoiceClient {
   constructor(private room: string, private credential: string, private changed: (state: VoiceState)=>void) {}
   private update(patch: Partial<VoiceState>) { this.state = {...this.state,...patch}; this.changed(this.state); }
   private run<T>(fn: ()=>Promise<T>): Promise<T> {
+    if(this.pendingOperations>=16)return Promise.reject(new Error("Voice is busy. Try again."));
+    this.pendingOperations++;
     const generation = this.generation;
     const work = this.queue.catch(()=>undefined).then(()=> {
       if (generation !== this.generation) throw new Error("Voice connection changed.");
       return fn();
     });
-    this.queue = work;
-    return work;
+    const tracked=work.finally(()=>{this.pendingOperations--;});
+    this.queue=tracked;
+    return tracked;
   }
   private async rpc(action: string, fields: Record<string,unknown> = {}) {
     const socket = this.socket;
@@ -166,10 +170,13 @@ export class VoiceClient {
     if(value){this.stopMic();this.setSpeaker(false);await this.run(()=>this.rpc("unpublish")).catch(e=>this.error(e));}
     else this.setSpeaker(true); // Never reactivate microphone automatically.
   }
-  setSpeaker(value:boolean){if(value&&this.state.deafened)return;this.update({speaker:value});for(const [id,p] of this.peers)p.audio.muted=!value||this.state.muted.includes(id);this.scheduleSync();}
+  setSpeaker(value:boolean){if(value&&this.state.deafened)return;this.update({speaker:value});for(const [id,p] of this.peers)p.audio.muted=!value||this.isMuted(id);this.scheduleSync();}
+  private muteKey(id:string){return this.state.members.find(m=>m.id===id)?.seat||id;}
+  isMuted(id:string){return this.state.muted.includes(this.muteKey(id));}
   toggleMute(id:string){
-    const muted=this.state.muted.includes(id)?this.state.muted.filter(x=>x!==id):[...this.state.muted,id].slice(-64);
-    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=!this.state.speaker||muted.includes(id);this.scheduleSync();
+    const key=this.muteKey(id);
+    const muted=this.state.muted.includes(key)?this.state.muted.filter(x=>x!==key):[...this.state.muted,key].slice(-64);
+    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=!this.state.speaker||muted.includes(key);this.scheduleSync();
   }
   volume(id:string,value:number){const volume=Math.min(1,Math.max(0,value));this.update({volumes:{...this.state.volumes,[id]:volume}});const p=this.peers.get(id);if(p)p.audio.volume=volume;}
   setInput(id:string){this.input=id;}
@@ -184,15 +191,16 @@ export class VoiceClient {
       const liveIds=new Set(this.state.members.map(m=>m.id));
       if(Object.keys(this.state.volumes).some(id=>!liveIds.has(id)))this.update({volumes:Object.fromEntries(Object.entries(this.state.volumes).filter(([id])=>liveIds.has(id)))});
       for(const id of this.retryAt.keys())if(!liveIds.has(id))this.retryAt.delete(id);
-      const desired=new Map(this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&m.publicationId&&!this.state.muted.includes(m.id)).map(m=>[m.id,m.publicationId] as const):[]);
+      const desired=new Map(this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&m.publicationId&&!this.isMuted(m.id)).map(m=>[m.id,m.publicationId] as const):[]);
       for(const id of [...this.peers.keys()])if(!desired.has(id)||desired.get(id)!==this.peers.get(id)?.publicationId){
         this.closePeer(id);await this.rpc("unsubscribe",{target:id});
+        return; // Yield to user commands between media mutations.
       }
       for(const [id,publicationId] of desired){
-        if(this.peers.has(id)||!this.state.speaker||this.state.muted.includes(id)||(this.retryAt.get(id)||0)>Date.now())continue;
+        if(this.peers.has(id)||!this.state.speaker||this.isMuted(id)||(this.retryAt.get(id)||0)>Date.now())continue;
         const generation=this.generation;
         const pc=new RTCPeerConnection(this.config),audio=document.createElement("audio");
-        audio.autoplay=true;audio.muted=!this.state.speaker||this.state.muted.includes(id);audio.volume=this.state.volumes[id]??1;audio.style.display="none";document.body.appendChild(audio);
+        audio.autoplay=true;audio.muted=!this.state.speaker||this.isMuted(id);audio.volume=this.state.volumes[id]??1;audio.style.display="none";document.body.appendChild(audio);
         const peer={pc,audio,publicationId};this.peers.set(id,peer);
         pc.ontrack=event=>{audio.srcObject=new MediaStream([event.track]);void audio.play().catch(()=>this.update({playbackBlocked:true}));};
         try{
@@ -201,14 +209,27 @@ export class VoiceClient {
           await pc.setRemoteDescription(result.description);await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
           if(generation!==this.generation)throw new Error("Voice channel changed.");
           await this.rpc("answer",{target:id,description:description(pc)});
-          await waitConnected(pc);
-          if(generation!==this.generation)throw new Error("Voice channel changed.");
           this.retryAt.delete(id);
+          // Connection checks are per peer. Do not block the shared signaling queue
+          // while ICE/DTLS is establishing an independent receiving session.
+          void waitConnected(pc).catch(e=>{
+            if(generation!==this.generation||this.peers.get(id)!==peer)return;
+            this.closePeer(id);this.retryAt.set(id,Date.now()+15000);this.error(e);
+            void this.run(()=>this.rpc("unsubscribe",{target:id})).catch(()=>undefined);
+          });
           if(this.output)await (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(this.output);
-          pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.peers.get(id)===peer){this.closePeer(id);void this.run(()=>this.rpc("unsubscribe",{target:id})).catch(()=>undefined);}};
+          pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.peers.get(id)===peer){this.closePeer(id);this.retryAt.set(id,Date.now()+15000);void this.run(()=>this.rpc("unsubscribe",{target:id})).catch(()=>undefined);}};
         }catch(e){if(this.peers.get(id)===peer)this.closePeer(id);if(generation===this.generation){this.retryAt.set(id,Date.now()+15000);await this.rpc("unsubscribe",{target:id}).catch(()=>undefined);this.error(e);}}
+        return; // At most one subscription operation per queue turn.
       }
-    }).catch(()=>undefined).finally(()=>{this.syncPending=false;});
+    }).catch(()=>undefined).finally(()=>{this.syncPending=false;
+      if(this.state.status==="connected"){
+        const desired=this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&!this.isMuted(m.id)):[];
+        const needed=desired.some(m=>!this.peers.has(m.id)&&(this.retryAt.get(m.id)||0)<=Date.now());
+        const obsolete=[...this.peers].some(([id,peer])=>!desired.some(m=>m.id===id&&m.publicationId===peer.publicationId));
+        if(needed||obsolete)window.setTimeout(()=>this.scheduleSync(),150);
+      }
+    });
   }
   private async sampleStats(){
     if(this.statsRunning||this.state.status!=="connected")return;
