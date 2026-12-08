@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canCompactBidCheckpoint, describeBidCheckpoint, type BidCheckpointBaseline } from "./bidCheckpoint.js";
 import type { ManifestPlayerRecord } from "../media/imageManifest.js";
 import type { Player, Purchase } from "../types.js";
 
@@ -57,6 +58,14 @@ export interface SupabaseStore {
 export function createSupabaseStore(supabaseUrl: string, serviceKey: string): SupabaseStore {
   const enabled = Boolean(supabaseUrl && serviceKey);
   const restRoot = `${supabaseUrl}/rest/v1`;
+  const compactEnabled = process.env.ENABLE_COMPACT_BID_CHECKPOINTS === "true";
+  const bidBaselines = new Map<string, BidCheckpointBaseline>();
+  const rememberBaseline = (id: string, baseline?: BidCheckpointBaseline) => {
+    bidBaselines.delete(id);
+    if (!baseline) return;
+    if (bidBaselines.size >= 250) { const first = bidBaselines.keys().next().value; if (first !== undefined) bidBaselines.delete(first); }
+    bidBaselines.set(id, baseline);
+  };
 
   const headers = (prefer?: string): Record<string, string> => ({
     apikey: serviceKey,
@@ -148,10 +157,42 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
       return (await response.json())===true;
     },
     async saveRoomSnapshot(roomId, snapshot, status) {
-      const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
-        method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: Math.max(7,Math.min(30,Number(process.env.AUCTION_ARCHIVE_RETENTION_DAYS)||14)) })
+      const retentionDays = Math.max(7,Math.min(30,Number(process.env.AUCTION_ARCHIVE_RETENTION_DAYS)||14));
+      // Legacy RPC remains the default until migration 007 and recovery verification
+      // have been completed in the target environment.
+      if (!compactEnabled) {
+        const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
+          method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: retentionDays })
+        });
+        await response.body?.cancel();
+        return;
+      }
+      const next = status === "active" ? describeBidCheckpoint(snapshot) : null;
+      const base = bidBaselines.get(roomId);
+      if (base && canCompactBidCheckpoint(base, next)) {
+        try {
+          const response = await checkedFetch(restRoot + "/rpc/save_auction_bid_checkpoint", {
+            method: "POST", headers: headers(), body: JSON.stringify({
+              p_room_id: roomId, p_base_version: base.version, p_version: next.version,
+              p_bid_state: next.bidState, p_total_bids: next.totalBids,
+            })
+          });
+          if (await response.json() === true) {
+            rememberBaseline(roomId, { version: next.version, invariantHash: next.invariantHash });
+            return;
+          }
+        } catch { /* Ambiguous or rejected compact writes must be verified by the full RPC. */ }
+      }
+      rememberBaseline(roomId);
+      const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot_checked", {
+        method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: retentionDays })
       });
-      await response.body?.cancel();
+      const outcome = await response.json();
+      if (outcome === "stored") {
+        if (next) rememberBaseline(roomId, { version: next.version, invariantHash: next.invariantHash });
+      } else if (outcome !== "superseded") {
+        throw new Error("Durable snapshot confirmation conflict.");
+      }
     },
 
     async loadRoomSnapshot<T>(roomId: string): Promise<T | null> {
