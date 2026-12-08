@@ -45,11 +45,15 @@ export function VoiceControls(){
     <button type="button" className="boundary-voice-trigger" aria-label="Voice chat" aria-expanded={open} title="Voice chat (separate from game sound)" onClick={()=>setOpen(v=>!v)}>
       <Headphones size={15}/>{connected&&<span className="boundary-voice-dot"/>}<span className="boundary-voice-label">Voice</span>
     </button>
+    {connected&&<div className="boundary-voice-quick">
+      {manager&&<button type="button" className="boundary-voice-trigger" disabled={self?.blocked||state?.busy||state?.deafened} aria-label={state?.mic?"Turn microphone off":"Turn microphone on"} aria-pressed={Boolean(state?.mic)} title={state?.mic?"Mute microphone":"Enable microphone"} onClick={()=>void client.toggleMic()}>{state?.mic?<Mic size={15}/>:<MicOff size={15}/>}</button>}
+      <button type="button" className="boundary-voice-trigger" aria-label={state?.speaker?"Turn voice speaker off":"Turn voice speaker on"} aria-pressed={Boolean(state?.speaker)} title="Voice speaker" onClick={()=>client.setSpeaker(!state?.speaker)}>{state?.speaker?<Volume2 size={15}/>:<VolumeX size={15}/>}</button>
+    </div>}
     {open&&<section className="boundary-voice-panel" aria-label="Auction voice">
       <div className="boundary-voice-head"><div><strong>Auction voice</strong><small>{connected?channel:state?.status==="reconnecting"?"Reconnecting…":state?.status==="connecting"?"Connecting…":"Not connected"}</small></div><button type="button" aria-label="Close voice panel" onClick={()=>setOpen(false)}><X size={16}/></button></div>
       {!active?<><p>Join to hear the room. Your microphone stays off until you enable it.</p><button type="button" className="boundary-voice-primary" onClick={()=>client.join()}>Join voice</button></>:<>
       <div className="boundary-voice-actions">
-        <button type="button" disabled={!connected||!manager||self?.blocked||state?.busy} aria-pressed={Boolean(state?.mic)} title="Microphone" onClick={()=>void client.toggleMic()}>{state?.mic?<Mic size={18}/>:<MicOff size={18}/>}<small>Mic</small></button>
+        <button type="button" disabled={!connected||!manager||self?.blocked||state?.busy||state?.deafened} aria-pressed={Boolean(state?.mic)} title="Microphone" onClick={()=>void client.toggleMic()}>{state?.mic?<Mic size={18}/>:<MicOff size={18}/>}<small>Mic</small></button>
         <button type="button" aria-pressed={Boolean(state?.speaker)} onClick={()=>client.setSpeaker(!state?.speaker)}>{state?.speaker?<Volume2 size={18}/>:<VolumeX size={18}/>}<small>Speaker</small></button>
         <button type="button" onClick={()=>{client.leave();}}><PhoneOff size={18}/><small>Leave</small></button>
       </div>
@@ -64,6 +68,7 @@ export function VoiceControls(){
         </div>;
       })}</div>
       {!manager&&<small>Listen-only spectator mode</small>}
+      <button type="button" aria-pressed={Boolean(state?.deafened)} onClick={()=>void client.setDeafen(!state?.deafened)}>{state?.deafened?"Undeafen":"Deafen (mic + speaker)"}</button>
       {manager&&<label className="boundary-voice-ptt"><input type="checkbox" checked={state?.ptt||false} onChange={e=>client.setPtt(e.target.checked)}/> Push to talk</label>}
       {state?.ptt&&manager&&<button type="button" disabled={!state.mic} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);client.hold(true);}} onPointerUp={()=>client.hold(false)} onPointerCancel={()=>client.hold(false)} onLostPointerCapture={()=>client.hold(false)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();client.hold(true);}}} onKeyUp={()=>client.hold(false)} onBlur={()=>client.hold(false)}>Hold to speak</button>}
       {state?.playbackBlocked&&<button type="button" onClick={()=>void client.unlockAudio()}>Enable audio playback</button>}
