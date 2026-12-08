@@ -22,13 +22,13 @@ const maxMonthlyJoins = Math.max(1, Math.min(400, Math.floor(Number(process.env.
 const ROOM = /^[A-Z0-9-]{4,16}$/;
 export function registerVoiceGateway(io: Server, deps: {
   engine: AuctionEngine; coordinator: RoomCoordinator; cache: CacheClient;
-  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean; recordBytes?: (bytes: number) => void;
+  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean; recordBytes?: (bytes: number) => void; recordProviderBytes?: (bytes: number) => void;
 }) {
   const enabled = deps.enabled ?? (process.env.ENABLE_BOUNDARY_VOICE === "true" &&
     process.env.VOICE_SINGLE_INSTANCE === "true" && Boolean(process.env.CF_SFU_APP_ID && process.env.CF_SFU_APP_SECRET));
   const ns = io.of("/voice");
   const provider = deps.provider ?? new CloudflareVoiceProvider(process.env.CF_SFU_APP_ID || "", process.env.CF_SFU_APP_SECRET || "",
-    process.env.CF_TURN_KEY_ID, process.env.CF_TURN_KEY_SECRET);
+    process.env.CF_TURN_KEY_ID, process.env.CF_TURN_KEY_SECRET, fetch, deps.recordProviderBytes);
   const members = new Map<string, Member>(), invites = new Map<string, Invite>();
   const blockedSeats = new Map<string, number>(), mutedSeats = new Map<string, number>();
   const closing = new Set<MediaRef>();
