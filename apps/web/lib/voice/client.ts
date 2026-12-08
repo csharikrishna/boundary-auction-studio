@@ -109,6 +109,7 @@ export class VoiceClient {
     this.generation++;this.stopMic();for(const id of [...this.peers.keys()])this.closePeer(id);
     this.update({speaking:[],playbackBlocked:false});
   }
+  dispose() { this.changed=()=>undefined; this.leave(); }
   leave(clearError=true) {
     const socket=this.socket;this.socket=null;socket?.disconnect();
     if(this.timer)clearInterval(this.timer);this.timer=null;this.resetMedia();
