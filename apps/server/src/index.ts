@@ -107,7 +107,9 @@ engine.on("evict", (roomId: string) => {
   if (!dirty.has(roomId) && !inFlight.has(roomId)) lastPersistError.delete(roomId);
 });
 // Durable append-only audit event queue with non-blocking retry.
-const pendingEvents = new AuditQueue<EngineAuditEvent>();
+const pendingEvents = new AuditQueue<EngineAuditEvent>(event => Buffer.byteLength(JSON.stringify(event)));
+const configuredAuditBudget = Number(process.env.AUDIT_QUEUE_MAX_BYTES ?? 16 * 1024 * 1024);
+const auditQueueBudget = Number.isSafeInteger(configuredAuditBudget) && configuredAuditBudget > 0 ? configuredAuditBudget : 16 * 1024 * 1024;
 let eventFlushInFlight: Promise<void> | null = null;
 let failedEventWrites = 0;
 let nextEventRetryAt=0;
@@ -118,8 +120,19 @@ async function flushEvents(): Promise<void> {
     while (pendingEvents.length) {
       const next = pendingEvents.peek()!;
       try {
-        await supabase.appendRoomEvent(next);
-        pendingEvents.shift();
+        let acknowledged = 1;
+        const batch = pendingEvents.peekBatch(32, 512 * 1024);
+        if (batch.length > 1 && supabase.appendRoomEvents) {
+          try {
+            await supabase.appendRoomEvents(batch);
+            acknowledged = batch.length;
+          } catch {
+            // A rejected batch must not discard any row. The idempotent head
+            // retry allows earlier valid entries to progress independently.
+            await supabase.appendRoomEvent(next);
+          }
+        } else await supabase.appendRoomEvent(next);
+        for (let i = 0; i < acknowledged; i++) pendingEvents.shift();
         failedEventWrites = 0;
         nextEventRetryAt=0;
       } catch {
@@ -205,7 +218,7 @@ const coordinator = new RoomCoordinator({
   engine,
   cache,
   supabase,
-  canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
+  canMutate:()=>pendingEvents.length<1800 && pendingEvents.bytes<auditQueueBudget && dirty.size<500,
   canEvict:(id)=>!dirty.has(id)&&!inFlight.has(id)&&!restoreInFlight.has(id),
   onAuditEvent: (event) => {
     if (!supabase.enabled || event.roomId === "TEST" || engine.isTestRoom(event.roomId)) return;
