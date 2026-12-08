@@ -1,10 +1,10 @@
 export type AuctionSoundKind = "bid" | "myBid" | "sold" | "unsold" | "tick" | "select" | "welcome" | "trade" | "tradeAlert" | "set";
 
 let audioCtx: AudioContext | null = null;
-let unlocked = false;
 let unlockListenersAttached = false;
 let lastBidSoundMs = 0;
 let lastTickSoundMs = 0;
+let lastTradeAlertMs=0;
 const stateListeners = new Set<(ready: boolean) => void>();
 
 function notifyAudioState() {
@@ -39,7 +39,6 @@ function getCtx(): AudioContext | null {
   if (!audioCtx) {
     audioCtx = new Ctor();
     audioCtx.onstatechange = () => {
-      if (audioCtx?.state === "running") unlocked = true;
       notifyAudioState();
     };
   }
@@ -52,6 +51,7 @@ function warmUpSilentPulse(ctx: AudioContext) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(ctx.destination);
+    src.onended=()=>src.disconnect();
     src.start(0);
   } catch {
     /* ignore */
@@ -67,13 +67,11 @@ export function unlockAuctionAudio(): void {
       .resume()
       .then(() => {
         if (ctx.state === "running") {
-          unlocked = true;
           notifyAudioState();
         }
       })
       .catch(() => {});
   } else if (ctx.state === "running") {
-    unlocked = true;
     notifyAudioState();
   }
 }
@@ -95,8 +93,7 @@ export function attachAudioUnlockListeners(): () => void {
     }
     void audioCtx?.resume().then(() => {
       if (audioCtx?.state === "running") {
-        unlocked = true;
-        notifyAudioState();
+            notifyAudioState();
         detach();
       }
     }).catch(() => {});
@@ -162,6 +159,7 @@ function scheduleWoodTap(ctx: AudioContext, startAt: number, pitchHz: number, pe
 function playWithRunningCtx(ctx: AudioContext, kind: AuctionSoundKind) {
   const now = ctx.currentTime;
   if(kind==="welcome"||kind==="trade"||kind==="tradeAlert"||kind==="set"){
+    if(kind==="tradeAlert"){const ms=Date.now();if(ms-lastTradeAlertMs<500)return;lastTradeAlertMs=ms;}
     const notes=kind==="trade"?[440,554,660]:kind==="tradeAlert"?[660,880]:kind==="set"?[392,523]:[392,494,587];
     notes.forEach((freq,i)=>scheduleTone(ctx,{startAt:now+i*0.075,duration:0.18,freqStart:freq,peakGain:0.035,type:"sine"}));return;
   }
@@ -257,7 +255,6 @@ export function playAuctionSound(kind: AuctionSoundKind, muted: boolean): void {
   if (!ctx) return;
 
   if (ctx.state === "running") {
-    unlocked = true;
     playWithRunningCtx(ctx, kind);
     return;
   }
@@ -268,7 +265,6 @@ export function playAuctionSound(kind: AuctionSoundKind, muted: boolean): void {
       .resume()
       .then(() => {
         if (ctx.state === "running") {
-          unlocked = true;
           playWithRunningCtx(ctx, kind);
         }
       })

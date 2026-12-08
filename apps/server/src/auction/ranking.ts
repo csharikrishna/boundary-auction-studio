@@ -21,7 +21,7 @@ function playerImpactScore(player: Purchase): number {
 /** Selects the strongest 11-player Playing XI respecting the 4-overseas XI limit and core roles. */
 export function selectBestPlayingXI(squad: Purchase[]): Purchase[] {
   if (!squad.length) return [];
-  const ranked = [...squad].sort((a, b) => playerImpactScore(b) - playerImpactScore(a));
+  const ranked = squad.map(player=>({player,score:playerImpactScore(player)})).sort((a,b)=>b.score-a.score).map(x=>x.player);
   const selected: Purchase[] = [];
   const selectedIds = new Set<string>();
   let overseasInXI = 0;

@@ -76,6 +76,7 @@ export function queryRoomPool(
   const categoryIndex=POOL_CATEGORIES.indexOf(category as typeof POOL_CATEGORIES[number]);
   const setStats=new Map<string,{name:string;total:number;pending:number;sold:number;unsold:number;firstLot:number;lastLot:number}>();
   let total=0;
+  let nextSet:string|null=null;
 
   let pendingCount = 0;
   let soldCount = 0;
@@ -91,6 +92,7 @@ export function queryRoomPool(
 
   for (let idx = 0; idx < queue.length; idx += 1) {
     const player = queue[idx];
+    if(nextSet===null&&idx>state.currentPlayerIndex&&player.set!==state.currentAuction?.player.set)nextSet=player.set;
     const bought = purchaseByIdx.get(player.auctionIndex);
     const poolStatus: RoomPoolItem["poolStatus"] = bought
       ? "sold"
@@ -176,7 +178,7 @@ export function queryRoomPool(
     total,
     sets:[...setStats.values()],
     currentSet:state.currentAuction?.player.set??null,
-    nextSet:queue.slice(state.currentPlayerIndex+1).find(p=>p.set!==state.currentAuction?.player.set)?.set??null,
+    nextSet,
     counts: {
       pending: pendingCount,
       sold: soldCount,
