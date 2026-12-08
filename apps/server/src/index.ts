@@ -22,6 +22,7 @@ import { createSupabaseStore } from "./infra/supabaseStore.js";
 import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
 
 import { registerSocketGateway } from "./ws/socketGateway.js";
+import { registerVoiceGateway } from "./voice/gateway.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
@@ -321,6 +322,7 @@ io = new Server(httpServer, {
 });
 
 await coordinator.init(io);
+const voiceGateway = registerVoiceGateway(io, { engine, coordinator, cache, restoreRoom });
 registerSocketGateway(io, engine, restoreRoom, coordinator, (bytes) => resourceMonitor.recordWsBytes(0, bytes));
 resourceMonitor.start(60_000);
 
@@ -354,6 +356,7 @@ const shutdown = async () => {
   ]);
   if (dirty.size || pendingEvents.length) console.error("Shutdown with unsaved state:", {rooms:dirty.size,events:pendingEvents.length});
   io.disconnectSockets(true);
+  await voiceGateway.close();
   await coordinator.close();
   await cache.close();
   httpServer.close(() => process.exit(0));
