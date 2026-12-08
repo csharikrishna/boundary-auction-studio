@@ -35,6 +35,7 @@ export class RoomCoordinator {
   private readonly maxQueuedPerRoom = 32;
   private readonly maxQueuedTotal = 512;
   private revokedTokens = new Set<string>();
+  private revocationRestore: Promise<void> | null = null;
   private tickLeasesUntil = new Map<string, number>();
   private tickBusyRooms = new Set<string>();
   private unsubscribeFanout: (() => Promise<void>) | null = null;
@@ -55,14 +56,51 @@ export class RoomCoordinator {
     deps.engine.on("evict",(id:string)=>this.tickLeasesUntil.delete(id));
   }
 
+  private async ensureRevocationIndex(): Promise<void> {
+    const { cache, supabase } = this.deps;
+    if (!supabase.enabled || !cache.readRevocationStatus || !cache.restoreRevocationIndex) return;
+    if (this.revocationRestore) return this.revocationRestore;
+    const work = async () => {
+      if (await cache.readRevocationStatus!("") === "ready") return;
+      const lock = "boundary:revocation-index:restore-lock";
+      const owner = randomUUID();
+      const deadline = Date.now() + 2000;
+      do {
+        if (await cache.acquireLock(lock, owner, 30000)) {
+          try {
+            if (await cache.readRevocationStatus!("") === "ready") return;
+            const active = await supabase.loadActiveRevokedSessions();
+            const rows = active.map(row => ({
+              tokenId: row.token_id,
+              ttlSeconds: Math.ceil((Date.parse(row.expires_at) - Date.now()) / 1000),
+            })).filter(row => row.ttlSeconds > 0);
+            if (!await cache.restoreRevocationIndex!(owner, rows)) throw new Error("Revocation restore lease lost.");
+            return;
+          } finally { await cache.releaseLock(lock, owner); }
+        }
+        if (await cache.readRevocationStatus!("") === "ready") return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      } while (Date.now() < deadline);
+      throw new Error("Revocation index is restoring; retry shortly.");
+    };
+    this.revocationRestore = work().finally(() => { this.revocationRestore = null; });
+    return this.revocationRestore;
+  }
+
   async init(io?: Server): Promise<void> {
     const { engine, cache, supabase } = this.deps;
     if (supabase.enabled) {
       try {
-        const active = await supabase.loadActiveRevokedSessions();
-        for (const row of active) {
-          this.revokedTokens.add(row.token_id);
-          await cache.markRevoked(row.token_id, 24 * 3600);
+        if (cache.readRevocationStatus && cache.restoreRevocationIndex) {
+          await this.ensureRevocationIndex();
+        } else {
+          const active = await supabase.loadActiveRevokedSessions();
+          for (const row of active) {
+            const ttl = Math.ceil((Date.parse(row.expires_at) - Date.now()) / 1000);
+            if (ttl <= 0) continue;
+            this.revokedTokens.add(row.token_id);
+            await cache.markRevoked(row.token_id, ttl);
+          }
         }
       } catch (err) {
         console.warn("Could not preload revoked sessions:", err instanceof Error ? err.message : err);
@@ -126,6 +164,8 @@ export class RoomCoordinator {
         reason,
         expiresAt,
       });
+      // Reassert after durable acknowledgement in case Redis restarted during the DB write.
+      await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
     }
     for (const cb of this.onLocalRevokeCallbacks) cb(tokenId, reason);
     await this.publishFanout("revoke", roomId, { tokenId, reason });
@@ -135,6 +175,17 @@ export class RoomCoordinator {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return false;
     if (this.revokedTokens.has(tokenId)) return true;
+    const { cache, supabase } = this.deps;
+    if (supabase.enabled && cache.readRevocationStatus && cache.restoreRevocationIndex) {
+      let status = await cache.readRevocationStatus(tokenId);
+      if (status === "uninitialized") {
+        await this.ensureRevocationIndex();
+        status = await cache.readRevocationStatus(tokenId);
+      }
+      if (status === "uninitialized") throw new Error("Revocation index unavailable.");
+      if (status === "revoked") { this.revokedTokens.add(tokenId); return true; }
+      return false;
+    }
     if (await this.deps.cache.isRevoked(tokenId)) {
       this.revokedTokens.add(tokenId);
       return true;
@@ -145,7 +196,7 @@ export class RoomCoordinator {
           this.revokedTokens.add(tokenId);
           return true;
         }
-      } catch { /* degrade safely when DB check fails transiently */ }
+      } catch { throw new Error("Durable revocation verification unavailable."); }
     }
     return false;
   }
