@@ -412,6 +412,18 @@ export class AuctionEngine extends EventEmitter {
     );
   }
 
+  /** Narrow read for voice authorization; no squad, pool, stats or trade projection. */
+  getVoiceIdentity(roomId: string, rawParticipantId: string) {
+    const state = this.rooms.get(roomId.trim().toUpperCase());
+    if (!state || state.status === "complete") return null;
+    const participant = rawParticipantId ? state.participants?.find(p => p.id === rawParticipantId) : undefined;
+    if (rawParticipantId && (!participant || !state.teams.some(t => t.code === participant.teamCode && t.ownerParticipantId === rawParticipantId))) return null;
+    return { privateRoom: Boolean(state.settings.isPrivate), person: participant ? {
+      seat: this.getSeatId(rawParticipantId)!, name: participant.name, team: participant.teamCode,
+      host: state.hostParticipantId === rawParticipantId,
+    } : { seat: "", name: "Spectator", team: "", host: false } };
+  }
+
   getState(roomId: string, viewerParticipantId?: string): RoomState {
     const state = this.rooms.get(roomId.toUpperCase());
     if (!state) throw new Error("Room not found.");

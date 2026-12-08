@@ -37,6 +37,7 @@ export interface ResourceSnapshot {
     httpRequests: number;
     wsBroadcastBytes: number;
     supabaseRequestBodyBytes: number;
+    voiceProviderRequestBodyBytes: number;
     measurement: "logical-payload-estimate";
   };
   renderFreeTier: RenderFreeTierStatus;
@@ -67,6 +68,7 @@ export class ResourceMonitor {
   private totalOutBytes = 0;
   private totalHttpRequests = 0;
   private totalWsBroadcastBytes = 0;
+  private voiceProviderRequestBytes = 0;
   private logTick = 0;
 
   constructor(
@@ -114,6 +116,10 @@ export class ResourceMonitor {
       this.totalOutBytes += outBytes;
       this.totalWsBroadcastBytes += outBytes;
     }
+  }
+
+  recordVoiceProviderBytes(bytes: number): void {
+    if (bytes > 0) { this.voiceProviderRequestBytes += bytes; this.totalOutBytes += bytes; }
   }
 
   middleware(): (req: Request, res: Response, next: NextFunction) => void {
@@ -230,6 +236,7 @@ export class ResourceMonitor {
         inBytes: this.totalInBytes,
         outBytes: logicalOutboundBytes,
         supabaseRequestBodyBytes: supabaseBytes,
+        voiceProviderRequestBodyBytes: this.voiceProviderRequestBytes,
         measurement: "logical-payload-estimate",
         httpRequests: this.totalHttpRequests,
         wsBroadcastBytes: this.totalWsBroadcastBytes,
