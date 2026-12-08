@@ -11,6 +11,7 @@ export interface CacheClient {
   getRoomSnapshotIfNewer?<T>(key:string,localVersion:number):Promise<T|null>;
   commitRoomSnapshot?(key:string,lockKey:string,owner:string,value:unknown,ttl:number):Promise<boolean>;
   getPendingTrade?<T>(roomId:string):Promise<T|null>;
+  readRoomForMutation?<T>(roomId: string, localVersion: number): Promise<{ pending: T | null; snapshot: T | null }>;
   markPendingTrade?(roomId:string,lockKey:string,owner:string,value:unknown):Promise<boolean>;
   clearPendingTrade?(roomId:string,lockKey:string,owner:string):Promise<boolean>;
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
@@ -233,6 +234,14 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async markPendingTrade(id,key,owner,value){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('EXISTS',KEYS[2])==1 then return 0 end; redis.call('SET',KEYS[2],ARGV[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner,JSON.stringify(value)))===1;},
     async clearPendingTrade(id,key,owner){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('DEL',KEYS[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner))===1;},
     async getSharedJson<T>(key:string){if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");const raw=await client.get(key);return raw?JSON.parse(raw) as T:null;},
+    async readRoomForMutation<T>(id: string, localVersion: number) {
+      if (!ready || client.status !== "ready") throw new Error("Shared coordination unavailable.");
+      const result = await client.eval(
+        "local p=redis.call('GET',KEYS[1]); if p then return {p,false} end; local v=redis.call('GET',KEYS[2]); if v and (cjson.decode(v).state.version or 0)>tonumber(ARGV[1]) then return {false,v} end; return {false,false}",
+        2, `boundary:trade-pending:${id}`, `boundary:room:${id}`, localVersion
+      ) as [string | null, string | null];
+      return { pending: result[0] ? JSON.parse(result[0]) as T : null, snapshot: result[1] ? JSON.parse(result[1]) as T : null };
+    },
     async getRoomSnapshotIfNewer<T>(key:string,localVersion:number){
       if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");
       // Version is read from the same JSON value atomically, avoiding an unsynchronized side key.
