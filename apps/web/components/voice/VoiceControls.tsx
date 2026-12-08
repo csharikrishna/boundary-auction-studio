@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Mic, MicOff, Volume2, VolumeX, PhoneOff, Headphones, X, AudioLines } from "lucide-react";
 import { VoiceClient, type VoiceState } from "../../lib/voice/client";
+import "./voice.css";
 
 const VoiceContext = createContext<{client:VoiceClient;state:VoiceState|null;manager:boolean;host:boolean}|null>(null);
 export function VoiceRoomProvider({roomId,participantId,manager,host,children}:{roomId:string;participantId:string;manager:boolean;host:boolean;children:ReactNode}){
