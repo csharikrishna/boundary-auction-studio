@@ -57,6 +57,43 @@ export interface EngineAuditEvent {
   snapshot?: PersistedRoomSnapshot;
 }
 
+interface PreparedBid<T> {
+  result: T;
+  beforeVersion: number;
+  snapshot: PersistedRoomSnapshot;
+  state: RoomState;
+  delta: BidTickDelta;
+  events: EngineAuditEvent[];
+  aiNextActionAt: number | undefined;
+}
+
+interface PreparedGeneral<T> {
+  roomId: string;
+  result: T;
+  beforeVersion: number;
+  snapshot: PersistedRoomSnapshot | null;
+  stagedState?: RoomState;
+  stagedPurchases?: Purchase[];
+  stagedUnsold?: number[];
+  stagedTotalBids?: number;
+  stagedQueue?: Player[];
+  stagedAiValuation?: number;
+  stagedAiNextActionAt?: number;
+  stagedLastActivityAt?: number;
+  stagedLastDisconnectAt?: number;
+  stagedRoomCreatedAt?: number;
+  stagedPasscodeHash?: string;
+  stagedPoolDigest?: string;
+  events: EngineAuditEvent[];
+  chats: Array<{ roomId: string; msg: ChatMessage }>;
+  purchases: Array<{ roomId: string; purchase: Purchase }>;
+  webhooks: Array<{ event: string; summary: string; data: Record<string, unknown>; url: string }>;
+  bidDelta?: BidTickDelta;
+  shouldPublish: boolean;
+  broadcastUpdate: boolean;
+  createdPersist?: PersistedRoomSnapshot | null;
+}
+
 export const IDLE_ROOM_TTL_MS = 10 * 60 * 1000;
 export const EMPTY_AI_PAUSE_MS = 30 * 1000;
 export const MAX_ACTIVE_ROOMS = 250;
@@ -71,6 +108,18 @@ export class AuctionEngine extends EventEmitter {
   private aiNextActionAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
   private stagedTrade:{roomId:string;events:EngineAuditEvent[]}|null=null;
+  private stagedBid: { roomId: string; events: EngineAuditEvent[]; delta?: BidTickDelta } | null = null;
+  private stagedGeneral: {
+    roomId: string;
+    events: EngineAuditEvent[];
+    chats: Array<{ roomId: string; msg: ChatMessage }>;
+    purchases: Array<{ roomId: string; purchase: Purchase }>;
+    webhooks: Array<{ event: string; summary: string; data: Record<string, unknown>; url: string }>;
+    bidDelta?: BidTickDelta;
+    shouldPublish: boolean;
+    broadcastUpdate: boolean;
+    createdPersist?: PersistedRoomSnapshot | null;
+  } | null = null;
   private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
   private lastPoolDigest = new Map<string, string>();
   private lastActivityAt = new Map<string, number>();
@@ -103,11 +152,10 @@ export class AuctionEngine extends EventEmitter {
     const normalizedId = roomId.trim().toUpperCase();
     if (!/^[A-Z0-9-]{4,16}$/.test(normalizedId)) throw new Error("Room ID must be 4–16 letters, numbers or hyphens.");
     if (this.rooms.has(normalizedId)) throw new Error("That room ID is already in use.");
+    // Capacity pressure must not invoke an uncoordinated sweep: the coordinator
+    // owns idle eviction and checks pending durable writes before reclaiming rooms.
     if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
-      this.sweepIdleRooms(Date.now(), { idleTtlMs: 60_000, aiPauseMs: EMPTY_AI_PAUSE_MS });
-      if (this.rooms.size >= MAX_ACTIVE_ROOMS) {
-        throw new Error("Server room capacity reached. Please try again shortly.");
-      }
+      throw new Error("Server room capacity reached. Please try again shortly.");
     }
 
     const normalizedSettings: RoomSettings = {
@@ -198,7 +246,11 @@ export class AuctionEngine extends EventEmitter {
     this.roomCreatedAt.set(normalizedId, Date.now());
     this.addEvent(normalizedId, "ROOM_CREATED", `Room ${normalizedId} is ready for franchises.`);
     const initialSnap = this.exportRoomSnapshot(normalizedId);
-    this.emit("persist", normalizedId, initialSnap);
+    if (this.stagedGeneral?.roomId === normalizedId) {
+      this.stagedGeneral.createdPersist = initialSnap;
+    } else {
+      this.emit("persist", normalizedId, initialSnap);
+    }
     this.emitAudit(normalizedId, "ROOM_CREATED", null, { isPrivate: Boolean(normalizedSettings.isPrivate), auctionMode: normalizedSettings.auctionMode }, true);
     this.touchRoom(normalizedId);
     return this.getState(normalizedId);
@@ -211,6 +263,8 @@ export class AuctionEngine extends EventEmitter {
   getRoomCount(): number {
     return this.rooms.size;
   }
+
+  getPoolVersion(roomId: string): number { return this.requireRoom(roomId).poolVersion || 1; }
 
   getRoomVersion(roomId: string): number {
     return this.rooms.get(roomId.trim().toUpperCase())?.version || 0;
@@ -243,6 +297,7 @@ export class AuctionEngine extends EventEmitter {
     this.lastDisconnectAt.delete(id);
     this.roomCreatedAt.delete(id);
     this.roomPasscodes.delete(id);
+    this.lastPoolDigest.delete(id);
     this.invalidatePoolCache(id);
     this.emit("evict", id);
     return true;
@@ -254,7 +309,7 @@ export class AuctionEngine extends EventEmitter {
    */
   sweepIdleRooms(
     now = Date.now(),
-    opts?: { idleTtlMs?: number; aiPauseMs?: number; testTtlMs?: number },
+    opts?: { idleTtlMs?: number; aiPauseMs?: number; testTtlMs?: number; canEvict?: (roomId: string) => boolean; deferAutoPause?: boolean; autoPauseIds?: string[] },
   ): string[] {
     const idleTtlMs = opts?.idleTtlMs ?? IDLE_ROOM_TTL_MS;
     const aiPauseMs = opts?.aiPauseMs ?? EMPTY_AI_PAUSE_MS;
@@ -268,7 +323,7 @@ export class AuctionEngine extends EventEmitter {
       const createdAt = this.roomCreatedAt.get(roomId) ?? this.lastActivityAt.get(roomId) ?? now;
       const isTest = Boolean(state.settings.isTestRoom) || roomId === "TEST";
       if (isTest && connectedCount < 3 && now - createdAt >= testTtlMs) {
-        if (this.evictRoom(roomId)) evicted.push(roomId);
+        if ((opts?.canEvict?.(roomId) ?? true) && this.evictRoom(roomId)) evicted.push(roomId);
         continue;
       }
       if (connectedCount > 0) {
@@ -286,17 +341,30 @@ export class AuctionEngine extends EventEmitter {
         participants.length > 0 &&
         now - emptySince >= aiPauseMs
       ) {
-        state.paused = true;
-        state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
-        this.addEvent(roomId, "AUCTION_PAUSED", "Auto-paused — all managers disconnected.");
-        this.publish(roomId);
+        if (opts?.deferAutoPause) {
+          opts.autoPauseIds?.push(roomId);
+        } else {
+          this.pauseIdleRoom(roomId, now);
+        }
       }
 
       if (now - Math.max(lastActive, emptySince) >= idleTtlMs) {
-        if (this.evictRoom(roomId)) evicted.push(roomId);
+        if ((opts?.canEvict?.(roomId) ?? true) && this.evictRoom(roomId)) evicted.push(roomId);
       }
     }
     return evicted;
+  }
+
+  pauseIdleRoom(roomId: string, now = Date.now()): void {
+    const id = roomId.trim().toUpperCase();
+    const state = this.rooms.get(id);
+    if (!state || state.status !== "active" || state.paused || !state.currentAuction) return;
+    const participants = state.participants || [];
+    if (participants.some((p) => p.connected)) return;
+    state.paused = true;
+    state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
+    this.addEvent(id, "AUCTION_PAUSED", "Auto-paused — all managers disconnected.");
+    this.publish(id);
   }
 
   hasRoom(roomId: string): boolean {
@@ -361,6 +429,196 @@ export class AuctionEngine extends EventEmitter {
     for(const event of prepared.events)this.emit("auditEvent",event);
     this.emit("update",id,this.getState(id));
     if(persistEvent)this.emit("persist",id,this.exportRoomSnapshot(id));
+  }
+
+  /** Stage only the fields touched by a synchronous human bid. No listeners see a candidate. */
+  prepareBidMutation<T>(roomId: string, fn: () => T): PreparedBid<T> {
+    const id = roomId.toUpperCase();
+    const original = this.requireRoom(id);
+    if (this.stagedBid || this.stagedTrade) throw new Error("Nested auction mutation is not supported.");
+    const previousTotal = this.totalBidsByRoom.get(id);
+    const previousAi = this.aiNextActionAt.get(id);
+    const previousActivity = this.lastActivityAt.get(id);
+    const staged: RoomState = {
+      ...original,
+      currentAuction: original.currentAuction ? { ...original.currentAuction } : original.currentAuction,
+      events: [...original.events],
+      auctionBidCounts: original.auctionBidCounts ? { ...original.auctionBidCounts } : undefined,
+    };
+    const events: EngineAuditEvent[] = [];
+    this.rooms.set(id, staged);
+    const stage: NonNullable<AuctionEngine["stagedBid"]> = { roomId: id, events };
+    this.stagedBid = stage;
+    try {
+      const result = fn();
+      if (result && typeof (result as { then?: unknown }).then === "function") throw new Error("Bid commands must be synchronous.");
+      const snapshot = this.exportRoomSnapshot(id);
+      if (!stage.delta || !snapshot || snapshot.state.version !== (original.version ?? 0) + 1) throw new Error("Bid did not produce a valid state transition.");
+      return { result, beforeVersion: original.version ?? 0, snapshot, state: staged, delta: stage.delta, events, aiNextActionAt: this.aiNextActionAt.get(id) };
+    } finally {
+      this.stagedBid = null;
+      this.rooms.set(id, original);
+      if (previousTotal === undefined) this.totalBidsByRoom.delete(id); else this.totalBidsByRoom.set(id, previousTotal);
+      if (previousAi === undefined) this.aiNextActionAt.delete(id); else this.aiNextActionAt.set(id, previousAi);
+      if (previousActivity === undefined) this.lastActivityAt.delete(id); else this.lastActivityAt.set(id, previousActivity);
+    }
+  }
+
+  commitPreparedBid<T>(prepared: PreparedBid<T>): void {
+    const id = prepared.snapshot.state.roomId;
+    if (this.getRoomVersion(id) !== prepared.beforeVersion) throw new Error("Room changed during bid storage confirmation; resynchronization required.");
+    this.rooms.set(id, prepared.state);
+    this.totalBidsByRoom.set(id, prepared.snapshot.totalBids);
+    if (prepared.aiNextActionAt === undefined) this.aiNextActionAt.delete(id);
+    else this.aiNextActionAt.set(id, prepared.aiNextActionAt);
+    this.touchRoom(id);
+    for (const event of prepared.events) this.emit("auditEvent", event);
+    this.emit("bidTick", id, prepared.delta);
+    this.emit("persist", id, prepared.snapshot, true);
+  }
+
+  /**
+   * Stage a synchronous general room mutation against isolated state copies and defer
+   * all external side effects (update, chat, purchase, audit, persist, webhooks) until
+   * shared storage confirms the new state.
+   */
+  prepareGeneralMutation<T>(roomId: string, fn: () => T): PreparedGeneral<T> {
+    const id = roomId.trim().toUpperCase();
+    if (this.stagedBid || this.stagedTrade || this.stagedGeneral) {
+      throw new Error("Nested auction mutation is not supported.");
+    }
+    const existed = this.rooms.has(id);
+    const original = this.rooms.get(id);
+    const beforeVersion = original?.version || 0;
+    const prevPurchases = this.purchases.get(id);
+    const prevUnsold = this.unsold.get(id);
+    const prevTotalBids = this.totalBidsByRoom.get(id);
+    const prevQueue = this.queues.get(id);
+    const prevAiVal = this.aiValuations.get(id);
+    const prevAiNext = this.aiNextActionAt.get(id);
+    const prevActivity = this.lastActivityAt.get(id);
+    const prevDisconnect = this.lastDisconnectAt.get(id);
+    const prevCreated = this.roomCreatedAt.get(id);
+    const prevPasscode = this.roomPasscodes.get(id);
+    const prevDigest = this.lastPoolDigest.get(id);
+
+    if (existed && original) {
+      this.rooms.set(id, structuredClone(original));
+      this.purchases.set(id, structuredClone(prevPurchases || []));
+      this.unsold.set(id, [...(prevUnsold || [])]);
+    }
+    const stage: NonNullable<AuctionEngine["stagedGeneral"]> = {
+      roomId: id,
+      events: [],
+      chats: [],
+      purchases: [],
+      webhooks: [],
+      shouldPublish: false,
+      broadcastUpdate: false,
+    };
+    this.stagedGeneral = stage;
+    try {
+      const result = fn();
+      if (result && typeof (result as { then?: unknown }).then === "function") {
+        throw new Error("Coordinated room commands must be synchronous.");
+      }
+      const changed = this.getRoomVersion(id) !== beforeVersion;
+      const snapshot = changed ? this.exportRoomSnapshot(id) : null;
+      return {
+        roomId: id,
+        result,
+        beforeVersion,
+        snapshot,
+        stagedState: this.rooms.get(id),
+        stagedPurchases: this.purchases.get(id),
+        stagedUnsold: this.unsold.get(id),
+        stagedTotalBids: this.totalBidsByRoom.get(id),
+        stagedQueue: this.queues.get(id),
+        stagedAiValuation: this.aiValuations.get(id),
+        stagedAiNextActionAt: this.aiNextActionAt.get(id),
+        stagedLastActivityAt: this.lastActivityAt.get(id),
+        stagedLastDisconnectAt: this.lastDisconnectAt.get(id),
+        stagedRoomCreatedAt: this.roomCreatedAt.get(id),
+        stagedPasscodeHash: this.roomPasscodes.get(id),
+        stagedPoolDigest: this.lastPoolDigest.get(id),
+        events: stage.events,
+        chats: stage.chats,
+        purchases: stage.purchases,
+        webhooks: stage.webhooks,
+        bidDelta: stage.bidDelta,
+        shouldPublish: stage.shouldPublish,
+        broadcastUpdate: stage.broadcastUpdate,
+        createdPersist: stage.createdPersist,
+      };
+    } finally {
+      this.stagedGeneral = null;
+      if (existed && original) {
+        this.rooms.set(id, original);
+        if (prevPurchases === undefined) this.purchases.delete(id); else this.purchases.set(id, prevPurchases);
+        if (prevUnsold === undefined) this.unsold.delete(id); else this.unsold.set(id, prevUnsold);
+        if (prevTotalBids === undefined) this.totalBidsByRoom.delete(id); else this.totalBidsByRoom.set(id, prevTotalBids);
+        if (prevQueue === undefined) this.queues.delete(id); else this.queues.set(id, prevQueue);
+        if (prevAiVal === undefined) this.aiValuations.delete(id); else this.aiValuations.set(id, prevAiVal);
+        if (prevAiNext === undefined) this.aiNextActionAt.delete(id); else this.aiNextActionAt.set(id, prevAiNext);
+        if (prevActivity === undefined) this.lastActivityAt.delete(id); else this.lastActivityAt.set(id, prevActivity);
+        if (prevDisconnect === undefined) this.lastDisconnectAt.delete(id); else this.lastDisconnectAt.set(id, prevDisconnect);
+        if (prevCreated === undefined) this.roomCreatedAt.delete(id); else this.roomCreatedAt.set(id, prevCreated);
+        if (prevPasscode === undefined) this.roomPasscodes.delete(id); else this.roomPasscodes.set(id, prevPasscode);
+        if (prevDigest === undefined) this.lastPoolDigest.delete(id); else this.lastPoolDigest.set(id, prevDigest);
+      } else {
+        this.rooms.delete(id);
+        this.queues.delete(id);
+        this.purchases.delete(id);
+        this.unsold.delete(id);
+        this.totalBidsByRoom.delete(id);
+        this.aiValuations.delete(id);
+        this.aiNextActionAt.delete(id);
+        this.lastActivityAt.delete(id);
+        this.lastDisconnectAt.delete(id);
+        this.roomCreatedAt.delete(id);
+        this.roomPasscodes.delete(id);
+        this.lastPoolDigest.delete(id);
+      }
+      this.invalidatePoolCache(id);
+    }
+  }
+
+  commitPreparedGeneral<T>(prepared: PreparedGeneral<T>, sharedCommitted = false): void {
+    const id = prepared.roomId;
+    if (this.getRoomVersion(id) !== prepared.beforeVersion) {
+      throw new Error("Room changed during storage confirmation; recovery required.");
+    }
+    if (prepared.stagedState) this.rooms.set(id, prepared.stagedState);
+    if (prepared.stagedPurchases !== undefined) this.purchases.set(id, prepared.stagedPurchases);
+    if (prepared.stagedUnsold !== undefined) this.unsold.set(id, prepared.stagedUnsold);
+    if (prepared.stagedTotalBids !== undefined) this.totalBidsByRoom.set(id, prepared.stagedTotalBids);
+    if (prepared.stagedQueue !== undefined) this.queues.set(id, prepared.stagedQueue);
+    if (prepared.stagedAiValuation !== undefined) this.aiValuations.set(id, prepared.stagedAiValuation);
+    if (prepared.stagedAiNextActionAt !== undefined) this.aiNextActionAt.set(id, prepared.stagedAiNextActionAt);
+    if (prepared.stagedLastActivityAt !== undefined) this.lastActivityAt.set(id, prepared.stagedLastActivityAt);
+    if (prepared.stagedLastDisconnectAt !== undefined) this.lastDisconnectAt.set(id, prepared.stagedLastDisconnectAt);
+    else this.lastDisconnectAt.delete(id);
+    if (prepared.stagedRoomCreatedAt !== undefined) this.roomCreatedAt.set(id, prepared.stagedRoomCreatedAt);
+    if (prepared.stagedPasscodeHash !== undefined) this.roomPasscodes.set(id, prepared.stagedPasscodeHash);
+    if (prepared.stagedPoolDigest !== undefined) this.lastPoolDigest.set(id, prepared.stagedPoolDigest);
+    this.invalidatePoolCache(id);
+
+    for (const event of prepared.events) this.emit("auditEvent", event);
+    for (const item of prepared.purchases) this.emit("purchase", item.roomId, item.purchase);
+    for (const item of prepared.chats) this.emit("chat", item.roomId, item.msg);
+    if (prepared.bidDelta) {
+      this.emit("bidTick", id, prepared.bidDelta);
+    }
+    if (prepared.shouldPublish && prepared.broadcastUpdate) {
+      this.emit("update", id, this.getState(id));
+    }
+    const persistSnap = prepared.snapshot ?? prepared.createdPersist;
+    if (persistSnap && (prepared.shouldPublish || prepared.bidDelta || prepared.createdPersist)) {
+      this.emit("persist", id, persistSnap, sharedCommitted);
+    }
+    for (const hook of prepared.webhooks) {
+      this.executeWebhook(id, hook.url, hook.event, hook.summary, hook.data);
+    }
   }
 
   /** Replaces local room state if a shared coordinator observes a newer snapshot version from another node. */
@@ -828,8 +1086,12 @@ export class AuctionEngine extends EventEmitter {
       ...msg,
       senderId: this.getSeatId(msg.senderId) || msg.senderId,
     };
-    this.emit("chat", id, publicMsg);
-    this.publish(id);
+    if (this.stagedGeneral?.roomId === id) {
+      this.stagedGeneral.chats.push({ roomId: id, msg: publicMsg });
+    } else {
+      this.emit("chat", id, publicMsg);
+    }
+    this.publish(id, false, true);
     this.emitAudit(id, "CHAT_SENT", this.getSeatId(participantId), { msg: publicMsg }, false);
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
@@ -1007,7 +1269,7 @@ export class AuctionEngine extends EventEmitter {
     }
     if (state.paused) throw new Error("The auction is currently paused by the host.");
     if (Date.now() >= auction.deadlineAt) {
-      this.finalizeCurrent(id);
+      if (!this.stagedBid) this.finalizeCurrent(id);
       throw new Error("The bidding timer has expired.");
     }
 
@@ -1429,7 +1691,11 @@ export class AuctionEngine extends EventEmitter {
       team.spentLakh += priceLakh;
       team.squad.push(purchase);
       this.purchases.get(roomId)!.push(purchase);
-      this.emit("purchase", roomId, purchase);
+      if (this.stagedGeneral?.roomId === roomId) {
+        this.stagedGeneral.purchases.push({ roomId, purchase });
+      } else {
+        this.emit("purchase", roomId, purchase);
+      }
       auction.status = "sold";
       state.lastLot = {
         playerName: p.name,
@@ -1512,6 +1778,8 @@ export class AuctionEngine extends EventEmitter {
       ...(attachSnapshot ? { snapshot: this.exportRoomSnapshot(state.roomId) ?? undefined } : {}),
     };
     if(this.stagedTrade?.roomId===state.roomId)this.stagedTrade.events.push(event);
+    else if(this.stagedBid?.roomId===state.roomId)this.stagedBid.events.push(event);
+    else if(this.stagedGeneral?.roomId===state.roomId)this.stagedGeneral.events.push(event);
     else this.emit("auditEvent", event);
   }
 
@@ -1540,18 +1808,31 @@ export class AuctionEngine extends EventEmitter {
     };
     chat.push(msg);
     if (chat.length > 60) state.chat = chat.slice(-60);
-    this.emit("chat", roomId, msg);
+    if (this.stagedGeneral?.roomId === state.roomId) {
+      this.stagedGeneral.chats.push({ roomId: state.roomId, msg });
+    } else {
+      this.emit("chat", state.roomId, msg);
+    }
   }
 
   private dispatchWebhook(state: RoomState, event: string, data: Record<string, unknown>): void {
     const url = state.settings.webhookUrl;
     if (!url || !isAllowedWebhookDestination(url) || this.webhookInFlight >= 8) return;
-    this.webhookInFlight += 1;
     const summary = event === "PLAYER_SOLD"
       ? `🔨 SOLD: ${data.playerName} → ${data.teamCode} for ₹${Number(data.priceCrore || 0).toFixed(2)} Cr`
       : `🏆 Auction Completed in Room ${state.roomId}`;
+    if (this.stagedGeneral?.roomId === state.roomId) {
+      this.stagedGeneral.webhooks.push({ event, summary, data, url });
+      return;
+    }
+    this.executeWebhook(state.roomId, url, event, summary, data);
+  }
+
+  private executeWebhook(roomId: string, url: string, event: string, summary: string, data: Record<string, unknown>): void {
+    if (this.webhookInFlight >= 8) return;
+    this.webhookInFlight += 1;
     void deliverWebhook(url, JSON.stringify({ event, content: summary, text: summary, data, at: new Date().toISOString() }))
-      .catch(() => { console.warn("Webhook delivery failed for room", state.roomId); })
+      .catch(() => { console.warn("Webhook delivery failed for room", roomId); })
       .finally(() => { this.webhookInFlight -= 1; });
   }
 
@@ -1577,11 +1858,13 @@ export class AuctionEngine extends EventEmitter {
       auctionBidCounts:state.auctionBidCounts?{...state.auctionBidCounts}:undefined,
     };
     this.touchRoom(state.roomId);
+    if (this.stagedBid?.roomId === state.roomId) { this.stagedBid.delta = delta; return; }
+    if (this.stagedGeneral?.roomId === state.roomId) { this.stagedGeneral.bidDelta = delta; return; }
     this.emit("bidTick", state.roomId, delta);
     this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
   }
 
-  private publish(roomId: string, forcePoolBump = false): void {
+  private publish(roomId: string, forcePoolBump = false, skipUpdateBroadcast = false): void {
     const state = this.requireRoom(roomId);
     this.touchRoom(state.roomId);
     state.version = (state.version || 0) + 1;
@@ -1592,12 +1875,17 @@ export class AuctionEngine extends EventEmitter {
       this.invalidatePoolCache(state.roomId);
     }
     if(this.stagedTrade?.roomId===state.roomId)return;
+    if(this.stagedGeneral?.roomId===state.roomId){
+      this.stagedGeneral.shouldPublish = true;
+      if (!skipUpdateBroadcast) this.stagedGeneral.broadcastUpdate = true;
+      return;
+    }
     if (this.pendingPublishRooms.has(state.roomId)) return;
     this.pendingPublishRooms.add(state.roomId);
     queueMicrotask(() => {
       this.pendingPublishRooms.delete(state.roomId);
       if (this.rooms.has(state.roomId)) {
-        this.emit("update", state.roomId, this.getState(state.roomId));
+        if (!skipUpdateBroadcast) this.emit("update", state.roomId, this.getState(state.roomId));
         this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
       }
     });

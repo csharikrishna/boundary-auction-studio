@@ -11,6 +11,7 @@ export interface CacheClient {
   getRoomSnapshotIfNewer?<T>(key:string,localVersion:number):Promise<T|null>;
   commitRoomSnapshot?(key:string,lockKey:string,owner:string,value:unknown,ttl:number):Promise<boolean>;
   getPendingTrade?<T>(roomId:string):Promise<T|null>;
+  readRoomForMutation?<T>(roomId: string, localVersion: number): Promise<{ pending: T | null; snapshot: T | null }>;
   markPendingTrade?(roomId:string,lockKey:string,owner:string,value:unknown):Promise<boolean>;
   clearPendingTrade?(roomId:string,lockKey:string,owner:string):Promise<boolean>;
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
@@ -23,13 +24,35 @@ export interface CacheClient {
   subscribe(channel: string, handler: (payload: string) => void): Promise<() => Promise<void>>;
   markRevoked(tokenId: string, ttlSeconds: number): Promise<void>;
   isRevoked(tokenId: string): Promise<boolean>;
+  readRevocationStatus?(tokenId: string): Promise<"revoked" | "ready" | "uninitialized">;
+  restoreRevocationIndex?(owner: string, rows: Array<{ tokenId: string; ttlSeconds: number }>): Promise<boolean>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
 
 /** Creates a Redis-backed JSON cache when REDIS_URL is configured, degrading safely to an in-memory TTL store. */
 export async function createCacheClient(redisUrl: string): Promise<CacheClient> {
-  const memoryFallback = new Map<string, { raw: string; expiresAt: number }>();
+  const memoryFallback = new Map<string, { raw: string; expiresAt: number; bytes: number }>();
+  // Redis-backed fallback copies are disposable; memory-only room snapshots are not.
+  const configuredBudget = Number(process.env.LOCAL_CACHE_MAX_BYTES ?? 32 * 1024 * 1024);
+  const cacheBudget = Number.isSafeInteger(configuredBudget) && configuredBudget > 0
+    ? Math.min(configuredBudget, 96 * 1024 * 1024) : 32 * 1024 * 1024;
+  let disposableBytes = 0;
+  let disposableCount = 0;
+  const protectedRoom = (key: string) => !redisUrl && key.startsWith("boundary:room:");
+  const memDelete = (key: string) => {
+    const entry = memoryFallback.get(key);
+    if (!entry) return;
+    if (!protectedRoom(key)) { disposableBytes -= entry.bytes; disposableCount--; }
+    memoryFallback.delete(key);
+  };
+  const sweepExpired = () => {
+    const now = Date.now();
+    for (const [key, entry] of memoryFallback) if (entry.expiresAt && entry.expiresAt <= now) memDelete(key);
+    for (const [key, value] of localLocks) if (value.until <= now) localLocks.delete(key);
+    for (const [key, value] of windows) if (value.until <= now) windows.delete(key);
+    for (const [key, expiry] of localRevoked) if (expiry <= now) localRevoked.delete(key);
+  };
   const windows = new Map<string, {count:number; until:number}>();
   const localLocks = new Map<string, { owner: string; until: number }>();
   const pendingTrades=new Map<string,string>();
@@ -85,26 +108,36 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     const entry = memoryFallback.get(key);
     if (!entry) return null;
     if (entry.expiresAt > 0 && Date.now() > entry.expiresAt) {
-      memoryFallback.delete(key);
+      memDelete(key);
       return null;
     }
     try {
-      return JSON.parse(entry.raw) as T;
+      const value = JSON.parse(entry.raw) as T;
+      memoryFallback.delete(key);
+      memoryFallback.set(key, entry);
+      return value;
     } catch {
       return null;
     }
   };
 
   const memSetRaw = (key: string, raw: string, ttlSeconds = 300) => {
-    if (!memoryFallback.has(key) && memoryFallback.size >= 500) {
-      const oldestKey = memoryFallback.keys().next().value;
-      if (oldestKey) memoryFallback.delete(oldestKey);
+    memDelete(key);
+    // Approximate JS string storage conservatively, including per-entry overhead.
+    const bytes = 2 * (key.length + raw.length) + 128;
+    if (!protectedRoom(key)) {
+      if (bytes > cacheBudget) return;
+      if (disposableBytes + bytes > cacheBudget || disposableCount >= 500) sweepExpired();
+      for (const oldestKey of memoryFallback.keys()) {
+        if (disposableBytes + bytes <= cacheBudget && disposableCount < 500) break;
+        if (!protectedRoom(oldestKey)) memDelete(oldestKey);
+      }
+      disposableBytes += bytes;
+      disposableCount++;
     }
-    memoryFallback.set(key, {
-      raw,
-      expiresAt: ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : 0,
-    });
+    memoryFallback.set(key, { raw, bytes, expiresAt: ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : 0 });
   };
+  const sweepTimer = setInterval(sweepExpired, 60_000).unref();
 
   const memSet=(key:string,value:unknown,ttlSeconds=300)=>memSetRaw(key,JSON.stringify(value),ttlSeconds);
 
@@ -122,7 +155,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         memSet(key, value, ttlSeconds);
       },
       async del(key: string) {
-        memoryFallback.delete(key);
+        memDelete(key);
       },
       async consumeRateLimit(key,max,windowMs) { return localLimit(key,max,windowMs); },
       async acquireLock(key, ownerToken, ttlMs) { return localAcquire(key, ownerToken, ttlMs, false); },
@@ -139,7 +172,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         return true;
       },
       async close() {
+        clearInterval(sweepTimer);
         memoryFallback.clear();
+        disposableBytes = 0;
+        disposableCount = 0;
         windows.clear();
         localLocks.clear();
         pendingTrades.clear();
@@ -200,6 +236,14 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async markPendingTrade(id,key,owner,value){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('EXISTS',KEYS[2])==1 then return 0 end; redis.call('SET',KEYS[2],ARGV[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner,JSON.stringify(value)))===1;},
     async clearPendingTrade(id,key,owner){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('DEL',KEYS[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner))===1;},
     async getSharedJson<T>(key:string){if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");const raw=await client.get(key);return raw?JSON.parse(raw) as T:null;},
+    async readRoomForMutation<T>(id: string, localVersion: number) {
+      if (!ready || client.status !== "ready") throw new Error("Shared coordination unavailable.");
+      const result = await client.eval(
+        "local p=redis.call('GET',KEYS[1]); if p then return {p,false} end; local v=redis.call('GET',KEYS[2]); if v and (cjson.decode(v).state.version or 0)>tonumber(ARGV[1]) then return {false,v} end; return {false,false}",
+        2, `boundary:trade-pending:${id}`, `boundary:room:${id}`, localVersion
+      ) as [string | null, string | null];
+      return { pending: result[0] ? JSON.parse(result[0]) as T : null, snapshot: result[1] ? JSON.parse(result[1]) as T : null };
+    },
     async getRoomSnapshotIfNewer<T>(key:string,localVersion:number){
       if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");
       // Version is read from the same JSON value atomically, avoiding an unsynchronized side key.
@@ -216,10 +260,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       if (ready && client.status === "ready") {
         try {
           const raw = await client.get(key);
-          if (raw) {
-            const remote = JSON.parse(raw) as T;
-            return remote;
-          }
+          if (raw !== null) return JSON.parse(raw) as T;
+          // A confirmed Redis miss must not resurrect a deleted shared room.
+          memDelete(key);
+          return null;
         } catch { /* fall back to local memory cache */ }
       }
       return memGet<T>(key);
@@ -239,7 +283,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       }
     },
     async del(key: string) {
-      memoryFallback.delete(key);
+      memDelete(key);
       if (ready && client.status === "ready") {
         try {
           await client.del(key);
@@ -320,25 +364,43 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     },
     async markRevoked(tokenId, ttlSeconds) {
       localMarkRevoked(tokenId, ttlSeconds);
-      if (ready && client.status === "ready" && tokenId) {
-        try {
-          await client.set("boundary:revoked:" + tokenId, "1", "EX", Math.max(60, ttlSeconds));
-        } catch { /* durable DB + local fallback active */ }
-      }
+      if (!tokenId) return;
+      if (!ready || client.status !== "ready") throw new Error("Shared revocation storage unavailable.");
+      // Never shorten a newer marker when a delayed restore races a fresh revoke.
+      await client.eval("local ttl=redis.call('TTL',KEYS[1]); if ttl~=-1 and ttl<tonumber(ARGV[1]) then redis.call('SET',KEYS[1],'1','EX',ARGV[1]) end; return 1",
+        1, "boundary:revoked:" + tokenId, Math.max(60, Math.ceil(ttlSeconds)));
     },
     async isRevoked(tokenId) {
       if (!tokenId) return false;
       if (localIsRevoked(tokenId)) return true;
-      if (ready && client.status === "ready") {
-        try {
-          const hit = await client.get("boundary:revoked:" + tokenId);
-          if (hit) {
-            localMarkRevoked(tokenId, 3600);
-            return true;
-          }
-        } catch { /* fallback */ }
+      if (!ready || client.status !== "ready") throw new Error("Shared revocation storage unavailable.");
+      const hit = await client.get("boundary:revoked:" + tokenId);
+      if (hit) localMarkRevoked(tokenId, 3600);
+      return Boolean(hit);
+    },
+    async readRevocationStatus(tokenId) {
+      if (tokenId && localIsRevoked(tokenId)) return "revoked";
+      if (!ready || client.status !== "ready") throw new Error("Shared revocation storage unavailable.");
+      const result = Number(await client.eval(
+        "if ARGV[1]~='' and redis.call('EXISTS',KEYS[1])==1 then return 1 end; if redis.call('EXISTS',KEYS[2])==1 then return 2 end; return 0",
+        2, "boundary:revoked:" + tokenId, "boundary:revocation-index:v1", tokenId));
+      if (result === 1) { localMarkRevoked(tokenId, 3600); return "revoked"; }
+      return result === 2 ? "ready" : "uninitialized";
+    },
+    async restoreRevocationIndex(owner, rows) {
+      if (!ready || client.status !== "ready") return false;
+      const lock = "boundary:revocation-index:restore-lock";
+      // A restart or expired restore lease invalidates every subsequent batch.
+      // Publish the readiness marker only after all durable rows have been loaded.
+      for (let offset = 0; offset < rows.length; offset += 128) {
+        const batch = rows.slice(offset, offset + 128);
+        const accepted = Number(await client.eval(
+          "if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; for i=2,#KEYS do local ttl=redis.call('TTL',KEYS[i]); local wanted=tonumber(ARGV[i]); if ttl~=-1 and ttl<wanted then redis.call('SET',KEYS[i],'1','EX',wanted) end end; return 1",
+          batch.length + 1, lock, ...batch.map(row => "boundary:revoked:" + row.tokenId), owner, ...batch.map(row => Math.max(60, Math.ceil(row.ttlSeconds)))));
+        if (accepted !== 1) return false;
       }
-      return false;
+      return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],'1'); return 1",
+        2, lock, "boundary:revocation-index:v1", owner)) === 1;
     },
     async ping() {
       if (!ready || client.status !== "ready") return false;
@@ -350,7 +412,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       }
     },
     async close() {
-      memoryFallback.clear();
+      clearInterval(sweepTimer);
+        memoryFallback.clear();
+        disposableBytes = 0;
+        disposableCount = 0;
       windows.clear();
       localLocks.clear();
       localRevoked.clear();

@@ -83,8 +83,7 @@ async function flushRoom(roomId: string): Promise<void> {
       await supabase.saveRoomSnapshot(roomId, snap, snap.state.status);
       if (dirty.get(roomId) === snap) dirty.delete(roomId);
       lastPersistError.delete(roomId);
-      // Once a completed auction is durably persisted to Supabase, clear Redis copy so Redis RAM stays lean.
-      if (snap.state.status === "complete") void cache.del("boundary:room:" + roomId);
+      // Keep shared state until its TTL expires; deleting here can race a coordinated writer.
     } catch {
       lastPersistError.set(roomId, Date.now());
       console.error("Room persistence failed:", roomId);
@@ -93,22 +92,24 @@ async function flushRoom(roomId: string): Promise<void> {
   inFlight.set(roomId, work);
   return work;
 }
-engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
+engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null, sharedCommitted = false) => {
   if (!snap) return;
   const isTest = Boolean(snap.state.settings.isTestRoom) || roomId === "TEST";
-  void cache.setJson("boundary:room:" + roomId, snap, isTest ? 3600 : snap.state.status==="complete"?1200:6 * 3600);
+  if (!sharedCommitted) void cache.setJson("boundary:room:" + roomId, snap, isTest ? 3600 : snap.state.status==="complete"?1200:6 * 3600);
   if (supabase.enabled && !isTest) {
     dirty.set(roomId, snap);
     if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
   }
 });
 engine.on("evict", (roomId: string) => {
-  dirty.delete(roomId);
-  lastPersistError.delete(roomId);
-  void cache.del("boundary:room:" + roomId);
+  // Residency is independent of durability. Never discard pending writes or a shared
+  // snapshot just because this worker no longer needs its local engine instance.
+  if (!dirty.has(roomId) && !inFlight.has(roomId)) lastPersistError.delete(roomId);
 });
 // Durable append-only audit event queue with non-blocking retry.
-const pendingEvents = new AuditQueue<EngineAuditEvent>();
+const pendingEvents = new AuditQueue<EngineAuditEvent>(event => Buffer.byteLength(JSON.stringify(event)));
+const configuredAuditBudget = Number(process.env.AUDIT_QUEUE_MAX_BYTES ?? 16 * 1024 * 1024);
+const auditQueueBudget = Number.isSafeInteger(configuredAuditBudget) && configuredAuditBudget > 0 ? configuredAuditBudget : 16 * 1024 * 1024;
 let eventFlushInFlight: Promise<void> | null = null;
 let failedEventWrites = 0;
 let nextEventRetryAt=0;
@@ -119,8 +120,19 @@ async function flushEvents(): Promise<void> {
     while (pendingEvents.length) {
       const next = pendingEvents.peek()!;
       try {
-        await supabase.appendRoomEvent(next);
-        pendingEvents.shift();
+        let acknowledged = 1;
+        const batch = pendingEvents.peekBatch(32, 512 * 1024);
+        if (batch.length > 1 && supabase.appendRoomEvents) {
+          try {
+            await supabase.appendRoomEvents(batch);
+            acknowledged = batch.length;
+          } catch {
+            // A rejected batch must not discard any row. The idempotent head
+            // retry allows earlier valid entries to progress independently.
+            await supabase.appendRoomEvent(next);
+          }
+        } else await supabase.appendRoomEvent(next);
+        for (let i = 0; i < acknowledged; i++) pendingEvents.shift();
         failedEventWrites = 0;
         nextEventRetryAt=0;
       } catch {
@@ -206,7 +218,8 @@ const coordinator = new RoomCoordinator({
   engine,
   cache,
   supabase,
-  canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
+  canMutate:()=>pendingEvents.length<1800 && pendingEvents.bytes<auditQueueBudget && dirty.size<500,
+  canEvict:(id)=>!dirty.has(id)&&!inFlight.has(id)&&!restoreInFlight.has(id)&&!(io?.sockets.adapter.rooms.get(id)?.size),
   onAuditEvent: (event) => {
     if (!supabase.enabled || event.roomId === "TEST" || engine.isTestRoom(event.roomId)) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
@@ -224,6 +237,7 @@ let io: Server;
 const resourceMonitor = new ResourceMonitor(
   () => ({ activeRooms: engine.listRoomIds().length, activeSockets: io?.engine?.clientsCount || 0 }),
   Boolean(env.cdnBaseUrl),
+  () => supabase.outboundBodyBytes?.() ?? 0,
 );
 app.use(resourceMonitor.middleware());
 app.use((_req, res, next) => {
@@ -238,7 +252,7 @@ app.use((_req, res, next) => {
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key"] }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key", "If-None-Match"], exposedHeaders: ["ETag", "X-Room-Server-Now"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",
@@ -300,9 +314,10 @@ io = new Server(httpServer, {
     if (typeof corsOrigin === "function") corsOrigin(origin, (error, allowed) => callback(error?.message ?? null, Boolean(allowed)));
     else callback(null, true);
   },
-  perMessageDeflate: { threshold: 2048 },
-  pingInterval: 15000,
-  pingTimeout: 8000,
+  perMessageDeflate: { threshold: 2048, serverNoContextTakeover: true, clientNoContextTakeover: true, concurrencyLimit: 4 },
+  httpCompression: { threshold: 2048 },
+  pingInterval: 25000,
+  pingTimeout: 20000,
 });
 
 await coordinator.init(io);

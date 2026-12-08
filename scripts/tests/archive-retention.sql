@@ -41,3 +41,60 @@ begin
  if not exists(select 1 from public.auction_purchases where room_id='TRADEQA' and player_id='qa1' and team_code='MI' and price_lakh=475) then raise exception 'atomic purchase projection missing'; end if;
 end $$;
 rollback;
+
+-- Forward reconciliation protects both RPC signatures and skips unchanged purchase updates.
+begin;
+do $$
+declare first jsonb:='{"state":{"roomId":"RECON01","version":1,"status":"active"},"purchases":[{"playerId":"qa2","playerName":"Test player","teamCode":"MI","priceLakh":475,"bidCount":1}]}'::jsonb;
+ next_snap jsonb;
+ before_tid tid;
+ after_tid tid;
+ report jsonb;
+begin
+ if not public.reserve_auction_room_code('RECON01') then raise exception 'reservation failed'; end if;
+ perform public.save_auction_snapshot('RECON01','active',first,14);
+ select ctid into strict before_tid from public.auction_purchases where room_id='RECON01' and player_id='qa2';
+ next_snap:=jsonb_set(first,'{state,version}','2');
+ perform public.save_auction_snapshot('RECON01','active',next_snap,14);
+ select ctid into strict after_tid from public.auction_purchases where room_id='RECON01' and player_id='qa2';
+ if before_tid is distinct from after_tid then raise exception 'unchanged purchase row rewritten'; end if;
+ perform public.save_auction_snapshot('RECON01','active',jsonb_set(next_snap,'{purchases,0,priceLakh}','999'));
+ if not exists(select 1 from public.auction_rooms where room_id='RECON01' and snapshot_json=next_snap) then raise exception 'legacy equal-version writer bypassed fence'; end if;
+ next_snap:=jsonb_set(jsonb_set(next_snap,'{state,version}','3'),'{purchases,0,teamCode}',to_jsonb('CSK'::text));
+ if not public.commit_trade_snapshot('RECON01',2,next_snap) then raise exception 'trade commit failed after reconciliation'; end if;
+ if not exists(select 1 from public.auction_purchases where room_id='RECON01' and player_id='qa2' and team_code='CSK') then raise exception 'changed purchase not projected'; end if;
+ update public.auction_rooms set updated_at=now()-interval '48 hours' where room_id='RECON01';
+ report:=public.compact_auction_storage(12);
+ if report->>'dryRun' is distinct from 'true' or coalesce((report->>'candidateStaleRooms')::bigint,0)<1 or report->>'deletedStaleRooms' is distinct from '0' then raise exception 'compaction not inspection-only'; end if;
+ if not exists(select 1 from public.auction_rooms where room_id='RECON01' and snapshot_json=next_snap) then raise exception 'compaction deleted unfinished room'; end if;
+ if not exists(select 1 from public.auction_room_codes where room_id='RECON01' and expired_at is null) then raise exception 'compaction removed reservation'; end if;
+ if public.reserve_auction_room_code('RECON01') then raise exception 'room code reused'; end if;
+end $$;
+rollback;
+
+-- Compact bid checkpoint must reconstruct the exact durable snapshot, reject
+-- stale/conflicting versions and never modify the ownership ledger.
+begin;
+do $$
+declare base jsonb:='{"state":{"roomId":"BIDQA01","status":"active","version":1,"paused":false,"currentAuction":{"player":{"id":"p1"},"status":"active","currentBidLakh":100},"events":[],"auctionBidCounts":{},"teams":[{"code":"CSK","purseLakh":12000}]},"purchases":[{"playerId":"p2","playerName":"Test","teamCode":"MI","priceLakh":200,"bidCount":1}],"queue":[{"id":"p1"}],"totalBids":0}'::jsonb;
+ patch jsonb:='{"version":2,"currentAuction":{"player":{"id":"p1"},"status":"active","currentBidLakh":125},"events":[{"id":"b1"}],"auctionBidCounts":{"CSK":1}}'::jsonb;
+ expected jsonb;
+ before_tid tid;
+ after_tid tid;
+begin
+ if not public.reserve_auction_room_code('BIDQA01') then raise exception 'reservation failed'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',base,14)<>'stored' then raise exception 'checked base failed'; end if;
+ select ctid into strict before_tid from public.auction_purchases where room_id='BIDQA01' and player_id='p2';
+ expected:=jsonb_set(jsonb_set(base,'{state}',(base->'state') || patch),'{totalBids}','1');
+ if not public.save_auction_bid_checkpoint('BIDQA01',1,2,patch,1) then raise exception 'compact save failed'; end if;
+ if not exists(select 1 from public.auction_rooms where room_id='BIDQA01' and snapshot_json=expected) then raise exception 'compact snapshot differs from full snapshot'; end if;
+ select ctid into strict after_tid from public.auction_purchases where room_id='BIDQA01' and player_id='p2';
+ if before_tid is distinct from after_tid then raise exception 'compact write touched purchases'; end if;
+ if public.save_auction_bid_checkpoint('BIDQA01',1,2,patch,1) then raise exception 'stale compact write accepted'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',expected,14)<>'stored' then raise exception 'lost-response full verification failed'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',base,14)<>'superseded' then raise exception 'old full checkpoint not fenced'; end if;
+ if public.save_auction_snapshot_checked('BIDQA01','active',jsonb_set(expected,'{totalBids}','99'),14)<>'conflict' then raise exception 'equal-version conflict not rejected'; end if;
+ if public.save_auction_bid_checkpoint('BIDQA01',2,3,jsonb_set(patch,'{version}','3') || '{"teams":[]}',2) then raise exception 'arbitrary state patch accepted'; end if;
+ if public.save_auction_bid_checkpoint('BIDQA01',2,3,jsonb_set(jsonb_set(patch,'{version}','3'),'{currentAuction,player,id}',to_jsonb('wrong'::text)),2) then raise exception 'different lot accepted'; end if;
+end $$;
+rollback;

@@ -163,7 +163,35 @@ export function registerSocketGateway(
       }
     });
 
-    const runWsAction = (fn: () => void, ack?: SocketAck,trade=false) => {
+    // A resync is a read of the already-authorized binding, not another presence join.
+    let resyncInFlight = false;
+    const resyncTimestamps: number[] = [];
+    socket.on("room:resync", async (_payload: { roomId?: string }, ack?: SocketAck) => {
+      const room = boundRoomId, pid = boundParticipantId, generation = joinGeneration;
+      if (!room || resyncInFlight || !allowBurst(resyncTimestamps, 5, 10000)) {
+        ack?.({ ok: false, error: "Room resynchronization unavailable; retry shortly." });
+        return;
+      }
+      resyncInFlight = true;
+      try {
+        const read = async () => {
+          if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
+          if (pid && coordinator && await coordinator.isTokenRevoked(pid)) throw new Error("Session revoked.");
+          if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
+          return engine.getState(room, pid || undefined);
+        };
+        const state = coordinator ? await coordinator.withRoomMutation(room, read) : await read();
+        if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) return;
+        socket.emit("room:state", state);
+        ack?.({ ok: true });
+      } catch (error) {
+        ack?.({ ok: false, error: getErrorMessage(error) });
+      } finally {
+        resyncInFlight = false;
+      }
+    });
+
+    const runWsAction = (fn: () => void, ack?: SocketAck,trade=false,bid=false) => {
       const room=boundRoomId,pid=boundParticipantId,generation=joinGeneration;
       const checkBinding=()=>{if(!room||!pid||room!==boundRoomId||pid!==boundParticipantId||generation!==joinGeneration||!socket.connected)throw new Error("Socket room or session changed.");};
       void (async () => {
@@ -177,7 +205,7 @@ export function registerSocketGateway(
           if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId, boundParticipantId))) throw new Error("Too many room actions.");
           const authorize=async()=>{checkBinding();if(coordinator&&await coordinator.isTokenRevoked(pid))throw new Error("Session revoked.");};
           const act=()=>{checkBinding();fn();};
-          if(coordinator){if(trade)await coordinator.withTradeMutation(room,act,authorize);else await coordinator.withRoomMutation(room,act,{authorize});}
+          if(coordinator){if(trade)await coordinator.withTradeMutation(room,act,authorize);else await coordinator.withRoomMutation(room,act,{authorize,bid});}
           else act();
           ack?.({ ok: true });
         } catch (error) {
@@ -197,7 +225,7 @@ export function registerSocketGateway(
       runWsAction(() => {
         if (typeof payload?.playerId !== "string" || typeof payload?.amountLakh !== "number" || !Number.isSafeInteger(payload.amountLakh)) throw new Error("Provide the current lot and bid price.");
         engine.bidRealtime(boundRoomId, String(payload?.teamCode || "").toUpperCase(), actorPid, {playerId:payload.playerId,amountLakh:payload.amountLakh});
-      }, ack);
+      }, ack,false,true);
     });
 
     socket.on("room:chat", (payload: { roomId?: string; participantId?: string; message?: string }, ack?: SocketAck) => {

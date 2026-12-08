@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canCompactBidCheckpoint, describeBidCheckpoint, type BidCheckpointBaseline } from "./bidCheckpoint.js";
 import type { ManifestPlayerRecord } from "../media/imageManifest.js";
 import type { Player, Purchase } from "../types.js";
 
@@ -12,8 +13,25 @@ export interface RoomAuditEventRow<T = unknown> {
   created_at: string;
 }
 
+export interface AuditEventWrite {
+  roomId: string;
+  version: number;
+  eventType: string;
+  actorSeat?: string | null;
+  payload: Record<string, unknown>;
+  snapshot?: unknown;
+}
+function eventRow(entry: AuditEventWrite) {
+  return {
+    event_key: createHash("sha256").update(JSON.stringify([entry.roomId,entry.version,entry.eventType,entry.actorSeat,entry.payload])).digest("hex"),
+    room_id: entry.roomId, version: entry.version, event_type: entry.eventType,
+    actor_seat: entry.actorSeat ?? null, payload_json: entry.payload, snapshot_json: entry.snapshot ?? null,
+  };
+}
+
 export interface SupabaseStore {
   enabled: boolean;
+  outboundBodyBytes?(): number;
   reserveRoomCode?(id: string): Promise<boolean>;
   loadArchive?<T>(id: string): Promise<{snapshot_json:T;completed_at:string;expires_at:string}|null>;
   cleanupArchives?(): Promise<string[]>;
@@ -22,14 +40,8 @@ export interface SupabaseStore {
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
   commitTradeSnapshot?(roomId:string,expectedVersion:number,snapshot:unknown):Promise<boolean>;
   loadRoomSnapshot<T>(roomId: string): Promise<T | null>;
-  appendRoomEvent(entry: {
-    roomId: string;
-    version: number;
-    eventType: string;
-    actorSeat?: string | null;
-    payload: Record<string, unknown>;
-    snapshot?: unknown;
-  }): Promise<void>;
+  appendRoomEvent(entry: AuditEventWrite): Promise<void>;
+  appendRoomEvents?(entries: AuditEventWrite[]): Promise<void>;
   loadRoomEvents<T = unknown>(roomId: string, afterVersion?: number, limit?: number): Promise<RoomAuditEventRow<T>[]>;
   revokeSession(record: {
     tokenId: string;
@@ -56,6 +68,14 @@ export interface SupabaseStore {
 export function createSupabaseStore(supabaseUrl: string, serviceKey: string): SupabaseStore {
   const enabled = Boolean(supabaseUrl && serviceKey);
   const restRoot = `${supabaseUrl}/rest/v1`;
+  const compactEnabled = process.env.ENABLE_COMPACT_BID_CHECKPOINTS === "true";
+  const bidBaselines = new Map<string, BidCheckpointBaseline>();
+  const rememberBaseline = (id: string, baseline?: BidCheckpointBaseline) => {
+    bidBaselines.delete(id);
+    if (!baseline) return;
+    if (bidBaselines.size >= 250) { const first = bidBaselines.keys().next().value; if (first !== undefined) bidBaselines.delete(first); }
+    bidBaselines.set(id, baseline);
+  };
 
   const headers = (prefer?: string): Record<string, string> => ({
     apikey: serviceKey,
@@ -64,6 +84,7 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     ...(prefer ? { Prefer: prefer } : {}),
   });
 
+  let outboundBodyBytes = 0;
   let lastSuccessAt: string | null = null;
   let lastErrorAt: string | null = null;
   const health = () => ({ lastSuccessAt, lastErrorAt });
@@ -71,6 +92,8 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     let error: unknown;
     for (let i = 0; i < 3; i++) {
       try {
+        // Logical outgoing request body bytes, including retries (not exact wire billing).
+        if (typeof init.body === "string") outboundBodyBytes += Buffer.byteLength(init.body);
         const response = await fetch(url, { ...init, signal: AbortSignal.timeout(3500) });
         if (response.ok) { lastSuccessAt = new Date().toISOString(); return response; }
         await response.body?.cancel();
@@ -117,6 +140,7 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
 
   return {
     enabled: true,
+    outboundBodyBytes: () => outboundBodyBytes,
     health,
     async reserveRoomCode(id) {
       const res=await checkedFetch(restRoot+'/rpc/reserve_auction_room_code',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:id})});
@@ -143,10 +167,42 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
       return (await response.json())===true;
     },
     async saveRoomSnapshot(roomId, snapshot, status) {
-      const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
-        method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: Math.max(7,Math.min(30,Number(process.env.AUCTION_ARCHIVE_RETENTION_DAYS)||14)) })
+      const retentionDays = Math.max(7,Math.min(30,Number(process.env.AUCTION_ARCHIVE_RETENTION_DAYS)||14));
+      // Legacy RPC remains the default until migration 007 and recovery verification
+      // have been completed in the target environment.
+      if (!compactEnabled) {
+        const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
+          method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: retentionDays })
+        });
+        await response.body?.cancel();
+        return;
+      }
+      const next = status === "active" ? describeBidCheckpoint(snapshot) : null;
+      const base = bidBaselines.get(roomId);
+      if (base && canCompactBidCheckpoint(base, next)) {
+        try {
+          const response = await checkedFetch(restRoot + "/rpc/save_auction_bid_checkpoint", {
+            method: "POST", headers: headers(), body: JSON.stringify({
+              p_room_id: roomId, p_base_version: base.version, p_version: next.version,
+              p_bid_state: next.bidState, p_total_bids: next.totalBids,
+            })
+          });
+          if (await response.json() === true) {
+            rememberBaseline(roomId, { version: next.version, invariantHash: next.invariantHash });
+            return;
+          }
+        } catch { /* Ambiguous or rejected compact writes must be verified by the full RPC. */ }
+      }
+      rememberBaseline(roomId);
+      const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot_checked", {
+        method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: retentionDays })
       });
-      await response.body?.cancel();
+      const outcome = await response.json();
+      if (outcome === "stored") {
+        if (next) rememberBaseline(roomId, { version: next.version, invariantHash: next.invariantHash });
+      } else if (outcome !== "superseded") {
+        throw new Error("Durable snapshot confirmation conflict.");
+      }
     },
 
     async loadRoomSnapshot<T>(roomId: string): Promise<T | null> {
@@ -168,17 +224,17 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
 
     async appendRoomEvent(entry) {
       const res = await checkedFetch(`${restRoot}/auction_room_events?on_conflict=event_key`, {
-        method: "POST",
-        headers: headers("resolution=ignore-duplicates,return=minimal"),
-        body: JSON.stringify({
-          event_key: createHash("sha256").update(JSON.stringify([entry.roomId,entry.version,entry.eventType,entry.actorSeat,entry.payload])).digest("hex"),
-          room_id: entry.roomId,
-          version: entry.version,
-          event_type: entry.eventType,
-          actor_seat: entry.actorSeat ?? null,
-          payload_json: entry.payload,
-          snapshot_json: entry.snapshot ?? null,
-        }),
+        method: "POST", headers: headers("resolution=ignore-duplicates,return=minimal"),
+        body: JSON.stringify(eventRow(entry)),
+      });
+      await res.body?.cancel();
+    },
+    async appendRoomEvents(entries) {
+      if (!entries.length) return;
+      if (entries.length > 64) throw new Error("Audit batch exceeds limit.");
+      const res = await checkedFetch(`${restRoot}/auction_room_events?on_conflict=event_key`, {
+        method: "POST", headers: headers("resolution=ignore-duplicates,return=minimal"),
+        body: JSON.stringify(entries.map(eventRow)),
       });
       await res.body?.cancel();
     },

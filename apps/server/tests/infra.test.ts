@@ -6,6 +6,7 @@ import { AuctionEngine } from "../src/auction/engine.js";
 import { isSafeWebhookUrl } from "../src/auction/rules.js";
 import { buildCorsOriginChecker, type ServerEnv } from "../src/infra/env.js";
 import { createCacheClient } from "../src/infra/redisCache.js";
+import { RoomCoordinator } from "../src/infra/roomCoordinator.js";
 import { createSupabaseStore } from "../src/infra/supabaseStore.js";
 import type { AuctionSnapshot } from "../src/types.js";
 
@@ -197,4 +198,117 @@ test("memory rate limiter has a fixed window and isolates keys",async()=>{
   assert.equal(await cache.consumeRateLimit("a",2,10000),false);
   assert.equal(await cache.consumeRateLimit("b",2,10000),true);
   await cache.close();
+});
+
+test("byte-budgeted disposable cache preserves authoritative memory-mode room snapshots", async () => {
+  const previous = process.env.LOCAL_CACHE_MAX_BYTES;
+  process.env.LOCAL_CACHE_MAX_BYTES = "1024";
+  const cache = await createCacheClient("");
+  try {
+    await cache.setJson("boundary:room:KEEP", { value: "x".repeat(2048) });
+    await cache.setJson("one", { value: "a".repeat(200) });
+    await cache.setJson("two", { value: "b".repeat(200) });
+    assert.equal(await cache.getJson("one"), null);
+    assert.ok(await cache.getJson("two"));
+    assert.ok(await cache.getJson("boundary:room:KEEP"));
+    await cache.setJson("oversized", { value: "x".repeat(1000) });
+    assert.equal(await cache.getJson("oversized"), null);
+    assert.ok(await cache.getJson("two"));
+  } finally {
+    await cache.close();
+    if (previous === undefined) delete process.env.LOCAL_CACHE_MAX_BYTES;
+    else process.env.LOCAL_CACHE_MAX_BYTES = previous;
+  }
+});
+
+test("staged bid does not change authoritative state or emit until commit", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.createRoom("STAGE1", { bidTimerSeconds: 10, startingPurseLakh: 12000,
+    bidIncrementLakh: 25, maxSquadSize: 25, maxOverseasPlayers: 8, auctionMode: "quick",
+    bidIncrementMode: "ipl", autoAdvanceSeconds: 0, aiBotsEnabled: false });
+  engine.joinRoom("STAGE1", { participantId: "host", managerName: "Host", teamCode: "CSK" });
+  engine.start("STAGE1", SYSTEM_ACTOR);
+  const before = engine.getRoomVersion("STAGE1");
+  let ticks = 0, audits = 0;
+  engine.on("bidTick", () => ticks++);
+  engine.on("auditEvent", (event) => { if (event.eventType === "BID_PLACED") audits++; });
+  const lot = engine.getState("STAGE1").currentAuction!;
+  const prepared = engine.prepareBidMutation("STAGE1", () => engine.bidRealtime("STAGE1", "CSK", "host", { playerId: lot.player.id, amountLakh: lot.nextBidLakh! }));
+  assert.equal(engine.getRoomVersion("STAGE1"), before);
+  assert.equal(engine.getState("STAGE1").currentAuction?.highestTeamCode, null);
+  assert.equal(ticks, 0);
+  assert.equal(audits, 0);
+  engine.commitPreparedBid(prepared);
+  assert.equal(engine.getRoomVersion("STAGE1"), before + 1);
+  assert.equal(engine.getState("STAGE1").currentAuction?.highestTeamCode, "CSK");
+  assert.equal(ticks, 1);
+  assert.equal(audits, 1);
+  assert.throws(() => engine.commitPreparedBid(prepared), /Room changed/);
+});
+
+test("coordinated general mutations isolate uncommitted state, roll back on Redis failure, and postChat skips full update", async () => {
+  const engine = new AuctionEngine(snapshot);
+  const cache = await createCacheClient("");
+  const supabase = createSupabaseStore("", "");
+  let failCommit = false;
+  cache.commitRoomSnapshot = async (_key, _lockKey, _owner, value, ttl) => {
+    if (failCommit) return false;
+    await cache.setJson(_key, value, ttl);
+    return true;
+  };
+  const coordinator = new RoomCoordinator({ engine, cache, supabase });
+  let updates = 0, chats = 0, persists = 0;
+  engine.on("update", () => updates++);
+  engine.on("chat", () => chats++);
+  engine.on("persist", (_id, _snap, sharedCommitted) => { if (sharedCommitted) persists++; });
+
+  try {
+    failCommit = true;
+    await assert.rejects(
+      () => coordinator.withRoomMutation("FAIL01", () => engine.createRoom("FAIL01", {
+        bidTimerSeconds: 10, startingPurseLakh: 12000, bidIncrementLakh: 25,
+        maxSquadSize: 25, maxOverseasPlayers: 8, auctionMode: "quick",
+        bidIncrementMode: "ipl", autoAdvanceSeconds: 0, aiBotsEnabled: false,
+      }), { skipPreRead: true }),
+      /Shared state confirmation failed/,
+    );
+    assert.equal(engine.hasRoom("FAIL01"), false);
+    assert.equal(updates, 0);
+    assert.equal(persists, 0);
+
+    failCommit = false;
+    await coordinator.withRoomMutation("GEN01", () => {
+      engine.createRoom("GEN01", {
+        bidTimerSeconds: 10, startingPurseLakh: 12000, bidIncrementLakh: 25,
+        maxSquadSize: 25, maxOverseasPlayers: 8, auctionMode: "quick",
+        bidIncrementMode: "ipl", autoAdvanceSeconds: 0, aiBotsEnabled: false,
+      });
+      return engine.joinRoom("GEN01", { participantId: "host", managerName: "Host", teamCode: "CSK" });
+    }, { skipPreRead: true });
+    assert.equal(engine.hasRoom("GEN01"), true);
+    assert.equal(persists, 1);
+
+    const beforeStartVersion = engine.getRoomVersion("GEN01");
+    const updatesBeforeFail = updates;
+    failCommit = true;
+    await assert.rejects(
+      () => coordinator.withRoomMutation("GEN01", () => engine.start("GEN01", "host")),
+      /Shared state confirmation failed/,
+    );
+    assert.equal(engine.getRoomVersion("GEN01"), beforeStartVersion);
+    assert.equal(engine.getState("GEN01").status, "waiting");
+    assert.equal(updates, updatesBeforeFail);
+
+    failCommit = false;
+    await coordinator.withRoomMutation("GEN01", () => engine.start("GEN01", "host"));
+    assert.equal(engine.getState("GEN01").status, "active");
+
+    const updatesBeforeChat = updates;
+    await coordinator.withRoomMutation("GEN01", () => engine.postChat("GEN01", "host", "Good luck!"));
+    assert.equal(chats, 1);
+    assert.equal(updates, updatesBeforeChat);
+  } finally {
+    await coordinator.close();
+    await cache.close();
+  }
 });

@@ -36,6 +36,8 @@ export interface ResourceSnapshot {
     outBytes: number;
     httpRequests: number;
     wsBroadcastBytes: number;
+    supabaseRequestBodyBytes: number;
+    measurement: "logical-payload-estimate";
   };
   renderFreeTier: RenderFreeTierStatus;
   cloudflareOffload: string[];
@@ -46,7 +48,8 @@ const MAX_HISTORY = 60;
 const RENDER_RAM_LIMIT_MB = 512;
 const RENDER_RAM_WARN_MB = 384;
 const RENDER_RAM_CRIT_MB = 460;
-const RENDER_OUTBOUND_MONTHLY_GB = 100;
+const configuredOutboundGb = Number(process.env.RENDER_OUTBOUND_MONTHLY_GB ?? 5);
+const RENDER_OUTBOUND_MONTHLY_GB = Number.isFinite(configuredOutboundGb) && configuredOutboundGb > 0 ? configuredOutboundGb : 5;
 const SECONDS_PER_MONTH = 30 * 24 * 3600;
 
 export class ResourceMonitor {
@@ -69,6 +72,7 @@ export class ResourceMonitor {
   constructor(
     private readonly statsProvider?: () => { activeRooms: number; activeSockets: number },
     private readonly cdnConfigured = false,
+    private readonly supabaseOutboundBytes: () => number = () => 0,
   ) {
     this.elDelay = monitorEventLoopDelay({ resolution: 20 });
     this.elDelay.enable();
@@ -156,7 +160,9 @@ export class ResourceMonitor {
     const eventLoopP95Ms = Number((p95Ns / 1e6).toFixed(2));
 
     const inDelta = Math.max(0, this.totalInBytes - this.lastInBytes);
-    const outDelta = Math.max(0, this.totalOutBytes - this.lastOutBytes);
+    const supabaseBytes = this.supabaseOutboundBytes();
+    const logicalOutboundBytes = this.totalOutBytes + supabaseBytes;
+    const outDelta = Math.max(0, logicalOutboundBytes - this.lastOutBytes);
     const elapsedSec = elapsedMs / 1000;
     const inBytesPerSec = Math.round(inDelta / elapsedSec);
     const outBytesPerSec = Math.round(outDelta / elapsedSec);
@@ -180,14 +186,14 @@ export class ResourceMonitor {
       this.lastSampleAt = now;
       this.lastCpu = process.cpuUsage();
       this.lastInBytes = this.totalInBytes;
-      this.lastOutBytes = this.totalOutBytes;
+      this.lastOutBytes = logicalOutboundBytes;
       this.elDelay.reset();
       this.history.push(sample);
       if (this.history.length > MAX_HISTORY) this.history.shift();
     }
 
-    const avgOutRate = outBytesPerSec > 0 ? outBytesPerSec : Math.round(this.totalOutBytes / Math.max(1, (now - this.startedAt) / 1000));
-    const projectedMonthlyOutboundGb = Number(((avgOutRate * SECONDS_PER_MONTH) / (1024 ** 3)).toFixed(2));
+    const avgOutRate = logicalOutboundBytes / Math.max(1, (now - this.startedAt) / 1000);
+    const projectedMonthlyOutboundGb = Number(((avgOutRate * SECONDS_PER_MONTH) / 1e9).toFixed(2));
 
     const warnings: string[] = [];
     let status: RenderFreeTierStatus["status"] = "ok";
@@ -202,19 +208,19 @@ export class ResourceMonitor {
       if (status === "ok") status = "warn";
       warnings.push(`High CPU (${cpuPct}%) or event-loop delay (${eventLoopP95Ms} ms).`);
     }
-    if (projectedMonthlyOutboundGb >= 95) {
+    if (projectedMonthlyOutboundGb >= RENDER_OUTBOUND_MONTHLY_GB * 0.95) {
       status = "critical";
-      warnings.push(`Projected outbound traffic (${projectedMonthlyOutboundGb} GB/mo) nears Render 100 GB/mo free cap.`);
-    } else if (projectedMonthlyOutboundGb >= 75) {
+      warnings.push(`Projected outbound traffic (${projectedMonthlyOutboundGb} GB/mo) nears the configured ${RENDER_OUTBOUND_MONTHLY_GB} GB/mo budget (logical estimate).`);
+    } else if (projectedMonthlyOutboundGb >= RENDER_OUTBOUND_MONTHLY_GB * 0.75) {
       if (status === "ok") status = "warn";
-      warnings.push(`Projected outbound traffic (${projectedMonthlyOutboundGb} GB/mo) exceeds 75% of Render 100 GB/mo free cap.`);
+      warnings.push(`Projected outbound traffic (${projectedMonthlyOutboundGb} GB/mo) exceeds 75% of the configured ${RENDER_OUTBOUND_MONTHLY_GB} GB/mo budget (logical estimate).`);
     }
 
     const cloudflareOffload: string[] = [];
     if (!this.cdnConfigured) {
       cloudflareOffload.push("Set CDN_BASE_URL to Cloudflare R2/Worker so /player-images/* bypasses Render bandwidth.");
     }
-    cloudflareOffload.push("Proxy /api/players, /api/teams, and /api/dashboard behind Cloudflare CDN Cache Rules (15s-30s TTL).");
+    cloudflareOffload.push("Cache only verified public endpoints (e.g. /api/teams and /api/dashboard); never cache authenticated /api/players or room state at the shared edge.");
     cloudflareOffload.push("Use Cloudflare Turnstile / rate limiting on /api/rooms POST if bot traffic spikes.");
 
     return {
@@ -222,7 +228,9 @@ export class ResourceMonitor {
       current: sample,
       totals: {
         inBytes: this.totalInBytes,
-        outBytes: this.totalOutBytes,
+        outBytes: logicalOutboundBytes,
+        supabaseRequestBodyBytes: supabaseBytes,
+        measurement: "logical-payload-estimate",
         httpRequests: this.totalHttpRequests,
         wsBroadcastBytes: this.totalWsBroadcastBytes,
       },
@@ -233,7 +241,7 @@ export class ResourceMonitor {
           ramMb: RENDER_RAM_LIMIT_MB,
           ramWarnMb: RENDER_RAM_WARN_MB,
           outboundMonthlyGb: RENDER_OUTBOUND_MONTHLY_GB,
-          avgOutboundKbpsCap: Number(((RENDER_OUTBOUND_MONTHLY_GB * 1024 ** 3) / SECONDS_PER_MONTH / 1024).toFixed(1)),
+          avgOutboundKbpsCap: Number(((RENDER_OUTBOUND_MONTHLY_GB * 1e9) / SECONDS_PER_MONTH / 1024).toFixed(1)),
         },
         warnings,
         projectedMonthlyOutboundGb,

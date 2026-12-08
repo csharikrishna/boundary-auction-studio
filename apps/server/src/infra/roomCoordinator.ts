@@ -29,7 +29,13 @@ export class RoomCoordinator {
   beginDrain(): void { this.draining=true; }
   async waitForMutations(): Promise<void> { await Promise.allSettled([...this.localChains.values()]); }
   private localChains = new Map<string, Promise<unknown>>();
+  private queuedByRoom = new Map<string, number>();
+  private queuedMutations = 0;
+  // Admission limits bound retained command closures during contention or storage outages.
+  private readonly maxQueuedPerRoom = 32;
+  private readonly maxQueuedTotal = 512;
   private revokedTokens = new Set<string>();
+  private revocationRestore: Promise<void> | null = null;
   private tickLeasesUntil = new Map<string, number>();
   private tickBusyRooms = new Set<string>();
   private unsubscribeFanout: (() => Promise<void>) | null = null;
@@ -42,6 +48,7 @@ export class RoomCoordinator {
       supabase: SupabaseStore;
       instanceId?: string;
       canMutate?:()=>boolean;
+      canEvict?: (roomId: string) => boolean;
       onAuditEvent?: (event: EngineAuditEvent) => void;
     },
   ) {
@@ -49,14 +56,51 @@ export class RoomCoordinator {
     deps.engine.on("evict",(id:string)=>this.tickLeasesUntil.delete(id));
   }
 
+  private async ensureRevocationIndex(): Promise<void> {
+    const { cache, supabase } = this.deps;
+    if (!supabase.enabled || !cache.readRevocationStatus || !cache.restoreRevocationIndex) return;
+    if (this.revocationRestore) return this.revocationRestore;
+    const work = async () => {
+      if (await cache.readRevocationStatus!("") === "ready") return;
+      const lock = "boundary:revocation-index:restore-lock";
+      const owner = randomUUID();
+      const deadline = Date.now() + 2000;
+      do {
+        if (await cache.acquireLock(lock, owner, 30000)) {
+          try {
+            if (await cache.readRevocationStatus!("") === "ready") return;
+            const active = await supabase.loadActiveRevokedSessions();
+            const rows = active.map(row => ({
+              tokenId: row.token_id,
+              ttlSeconds: Math.ceil((Date.parse(row.expires_at) - Date.now()) / 1000),
+            })).filter(row => row.ttlSeconds > 0);
+            if (!await cache.restoreRevocationIndex!(owner, rows)) throw new Error("Revocation restore lease lost.");
+            return;
+          } finally { await cache.releaseLock(lock, owner); }
+        }
+        if (await cache.readRevocationStatus!("") === "ready") return;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      } while (Date.now() < deadline);
+      throw new Error("Revocation index is restoring; retry shortly.");
+    };
+    this.revocationRestore = work().finally(() => { this.revocationRestore = null; });
+    return this.revocationRestore;
+  }
+
   async init(io?: Server): Promise<void> {
     const { engine, cache, supabase } = this.deps;
     if (supabase.enabled) {
       try {
-        const active = await supabase.loadActiveRevokedSessions();
-        for (const row of active) {
-          this.revokedTokens.add(row.token_id);
-          await cache.markRevoked(row.token_id, 24 * 3600);
+        if (cache.readRevocationStatus && cache.restoreRevocationIndex) {
+          await this.ensureRevocationIndex();
+        } else {
+          const active = await supabase.loadActiveRevokedSessions();
+          for (const row of active) {
+            const ttl = Math.ceil((Date.parse(row.expires_at) - Date.now()) / 1000);
+            if (ttl <= 0) continue;
+            this.revokedTokens.add(row.token_id);
+            await cache.markRevoked(row.token_id, ttl);
+          }
         }
       } catch (err) {
         console.warn("Could not preload revoked sessions:", err instanceof Error ? err.message : err);
@@ -120,6 +164,8 @@ export class RoomCoordinator {
         reason,
         expiresAt,
       });
+      // Reassert after durable acknowledgement in case Redis restarted during the DB write.
+      await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
     }
     for (const cb of this.onLocalRevokeCallbacks) cb(tokenId, reason);
     await this.publishFanout("revoke", roomId, { tokenId, reason });
@@ -129,6 +175,17 @@ export class RoomCoordinator {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return false;
     if (this.revokedTokens.has(tokenId)) return true;
+    const { cache, supabase } = this.deps;
+    if (supabase.enabled && cache.readRevocationStatus && cache.restoreRevocationIndex) {
+      let status = await cache.readRevocationStatus(tokenId);
+      if (status === "uninitialized") {
+        await this.ensureRevocationIndex();
+        status = await cache.readRevocationStatus(tokenId);
+      }
+      if (status === "uninitialized") throw new Error("Revocation index unavailable.");
+      if (status === "revoked") { this.revokedTokens.add(tokenId); return true; }
+      return false;
+    }
     if (await this.deps.cache.isRevoked(tokenId)) {
       this.revokedTokens.add(tokenId);
       return true;
@@ -139,7 +196,7 @@ export class RoomCoordinator {
           this.revokedTokens.add(tokenId);
           return true;
         }
-      } catch { /* degrade safely when DB check fails transiently */ }
+      } catch { throw new Error("Durable revocation verification unavailable."); }
     }
     return false;
   }
@@ -152,27 +209,39 @@ export class RoomCoordinator {
   async withRoomMutation<T>(
     roomId: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
     if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
     if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
     if(this.draining) throw new Error("Server is restarting; retry shortly.");
     const id = roomId.trim().toUpperCase();
     if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
+    const queued = this.queuedByRoom.get(id) ?? 0;
+    if (queued >= this.maxQueuedPerRoom || this.queuedMutations >= this.maxQueuedTotal) {
+      throw new Error("Server is busy; wait for current actions to complete.");
+    }
+    this.queuedByRoom.set(id, queued + 1);
+    this.queuedMutations++;
     const prev = this.localChains.get(id) || Promise.resolve();
-    const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn, opts));
+    const task = prev.catch(() => undefined).then(() => {
+      if (this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+      return this.runLockedMutation(id, fn, opts);
+    });
     this.localChains.set(id, task);
     try {
       return await task;
     } finally {
       if (this.localChains.get(id) === task) this.localChains.delete(id);
+      const remaining = (this.queuedByRoom.get(id) ?? 1) - 1;
+      if (remaining > 0) this.queuedByRoom.set(id, remaining); else this.queuedByRoom.delete(id);
+      this.queuedMutations--;
     }
   }
 
   private async runLockedMutation<T>(
     id: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
@@ -196,7 +265,10 @@ export class RoomCoordinator {
       if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
       // Shared recovery barrier: a different node must not overwrite a committed trade
       // if its original worker crashed before advancing the Redis snapshot.
-      const pending=await this.deps.cache.getPendingTrade?.<PersistedRoomSnapshot>(id);
+      const sharedRead = !opts?.skipPreRead && this.deps.cache.readRoomForMutation
+        ? await this.deps.cache.readRoomForMutation<PersistedRoomSnapshot>(id, this.deps.engine.getRoomVersion(id))
+        : undefined;
+      const pending = sharedRead ? sharedRead.pending : await this.deps.cache.getPendingTrade?.<PersistedRoomSnapshot>(id);
       if(pending){
         const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
         if(!isDeepStrictEqual(stored,pending))throw new Error("Trade outcome is uncertain. Room requires storage recovery before further mutations.");
@@ -210,7 +282,7 @@ export class RoomCoordinator {
       if (!opts?.skipPreRead) {
         const key=`boundary:room:${id}`;
         const localVersion=this.deps.engine.getRoomVersion(id);
-        const sharedSnap=this.deps.cache.getRoomSnapshotIfNewer
+        const sharedSnap=sharedRead && !pending ? sharedRead.snapshot : this.deps.cache.getRoomSnapshotIfNewer
           ? await this.deps.cache.getRoomSnapshotIfNewer<PersistedRoomSnapshot>(key,localVersion)
           : this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(key) : await this.deps.cache.getJson<PersistedRoomSnapshot>(key);
         if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
@@ -251,10 +323,23 @@ export class RoomCoordinator {
           throw new Error("Trade outcome requires storage recovery. Check room status; do not submit a new transaction.");
         }
       }
-      const before=this.deps.engine.getRoomVersion(id);
-      const result=await fn();
-      const changed=this.deps.engine.getRoomVersion(id)!==before;
-      const updated=changed?this.deps.engine.exportRoomSnapshot(id):null;
+      if (opts?.bid) {
+        const prepared = this.deps.engine.prepareBidMutation(id, fn as () => T);
+        const snapshot = prepared.snapshot;
+        const key = `boundary:room:${id}`;
+        const ttl = snapshot.state.settings.isTestRoom || id === "TEST" ? 3600 : 6 * 3600;
+        if (this.deps.cache.commitRoomSnapshot) {
+          if (!await this.deps.cache.commitRoomSnapshot(key, lockKey, lockToken, snapshot, ttl)) {
+            throw new Error("Bid confirmation uncertain; refresh before retrying.");
+          }
+        } else {
+          await this.deps.cache.setJson(key, snapshot, ttl);
+        }
+        this.deps.engine.commitPreparedBid(prepared);
+        return prepared.result;
+      }
+      const prepared = this.deps.engine.prepareGeneralMutation(id, fn as () => T);
+      const updated = prepared.snapshot;
       if (updated) {
         // Finalization must reach durable storage before reporting success.
         if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
@@ -262,7 +347,8 @@ export class RoomCoordinator {
         if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,updated,ttl))throw new Error("Shared state confirmation failed; refresh before retrying.");}
         else await this.deps.cache.setJson(`boundary:room:${id}`,updated,ttl);
       }
-      return result;
+      this.deps.engine.commitPreparedGeneral(prepared, Boolean(updated));
+      return prepared.result;
     } finally {
       await this.deps.cache.releaseLock(lockKey, lockToken);
     }
@@ -297,7 +383,20 @@ export class RoomCoordinator {
         }
       })();
     }
-    if(this.localChains.size===0)this.deps.engine.sweepIdleRooms(now);
+    if(this.localChains.size===0){
+      const autoPauseIds: string[] = [];
+      this.deps.engine.sweepIdleRooms(now, {
+        canEvict: (id) => !this.blockedTradeRooms.has(id) && !this.tickBusyRooms.has(id) && (this.deps.canEvict?.(id) ?? true),
+        deferAutoPause: true,
+        autoPauseIds,
+      });
+      for (const id of autoPauseIds) {
+        if (!this.tickBusyRooms.has(id)) {
+          this.tickBusyRooms.add(id);
+          void this.withRoomMutation(id, () => this.deps.engine.pauseIdleRoom(id, Date.now())).catch(() => undefined).finally(() => this.tickBusyRooms.delete(id));
+        }
+      }
+    }
   }
 
   async close(): Promise<void> {

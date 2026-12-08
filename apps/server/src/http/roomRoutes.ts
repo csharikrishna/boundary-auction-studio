@@ -76,7 +76,7 @@ export function registerRoomRoutes(
   },
 ): void {
   const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator, flushRoom } = deps;
-  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean }): Promise<T> =>
+  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean; bid?: boolean }): Promise<T> =>
     coordinator ? coordinator.withRoomMutation(roomId, fn, opts) : fn();
   const ensureRoom = async (rawRoomId: string | string[] | undefined) => {
     const roomId = String(rawRoomId || "");
@@ -84,6 +84,8 @@ export function registerRoomRoutes(
     return roomId;
   };
   const localIdempotency = new Map<string, { expiresAt: number; fingerprint:string; payload: Record<string, unknown> }>();
+
+  app.get("/health/live", (_req, res) => { res.setHeader("Cache-Control", "no-store"); res.status(204).end(); });
 
   app.get("/health", asyncRoute(async (_req, res) => {
     const cacheAlive = cache.mode === "redis" ? await cache.ping() : true;
@@ -240,7 +242,17 @@ export function registerRoomRoutes(
     if (engine.hasRoom(roomId) && !hasRoomAccess(roomId, req, validPid)) {
       return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
     }
-    try { res.json(engine.getState(roomId, validPid)); }
+    try {
+      const state = engine.getState(roomId, validPid);
+      // Hash the authorized representation, not only its version: restored state
+      // and viewer-specific fields can differ even at the same version.
+      const { serverNow, ...stableState } = state;
+      const etag = `W/"room-${createHash("sha256").update(JSON.stringify(stableState)).digest("hex")}"`;
+      res.setHeader("ETag", etag);
+      res.setHeader("X-Room-Server-Now", String(serverNow ?? Date.now()));
+      if (req.headers["if-none-match"] === etag) return res.status(304).end();
+      res.json(state);
+    }
     catch (error) { res.status(404).json({ error: getErrorMessage(error) }); }
   }));
 
@@ -270,7 +282,7 @@ export function registerRoomRoutes(
         limit: Math.min(24, Math.max(1, Number(req.query.limit || 24))),
         offset: Math.max(0, Number(req.query.offset || 0)),
       };
-      const poolVer = engine.getState(roomId, validPid).poolVersion || 1;
+      const poolVer = engine.getPoolVersion(roomId);
       const etag = `W/"pool-${roomId.toUpperCase()}-${poolVer}-${createHash("sha1").update(JSON.stringify(poolOpts)).digest("hex").slice(0, 10)}"`;
       res.setHeader("ETag", etag);
       if (req.headers["if-none-match"] === etag) {
@@ -592,7 +604,7 @@ export function registerRoomRoutes(
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "teamCode is required." });
     const pid = await readValidParticipantId(req);
-    try { res.json(await runMutate(String(req.params.roomId), () => engine.bid(String(req.params.roomId), parsed.data.teamCode, pid, { playerId: parsed.data.playerId, amountLakh: parsed.data.amountLakh }))); }
+    try { res.json(await runMutate(String(req.params.roomId), () => engine.bid(String(req.params.roomId), parsed.data.teamCode, pid, { playerId: parsed.data.playerId, amountLakh: parsed.data.amountLakh }), {bid:true})); }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
   app.post("/api/rooms/:roomId/next", asyncRoute(async (req, res) => {

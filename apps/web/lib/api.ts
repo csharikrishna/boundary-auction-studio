@@ -76,7 +76,48 @@ export class ApiError extends Error {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Private, tab-local conditional response cache. Never share credentials or data at the CDN.
+const poolValidators = new Map<string, { etag: string; body: string; bytes: number }>();
+const inFlightGets = new Map<string, Promise<unknown>>();
+let poolValidatorBytes = 0;
+const poolValidatorBudget = 2 * 1024 * 1024;
+function removePoolValidator(key: string) {
+  const previous = poolValidators.get(key);
+  if (previous) poolValidatorBytes -= previous.bytes;
+  poolValidators.delete(key);
+}
+function savePoolValidator(key: string, etag: string, body: string) {
+  removePoolValidator(key);
+  const bytes = 2 * (key.length + etag.length + body.length) + 128;
+  if (bytes > poolValidatorBudget) return;
+  while (poolValidators.size >= 48 || poolValidatorBytes + bytes > poolValidatorBudget) {
+    const oldest = poolValidators.keys().next().value;
+    if (oldest === undefined) break;
+    removePoolValidator(oldest);
+  }
+  poolValidators.set(key, { etag, body, bytes });
+  poolValidatorBytes += bytes;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method || "GET").toUpperCase();
+  if (method === "GET" && typeof window !== "undefined" && !init?.signal) {
+    const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
+    const pid = roomMatch ? window.localStorage.getItem(`boundary-pid-${decodeURIComponent(roomMatch[1]).toUpperCase()}`) || "" : "";
+    const access = roomMatch ? window.sessionStorage.getItem(`boundary-access-${decodeURIComponent(roomMatch[1]).toUpperCase()}`) || "" : "";
+    const dedupKey = `${resolveApiUrl()}|${path}|${pid}|${access}`;
+    const active = inFlightGets.get(dedupKey);
+    if (active) return active as Promise<T>;
+    const promise = executeRequest<T>(path, init).finally(() => {
+      if (inFlightGets.get(dedupKey) === promise) inFlightGets.delete(dedupKey);
+    });
+    inFlightGets.set(dedupKey, promise);
+    return promise;
+  }
+  return executeRequest<T>(path, init);
+}
+
+async function executeRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
   const maxAttempts = method === "GET" ? 3 : 1;
   let lastError: unknown;
@@ -92,13 +133,27 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         const access = window.sessionStorage.getItem(`boundary-access-${roomKey}`);
         if (access) pidHeaders["x-room-access"] = access;
       }
+      const headers = new Headers({ "Content-Type": "application/json", ...pidHeaders });
+      new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
+      const isRoomRead = /^\/api\/rooms\/[^/?#]+$/i.test(path);
+      const poolKey = method === "GET" && typeof window !== "undefined" && (isRoomRead || /^\/api\/rooms\/[^/?#]+\/pool(?:\?|$)/i.test(path))
+        ? JSON.stringify([resolveApiUrl(), path, headers.get("x-participant-id"), headers.get("x-room-access")]) : "";
+      const cached = poolKey ? poolValidators.get(poolKey) : undefined;
+      if (cached) headers.set("If-None-Match", cached.etag);
       const response = await fetch(`${resolveApiUrl()}${path}`, {
         ...init,
-        headers: { "Content-Type": "application/json", ...pidHeaders, ...(init?.headers || {}) },
+        headers,
         cache: "no-store",
         signal: init?.signal ?? AbortSignal.timeout(10000),
       });
+      if (response.status === 304 && cached) {
+        const parsed = JSON.parse(cached.body);
+        const serverNow = Number(response.headers.get("X-Room-Server-Now"));
+        if (isRoomRead && Number.isFinite(serverNow) && serverNow > 0) parsed.serverNow = serverNow;
+        return parsed as T;
+      }
       if (!response.ok) {
+        if (poolKey && (response.status === 401 || response.status === 403 || response.status === 404)) removePoolValidator(poolKey);
         if (method === "GET" && (response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
           await sleep(450 * attempt);
           continue;
@@ -108,6 +163,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
           requiresPasscode: Boolean(body.requiresPasscode),
           revoked: Boolean(body.revoked),
         });
+      }
+      if (poolKey) {
+        const body = await response.text();
+        const parsed = JSON.parse(body) as T;
+        const etag = response.headers.get("ETag");
+        if (etag) savePoolValidator(poolKey, etag, body); else removePoolValidator(poolKey);
+        return parsed;
       }
       return response.json() as Promise<T>;
     } catch (error) {

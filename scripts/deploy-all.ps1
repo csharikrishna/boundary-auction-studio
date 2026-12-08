@@ -5,6 +5,11 @@
 
 $ErrorActionPreference = "Stop"
 
+$currentBranch = (git rev-parse --abbrev-ref HEAD).Trim()
+if ($currentBranch -ne "main") {
+  throw "Refusing to deploy from branch '$currentBranch'. Switch to verified 'main' first."
+}
+
 Write-Host "=== 1. Pre-flight verification (typecheck, test, build) ===" -ForegroundColor Cyan
 npm run typecheck
 if ($LASTEXITCODE -ne 0) { throw "Typecheck failed" }
@@ -44,7 +49,7 @@ if (Test-Path ".env") {
     $env:CLOUDFLARE_ACCOUNT_ID = $cfId.Trim()
     $env:CLOUDFLARE_EMAIL = $cfEmail.Trim()
     $env:CLOUDFLARE_API_KEY = $cfKey.Trim()
-    npx --yes wrangler deploy
+    npx --yes wrangler@4.171.1 deploy
     if ($LASTEXITCODE -ne 0) { throw "Cloudflare Wrangler deploy failed" }
   } else {
     Write-Host "`n=== 4. Skipping Cloudflare deploy (missing credentials in .env) ===" -ForegroundColor Yellow
