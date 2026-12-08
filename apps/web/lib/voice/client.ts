@@ -215,8 +215,8 @@ export class VoiceClient {
       pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.pub===pc){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(new Error("Microphone connection lost. Enable it again."));}};
     }catch(e){
       this.stopMic();
-      if(publishStarted&&!this.hostMuted)void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);
-      if(!this.hostMuted)this.error(e);
+      if(publishStarted&&!this.hostMuted&&!this.state.deafened)void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);
+      if(!this.hostMuted&&!this.state.deafened)this.error(e);
     }
     finally{this.update({busy:false});}
   }

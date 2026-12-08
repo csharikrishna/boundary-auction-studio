@@ -244,3 +244,38 @@ test("toggleMic preserves host-muted error if voice:muted arrives during getUser
   assert.equal(latest.busy, false);
   assert.equal(latest.error, "Your microphone was muted by the host.");
 });
+
+test("toggleMic does not surface error or duplicate unpublish if setDeafen(true) arrives mid-flight", async (t) => {
+  const stream = makeMockStream();
+  const restore = installBrowserGlobals({
+    getUserMedia: async () => stream,
+  });
+  t.after(restore);
+
+  const states: VoiceState[] = [];
+  const rpcs: string[] = [];
+  const client = new VoiceClient("ROOM1", "cred-1", (s) => states.push(s));
+  let deafenPromise: Promise<void> | null = null;
+  attachConnectedSocket(client, async (action) => {
+    rpcs.push(action);
+    if (action === "publish") {
+      deafenPromise = client.setDeafen(true);
+      return {
+        ok: true,
+        publicationId: "pub-1",
+        description: { type: "answer", sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n" },
+      };
+    }
+    return { ok: true };
+  });
+
+  await client.toggleMic();
+  await deafenPromise;
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(rpcs, ["publish", "unpublish"]);
+  const latest = states.at(-1)!;
+  assert.equal(latest.mic, false);
+  assert.equal(latest.deafened, true);
+  assert.equal(latest.busy, false);
+  assert.equal(latest.error, "");
+});
