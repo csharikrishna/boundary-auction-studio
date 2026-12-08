@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
+import { VoiceControls } from "../voice/VoiceControls";
 import { subscribeAudioState, unlockAuctionAudio } from "../../lib/sound";
 import { formatMoney } from "../../lib/teams";
 
@@ -303,6 +304,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
           </div>
 
           <div className="desk-topbar-right">
+            <VoiceControls />
             {isHost && (room.status === "active" || room.status === "ready") && (
               <>
                 {room.status === "active" && (
@@ -531,6 +533,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
           </Link>
         </div>
         <div className="arena-forest-right">
+          <VoiceControls />
           <button
             type="button"
             className="forest-icon-btn"
