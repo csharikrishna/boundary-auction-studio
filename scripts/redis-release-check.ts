@@ -5,6 +5,7 @@ import {DataRepository} from "../apps/server/src/data/repository.js";
 import {RoomCoordinator} from "../apps/server/src/infra/roomCoordinator.js";
 import {createSupabaseStore} from "../apps/server/src/infra/supabaseStore.js";
 import {SYSTEM_ACTOR} from "../apps/server/src/auction/actor.js";
+import {getParticipantTokenId} from "../apps/server/src/infra/participantSession.js";
 async function main(){
 const url=process.env.TEST_REDIS_URL;
 if(!url)throw Error("Disposable TEST_REDIS_URL is required.");
@@ -45,6 +46,34 @@ try{
  assert.equal(bids.filter(x=>x.status==="fulfilled").length,1);
  const after=await a.getSharedJson!<NonNullable<ReturnType<AuctionEngine["exportRoomSnapshot"]>>>(key);assert.equal(after?.state.currentAuction?.bidCount,1);
  console.log("Real Redis: exclusive lock, ownership fence, stale version rejection and two-coordinator concurrent bid passed.");
+ // These global index keys belong only to the disposable Redis integration service.
+ const indexKey="boundary:revocation-index:v1",restoreLock="boundary:revocation-index:restore-lock";
+ const revokedRaw="isolated-revocation-qa",tokenId=getParticipantTokenId(revokedRaw),tokenKey="boundary:revoked:"+tokenId;
+ await a.del(indexKey);await a.del(tokenKey);await a.del(restoreLock);
+ assert.equal(await a.readRevocationStatus!(""),"uninitialized");
+ assert.equal(await a.restoreRevocationIndex!("wrong-owner",[{tokenId,ttlSeconds:600}]),false);
+ assert.equal(await a.readRevocationStatus!(""),"uninitialized");
+ assert.equal(await a.acquireLock(restoreLock,"restore-owner",30000),true);
+ assert.equal(await a.restoreRevocationIndex!("restore-owner",[{tokenId,ttlSeconds:600}]),true);
+ assert.equal(await a.readRevocationStatus!(tokenId),"revoked");
+ await a.releaseLock(restoreLock,"restore-owner");
+ // Simulate Redis state loss; b has not cached this positive token.
+ await a.del(indexKey);await a.del(tokenKey);
+ let durableReads=0;
+ const durable={...supabase,enabled:true,async loadActiveRevokedSessions(){durableReads++;return [{token_id:tokenId,expires_at:new Date(Date.now()+600000).toISOString()}];}};
+ const recovery=new RoomCoordinator({engine:e2,cache:b,supabase:durable,instanceId:"revocation-recovery"});
+ assert.equal(await recovery.isTokenRevoked(revokedRaw),true);
+ assert.equal(durableReads,1);
+ assert.equal(await recovery.isTokenRevoked("never-revoked"),false);
+ assert.equal(durableReads,1);
+ await a.del(indexKey);
+ const unavailable={...durable,async loadActiveRevokedSessions(){throw new Error("injected database outage");}};
+ const failClosed=new RoomCoordinator({engine:e2,cache:b,supabase:unavailable,instanceId:"revocation-fail-closed"});
+ await assert.rejects(()=>failClosed.isTokenRevoked("unknown-during-outage"),/injected database outage/);
+ assert.equal(await b.readRevocationStatus!(""),"uninitialized");
+ await recovery.close();await failClosed.close();
+ await a.del(indexKey);await a.del(tokenKey);await a.del(restoreLock);
+ console.log("Real Redis: fenced revocation restore and fail-closed database outage passed.");
 }finally{await c1.close();await c2.close();await a.del(key);await a.del(lock);await a.close();await b.close();}
 
 }
