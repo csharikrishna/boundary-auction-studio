@@ -85,6 +85,8 @@ export function registerRoomRoutes(
   };
   const localIdempotency = new Map<string, { expiresAt: number; fingerprint:string; payload: Record<string, unknown> }>();
 
+  app.get("/health/live", (_req, res) => { res.setHeader("Cache-Control", "no-store"); res.status(204).end(); });
+
   app.get("/health", asyncRoute(async (_req, res) => {
     const cacheAlive = cache.mode === "redis" ? await cache.ping() : true;
     const resources = deps.resourceStatus?.();
