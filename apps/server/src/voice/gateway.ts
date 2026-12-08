@@ -15,6 +15,10 @@ type Member = {
 type Invite = { from: string; to: string; expiresAt: number };
 type Ack = (reply: Record<string, unknown>) => void;
 const MAX_ROOM = 16, MAX_TOTAL = 48, SESSION_MS = 3 * 60 * 60 * 1000;
+// Reserve a full session at admission, rather than counting active speakers optimistically.
+// This is a conservative application guard, not a Cloudflare billing limit.
+const monthKey = () => new Date().toISOString().slice(0,7);
+const maxMonthlyJoins = Math.max(1, Math.min(400, Math.floor(Number(process.env.VOICE_MAX_MONTHLY_JOINS) || 300)));
 const ROOM = /^[A-Z0-9-]{4,16}$/;
 export function registerVoiceGateway(io: Server, deps: {
   engine: AuctionEngine; coordinator: RoomCoordinator; cache: CacheClient;
@@ -28,12 +32,16 @@ export function registerVoiceGateway(io: Server, deps: {
   const members = new Map<string, Member>(), invites = new Map<string, Invite>();
   const blockedSeats = new Map<string, number>(), mutedSeats = new Map<string, number>();
   const closing = new Set<MediaRef>();
-  let admitting = 0, closed = false, providerFailures = 0;
+  let admitting = 0, closed = false, providerFailures = 0, signalingBytes = 0;
   const seatKey = (room: string, seat: string) => room + ":" + seat;
   const roster = (m: Member) => [...members.values()].filter(p => p.room === m.room && p.channel === m.channel)
     .map(p => ({ id: p.socket.id, ...p.person, publishing: Boolean(p.published), publicationId: p.publicationId || "", blocked: p.blocked }));
   const emitRoster = (room: string) => {
-    for (const p of members.values()) if (p.room === room) p.socket.emit("voice:roster", { channel: p.channel, members: roster(p) });
+    for (const p of members.values()) if (p.room === room) {
+      const payload = { channel: p.channel, members: roster(p) };
+      signalingBytes += Buffer.byteLength(JSON.stringify(payload));
+      p.socket.emit("voice:roster", payload);
+    }
   };
   const close = async (ref: MediaRef) => {
     try { await provider.close(ref); closing.delete(ref); }
@@ -94,6 +102,8 @@ export function registerVoiceGateway(io: Server, deps: {
       const access = socket.handshake.auth?.roomAccessToken;
       const person = await identity(room, raw, access);
       if (person.seat && (blockedSeats.get(seatKey(room, person.seat)) || 0) > Date.now()) throw new Error("Voice access removed.");
+      if (deps.cache.mode === "redis" && !deps.cache.isConnected()) throw new Error("Voice quota unavailable.");
+      if (!await deps.cache.consumeRateLimit("voice:monthly:" + monthKey(), maxMonthlyJoins, 32 * 86400000)) throw new Error("Voice allowance reached.");
       socket.data.voiceIdentity = { room, raw, access, person };
       next();
     } catch { next(new Error("Voice access unavailable.")); }
@@ -112,6 +122,8 @@ export function registerVoiceGateway(io: Server, deps: {
     socket.on("disconnect", () => { void remove(m); });
     socket.on("voice:rpc", async (input: unknown, ack?: Ack) => {
       if (typeof ack !== "function") return;
+      const send = ack;
+      ack = reply => { signalingBytes += Buffer.byteLength(JSON.stringify(reply)); send(reply); };
       const body = input as Record<string, unknown> | null;
       if (!body || typeof body.action !== "string" || m.busy || !members.has(socket.id)) return ack({ ok: false, error: "Voice is busy." });
       if (Date.now() - m.windowAt >= 60000) { m.windowAt = Date.now(); m.operations = 0; }
@@ -240,7 +252,7 @@ export function registerVoiceGateway(io: Server, deps: {
       for (const ref of [...closing].slice(0, 8)) await close(ref);
     } finally { sweeping = false; }
   }, 15000).unref() : undefined;
-  return { enabled, stats: () => ({ members: members.size, pendingCleanup: closing.size, providerFailures }),
+  return { enabled, stats: () => ({ members: members.size, pendingCleanup: closing.size, providerFailures, signalingBytes, maxMonthlyJoins }),
     async close() {
       closed = true; if (timer) clearInterval(timer); off();
       const all = [...members.values()]; await Promise.all(all.map(remove));
