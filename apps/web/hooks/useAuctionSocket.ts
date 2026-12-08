@@ -15,6 +15,7 @@ interface UseAuctionSocketArgs {
   onViewerSeatId?: (seatId: string) => void;
   onSessionRevoked?: (message: string) => void;
   setRoom: React.Dispatch<React.SetStateAction<RoomState | null>>;
+  getRoomState: () => RoomState | null;
   showToast: (msg: string) => void;
 }
 
@@ -26,12 +27,13 @@ export function useAuctionSocket({
   onViewerSeatId,
   onSessionRevoked,
   setRoom,
+  getRoomState,
   showToast,
 }: UseAuctionSocketArgs) {
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const socketRef = useRef<Socket | null>(null);
-  const versionRef = useRef(0);
+  const resyncRef = useRef<(() => void) | null>(null);
   const participantIdRef = useRef(participantId);
   const applyRoomStateRef = useRef(applyRoomState);
   const onViewerSeatIdRef = useRef(onViewerSeatId);
@@ -73,25 +75,42 @@ export function useAuctionSocket({
       );
     };
 
+    let disposed = false;
+    let resyncing = false;
+    let initial = true;
+    const resync = () => {
+      if (disposed || resyncing || !socket.connected) return;
+      resyncing = true;
+      socket.timeout(5000).emit("room:resync", { roomId: normalizedRoomId }, (error: Error | null, ack?: WsAck) => {
+        if (disposed) return;
+        if (!error && ack?.ok) { resyncing = false; return; }
+        // Compatibility with an older backend during deployment; GET never repeats a mutation.
+        void api.room(normalizedRoomId).then(state => {
+          if (!disposed) applyRoomStateRef.current(state, true);
+        }).catch(() => undefined).finally(() => { resyncing = false; });
+      });
+    };
+    resyncRef.current = resync;
     socket.on("connect", () => {
-      versionRef.current = 0;
+      initial = true;
       joinActiveRoom();
     });
     socket.on("disconnect", () => setConnected(false));
-    versionRef.current = 0;
     socket.on("room:state", (state: RoomState) => {
-      if (state.roomId !== normalizedRoomId || (state.version ?? 0) < versionRef.current) return;
-      const initial=versionRef.current===0;
-      versionRef.current = state.version ?? 0;
+      const current = getRoomState();
+      if (state.roomId !== normalizedRoomId || (current?.roomId === state.roomId && (state.version ?? 0) < (current.version ?? 0))) return;
       applyRoomStateRef.current(state, initial);
+      initial = false;
     });
     socket.on("room:bid_tick", (delta: BidTickDelta) => {
-      if (delta.roomId !== normalizedRoomId || delta.version <= versionRef.current) return;
-      if (!versionRef.current || delta.version !== versionRef.current + 1) {
-        joinActiveRoom();
+      if (delta.roomId !== normalizedRoomId) return;
+      const current = getRoomState();
+      const version = current?.roomId === delta.roomId ? current.version ?? 0 : 0;
+      if (delta.version <= version) return;
+      if (!current?.currentAuction || !version || delta.version !== version + 1) {
+        resync();
         return;
       }
-      versionRef.current = delta.version;
       setRoom((prev) => {
         if (!prev || prev.roomId !== delta.roomId || !prev.currentAuction) {
           return prev;
@@ -125,7 +144,7 @@ export function useAuctionSocket({
     });
     socket.on("room:chat", (msg: ChatMessage) => {
       setRoom((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.roomId !== normalizedRoomId) return prev;
         const existing = prev.chat || [];
         if (existing.some((item) => item.id === msg.id)) return prev;
         return { ...prev, chat: [...existing, msg].slice(-60) };
@@ -140,11 +159,13 @@ export function useAuctionSocket({
     });
 
     return () => {
+      disposed = true;
+      resyncRef.current = null;
       socket.disconnect();
       socketRef.current = null;
       setConnected(false);
     };
-  }, [enabled, normalizedRoomId, readAccessToken, setRoom]);
+  }, [enabled, normalizedRoomId, readAccessToken, setRoom, getRoomState]);
 
   useEffect(() => {
     const socket = socketRef.current;
@@ -177,7 +198,7 @@ export function useAuctionSocket({
         } catch (err) {
           if (err instanceof Error && err.message === "ws-timeout") {
             showToast("Action confirmation lost. Refreshing room; check the result before retrying.");
-            socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() });
+            resyncRef.current?.();
           } else showToast(err instanceof Error ? err.message : "Action failed.");
           return false;
         } finally {
