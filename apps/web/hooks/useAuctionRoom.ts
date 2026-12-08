@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, resolvePlayerImageSrc } from "../lib/api";
-import { attachAudioUnlockListeners, playAuctionSound, unlockAuctionAudio } from "../lib/sound";
+import { attachAudioUnlockListeners, playAuctionSound, unlockAuctionAudio, subscribeAudioState } from "../lib/sound";
 import {
   buildTeamLookup,
   getManagerInitials,
@@ -66,7 +66,10 @@ export function useAuctionRoom(roomId: string) {
   const [toast, setToast] = useState("");
   const [copied, setCopied] = useState(false);
 
-  const prevStateRef = useRef<{ bidCount: number; playerId?: string; auctionStatus?: string; lastEventId?: string } | null>(null);
+  const prevStateRef = useRef<{ roomId:string;version:number;bidCount: number; playerId?: string; auctionStatus?: string; lastEventId?: string; set?:string } | null>(null);
+  const welcomedRef=useRef("");
+  const [audioReady,setAudioReady]=useState(false);
+  useEffect(()=>subscribeAudioState(setAudioReady),[]);
   const loadSequence = useRef(0);
   const prefsReadyRef = useRef(false);
   const poolCacheRef = useRef<Map<string, { version: number; data: RoomPoolResponse }>>(new Map());
@@ -117,6 +120,7 @@ export function useAuctionRoom(roomId: string) {
 
   const applyRoomState = useCallback((state: RoomState, reset = false) => {
     if (state.roomId !== normalizedRoomId) return;
+    if(reset)prevStateRef.current={roomId:state.roomId,version:state.version??0,bidCount:state.currentAuction?.bidCount??0,playerId:state.currentAuction?.player.id,auctionStatus:state.currentAuction?.status,lastEventId:state.events[0]?.id,set:state.currentAuction?.player.set};
     setNotFound(false);
     setLoadError("");
     if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
@@ -324,34 +328,33 @@ export function useAuctionRoom(roomId: string) {
     }
   }, [upcomingPreloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    const auction = room?.currentAuction;
-    const topEvent = room?.events?.[0];
-    const prev = prevStateRef.current;
-    if (prev && topEvent && topEvent.id !== prev.lastEventId) {
-      if (topEvent.type === "TRADE_COMPLETED") playAuctionSound("sold", muted);
-      else if (topEvent.type === "TRADE_LISTED" || topEvent.type === "TRADE_OFFER" || topEvent.type === "TRADE_COUNTER") {
-        playAuctionSound("bid", muted);
-      }
-    }
-    if (!auction) {
-      prevStateRef.current = { bidCount: 0, lastEventId: topEvent?.id };
+  useEffect(()=>{
+    if(!room||!audioReady||muted||welcomedRef.current===room.roomId)return;
+    welcomedRef.current=room.roomId;
+    playAuctionSound("welcome",false);
+  },[room?.roomId,audioReady,muted]);
+  useEffect(()=>{
+    if(!room)return;
+    const auction=room.currentAuction,top=room.events?.[0],prev=prevStateRef.current;
+    prevStateRef.current={roomId:room.roomId,version:room.version??0,bidCount:auction?.bidCount??0,playerId:auction?.player.id,auctionStatus:auction?.status,lastEventId:top?.id,set:auction?.player.set};
+    if(!prev||prev.roomId!==room.roomId||(room.version??0)<=prev.version)return;
+    const myCode=room.teams.find(t=>t.ownerParticipantId&&t.ownerParticipantId===viewerSeatId)?.code;
+    const newEvent=top&&top.id!==prev.lastEventId?top:null;
+    if(newEvent?.type==="TRADE_COMPLETED"||newEvent?.type==="SWAP_ACCEPTED"){playAuctionSound("trade",muted||!audioReady);return;}
+    if(newEvent&&["TRADE_LISTED","TRADE_OFFER","TRADE_COUNTER","TRADE_AGREEMENT","SWAP_PROPOSED"].includes(newEvent.type)){playAuctionSound("tradeAlert",muted||!audioReady);return;}
+    if(auction?.status==="sold"&&(prev.auctionStatus!=="sold"||prev.playerId!==auction.player.id)){
+      playAuctionSound("sold",muted||!audioReady);
+      try{window.navigator?.vibrate?.([22,36,30]);}catch{}
       return;
     }
-    if (prev) {
-      if (auction.status === "sold" && prev.auctionStatus !== "sold") {
-        playAuctionSound("sold", muted);
-        try { window.navigator?.vibrate?.([22, 36, 30]); } catch { /* ignore unsupported */ }
-      } else if (auction.status === "unsold" && prev.auctionStatus !== "unsold") playAuctionSound("unsold", muted);
-      else if (auction.player.id === prev.playerId && auction.bidCount > prev.bidCount) {
-        const myCode = room?.teams.find((t) => t.ownerParticipantId && t.ownerParticipantId === viewerSeatId)?.code;
-        const ownBid = Boolean(myCode && auction.highestTeamCode === myCode);
-        playAuctionSound(ownBid ? "myBid" : "bid", muted);
-        if (ownBid) { try { window.navigator?.vibrate?.(14); } catch { /* unsupported */ } }
-      }
+    if(auction?.status==="unsold"&&(prev.auctionStatus!=="unsold"||prev.playerId!==auction.player.id)){playAuctionSound("unsold",muted||!audioReady);return;}
+    if(auction?.status==="active"&&prev.set&&auction.player.set!==prev.set){playAuctionSound("set",muted||!audioReady);return;}
+    if(auction&&auction.player.id===prev.playerId&&auction.bidCount>prev.bidCount){
+      const own=!!myCode&&auction.highestTeamCode===myCode;
+      playAuctionSound(own?"myBid":"bid",muted||!audioReady);
+      if(own){try{window.navigator?.vibrate?.(14);}catch{}}
     }
-    prevStateRef.current = { bidCount: auction.bidCount, playerId: auction.player.id, auctionStatus: auction.status, lastEventId: topEvent?.id };
-  }, [room?.currentAuction, room?.events, room?.teams, viewerSeatId, muted]);
+  },[room,audioReady,viewerSeatId,muted]);
 
   const activeSeatId = viewerSeatId || participantId;
   const myParticipant = useMemo(

@@ -1,4 +1,4 @@
-export type AuctionSoundKind = "bid" | "myBid" | "sold" | "unsold" | "tick" | "select";
+export type AuctionSoundKind = "bid" | "myBid" | "sold" | "unsold" | "tick" | "select" | "welcome" | "trade" | "tradeAlert" | "set";
 
 let audioCtx: AudioContext | null = null;
 let unlocked = false;
@@ -13,7 +13,7 @@ function notifyAudioState() {
 }
 
 export function isAudioUnlocked(): boolean {
-  return unlocked || Boolean(audioCtx && audioCtx.state === "running");
+  return Boolean(audioCtx && audioCtx.state === "running");
 }
 
 export function subscribeAudioState(cb: (ready: boolean) => void): () => void {
@@ -141,6 +141,7 @@ function scheduleTone(
   filter.connect(gain);
   gain.connect(ctx.destination);
 
+  osc.onended=()=>{osc.disconnect();filter.disconnect();gain.disconnect();};
   osc.start(opts.startAt);
   osc.stop(opts.startAt + opts.duration + 0.015);
 }
@@ -160,6 +161,10 @@ function scheduleWoodTap(ctx: AudioContext, startAt: number, pitchHz: number, pe
 
 function playWithRunningCtx(ctx: AudioContext, kind: AuctionSoundKind) {
   const now = ctx.currentTime;
+  if(kind==="welcome"||kind==="trade"||kind==="tradeAlert"||kind==="set"){
+    const notes=kind==="trade"?[440,554,660]:kind==="tradeAlert"?[660,880]:kind==="set"?[392,523]:[392,494,587];
+    notes.forEach((freq,i)=>scheduleTone(ctx,{startAt:now+i*0.075,duration:0.18,freqStart:freq,peakGain:0.035,type:"sine"}));return;
+  }
 
   if (kind === "select") {
     scheduleTone(ctx, {
@@ -247,7 +252,7 @@ function playWithRunningCtx(ctx: AudioContext, kind: AuctionSoundKind) {
 }
 
 export function playAuctionSound(kind: AuctionSoundKind, muted: boolean): void {
-  if (muted) return;
+  if (muted || (typeof document!=="undefined"&&document.visibilityState==="hidden")) return;
   const ctx = getCtx();
   if (!ctx) return;
 
@@ -258,7 +263,7 @@ export function playAuctionSound(kind: AuctionSoundKind, muted: boolean): void {
   }
 
   // Only attempt synchronous unlock for user-initiated clicks or already unlocked sessions
-  if (kind === "myBid" || kind === "select" || unlocked) {
+  if (kind === "myBid" || kind === "select") {
     void ctx
       .resume()
       .then(() => {
