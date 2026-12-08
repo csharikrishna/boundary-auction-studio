@@ -198,3 +198,49 @@ test("memory rate limiter has a fixed window and isolates keys",async()=>{
   assert.equal(await cache.consumeRateLimit("b",2,10000),true);
   await cache.close();
 });
+
+test("byte-budgeted disposable cache preserves authoritative memory-mode room snapshots", async () => {
+  const previous = process.env.LOCAL_CACHE_MAX_BYTES;
+  process.env.LOCAL_CACHE_MAX_BYTES = "1024";
+  const cache = await createCacheClient("");
+  try {
+    await cache.setJson("boundary:room:KEEP", { value: "x".repeat(2048) });
+    await cache.setJson("one", { value: "a".repeat(200) });
+    await cache.setJson("two", { value: "b".repeat(200) });
+    assert.equal(await cache.getJson("one"), null);
+    assert.ok(await cache.getJson("two"));
+    assert.ok(await cache.getJson("boundary:room:KEEP"));
+    await cache.setJson("oversized", { value: "x".repeat(1000) });
+    assert.equal(await cache.getJson("oversized"), null);
+    assert.ok(await cache.getJson("two"));
+  } finally {
+    await cache.close();
+    if (previous === undefined) delete process.env.LOCAL_CACHE_MAX_BYTES;
+    else process.env.LOCAL_CACHE_MAX_BYTES = previous;
+  }
+});
+
+test("staged bid does not change authoritative state or emit until commit", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.createRoom("STAGE1", { bidTimerSeconds: 10, startingPurseLakh: 12000,
+    bidIncrementLakh: 25, maxSquadSize: 25, maxOverseasPlayers: 8, auctionMode: "quick",
+    bidIncrementMode: "ipl", autoAdvanceSeconds: 0, aiBotsEnabled: false });
+  engine.joinRoom("STAGE1", { participantId: "host", managerName: "Host", teamCode: "CSK" });
+  engine.start("STAGE1", SYSTEM_ACTOR);
+  const before = engine.getRoomVersion("STAGE1");
+  let ticks = 0, audits = 0;
+  engine.on("bidTick", () => ticks++);
+  engine.on("auditEvent", (event) => { if (event.eventType === "BID_PLACED") audits++; });
+  const lot = engine.getState("STAGE1").currentAuction!;
+  const prepared = engine.prepareBidMutation("STAGE1", () => engine.bidRealtime("STAGE1", "CSK", "host", { playerId: lot.player.id, amountLakh: lot.nextBidLakh! }));
+  assert.equal(engine.getRoomVersion("STAGE1"), before);
+  assert.equal(engine.getState("STAGE1").currentAuction?.highestTeamCode, null);
+  assert.equal(ticks, 0);
+  assert.equal(audits, 0);
+  engine.commitPreparedBid(prepared);
+  assert.equal(engine.getRoomVersion("STAGE1"), before + 1);
+  assert.equal(engine.getState("STAGE1").currentAuction?.highestTeamCode, "CSK");
+  assert.equal(ticks, 1);
+  assert.equal(audits, 1);
+  assert.throws(() => engine.commitPreparedBid(prepared), /Room changed/);
+});
