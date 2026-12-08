@@ -25,7 +25,8 @@ create or replace function public.save_auction_bid_checkpoint(
 ) returns boolean language plpgsql security invoker set search_path=public,pg_temp as $$
 declare existing jsonb; candidate jsonb; old_version bigint; current_status text;
 begin
- if p_base_version<1 or p_version<=p_base_version or p_total_bids<0
+ if p_base_version is null or p_version is null or p_total_bids is null
+ or p_base_version<1 or p_version<=p_base_version or p_total_bids<0
  or jsonb_typeof(p_bid_state) is distinct from 'object'
  or (p_bid_state - array['version','currentAuction','events','auctionBidCounts']) <> '{}'::jsonb
  or coalesce((p_bid_state->>'version')::bigint,-1)<>p_version
@@ -43,8 +44,8 @@ begin
  then return false; end if;
  old_version:=coalesce((existing->'state'->>'version')::bigint,0);
  candidate:=jsonb_set(jsonb_set(existing,'{state}',(existing->'state' - array['version','currentAuction','events','auctionBidCounts']) || p_bid_state),'{totalBids}',to_jsonb(p_total_bids));
- -- Exact retries (including a lost response) are safe.
- if old_version=p_version then return existing=candidate; end if;
+ -- Never infer exact equality from a matching version and a partial payload.
+ -- A lost response falls back to the checked full save, which proves exact equality.
  if old_version<>p_base_version then return false; end if;
  -- No ownership/ledger/status changes are allowed; avoid re-upserting purchase rows.
  update public.auction_rooms set snapshot_json=candidate,updated_at=now() where room_id=p_room_id;
