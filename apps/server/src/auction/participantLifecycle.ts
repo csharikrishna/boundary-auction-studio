@@ -55,7 +55,7 @@ export function joinRoomParticipant(
     );
     if (activePeers.some((t) => t.spentLakh > 0 || t.squad.length > 0)) {
       const avgRemaining = activePeers.reduce((sum, t) => sum + t.purseLakh, 0) / activePeers.length;
-      const fairPurse = Math.min(targetTeam.purseLakh, Math.max(200, Math.round(avgRemaining / 5) * 5));
+      const fairPurse = Math.min(targetTeam.purseLakh, Math.max(0, Math.round(avgRemaining / 5) * 5));
       if (fairPurse < targetTeam.purseLakh) {
         targetTeam.purseLakh = fairPurse;
         calibratedPurseNote = ` Starting purse calibrated to ₹${(fairPurse / 100).toFixed(2)} Cr (room average).`;

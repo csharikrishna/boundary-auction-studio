@@ -69,7 +69,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   const fairMidJoinLakh = hasRoomSpend
     ? Math.min(
         room.settings.startingPurseLakh,
-        Math.max(200, Math.round(activePeers.reduce((s, t) => s + t.purseLakh, 0) / activePeers.length / 5) * 5),
+        Math.max(0, Math.round(activePeers.reduce((s, t) => s + t.purseLakh, 0) / activePeers.length / 5) * 5),
       )
     : null;
   const liveManagers = room.teams.filter((t) => Boolean(t.ownerParticipantId)).length;
@@ -167,6 +167,10 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                   {visibleTeams.map((team) => {
                     const meta = getTeamMeta(team.code, team);
                     const taken = Boolean(team.ownerParticipantId);
+                    const displayPurseLakh =
+                      isLiveVisitor && fairMidJoinLakh !== null && team.spentLakh === 0 && team.squad.length === 0
+                        ? fairMidJoinLakh
+                        : team.purseLakh;
                     return (
                       <button
                         key={team.code}
@@ -179,7 +183,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                         <TeamLogo code={team.code} team={team} size="sm" rounded="square" />
                         <div className="team-pick-copy">
                           <strong>{team.code}</strong>
-                          <small>{taken ? team.ownerName : isLiveVisitor ? `${formatMoney(team.purseLakh)} · Open` : meta.shortName}</small>
+                          <small>{taken ? team.ownerName : isLiveVisitor ? `${formatMoney(displayPurseLakh)} · Open` : meta.shortName}</small>
                         </div>
                       </button>
                     );
