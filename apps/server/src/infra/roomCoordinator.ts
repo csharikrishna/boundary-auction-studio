@@ -158,7 +158,7 @@ export class RoomCoordinator {
   async withRoomMutation<T>(
     roomId: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
     if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
     if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
@@ -190,7 +190,7 @@ export class RoomCoordinator {
   private async runLockedMutation<T>(
     id: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
@@ -268,6 +268,21 @@ export class RoomCoordinator {
           console.error("Trade storage confirmation failed:",id,error instanceof Error?error.message:"unknown");
           throw new Error("Trade outcome requires storage recovery. Check room status; do not submit a new transaction.");
         }
+      }
+      if (opts?.bid) {
+        const prepared = this.deps.engine.prepareBidMutation(id, fn as () => T);
+        const snapshot = prepared.snapshot;
+        const key = `boundary:room:${id}`;
+        const ttl = snapshot.state.settings.isTestRoom || id === "TEST" ? 3600 : 6 * 3600;
+        if (this.deps.cache.commitRoomSnapshot) {
+          if (!await this.deps.cache.commitRoomSnapshot(key, lockKey, lockToken, snapshot, ttl)) {
+            throw new Error("Bid confirmation uncertain; refresh before retrying.");
+          }
+        } else {
+          await this.deps.cache.setJson(key, snapshot, ttl);
+        }
+        this.deps.engine.commitPreparedBid(prepared);
+        return prepared.result;
       }
       const before=this.deps.engine.getRoomVersion(id);
       const result=await fn();
