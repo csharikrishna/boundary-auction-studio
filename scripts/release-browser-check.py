@@ -112,6 +112,52 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading",name="Auction analytics",exact=True)).to_be_visible()
     expect(page.locator(".analytics-kpis").get_by_text(player["playerName"],exact=True)).to_be_visible()
     page.screenshot(path=str(out/"analytics-after-trade.png"))
+    # Obtain another player for the host, then exercise all three swap cash directions.
+    page.get_by_role("button",name="Live Auction",exact=True).click()
+    state=context.request.get(api,headers=headers).json()
+    if state["status"]=="ready":
+        assert context.request.post(api+"/next",headers=headers,data={}).ok
+    state=context.request.get(api,headers=headers).json()
+    lot=state["currentAuction"]
+    assert context.request.post(api+"/bid",headers=headers,data={"teamCode":host["code"],"playerId":lot["player"]["id"],"amountLakh":lot["nextBidLakh"]}).ok
+    page.wait_for_timeout(6200)
+    page.get_by_role("button",name=re.compile("^Trades")).first.click()
+    page.get_by_role("tab",name=re.compile("Player Swaps")).click()
+    buyer.get_by_role("tab",name=re.compile("Player Swaps")).click()
+    for direction,delta in [("none",0),("we_add",200),("they_add",-200)]:
+        before=context.request.get(api,headers=headers).json()
+        a=next(t for t in before["teams"] if t["code"]==host["code"])
+        b=next(t for t in before["teams"] if t["code"]==buyer_code)
+        page.locator("#swap-from-player").select_option(a["squad"][0]["playerId"])
+        page.locator("#swap-target-team").select_option(buyer_code)
+        page.locator("#swap-to-player").select_option(b["squad"][0]["playerId"])
+        page.locator("#swap-cash-dir").select_option(direction)
+        if delta:
+            page.get_by_label("Swap cash add-on in Cr").fill("2.00")
+        page.get_by_role("button",name="Review Swap Proposal").click()
+        expect(page.get_by_role("dialog")).to_be_visible()
+        page.screenshot(path=str(out/f"swap-review-{direction}.png"))
+        page.get_by_role("button",name="Confirm and send proposal").click()
+        expect(buyer.get_by_role("button",name="Review & Confirm Swap")).to_be_visible(timeout=20000)
+        buyer.get_by_role("button",name="Review & Confirm Swap").click()
+        expect(buyer.get_by_role("dialog")).to_be_visible()
+        for width in [360,390,768,1024,1440]:
+            buyer.set_viewport_size({"width":width,"height":800})
+            assert buyer.locator("dialog").evaluate("(el)=>el.getBoundingClientRect().width<=innerWidth && el.scrollWidth<=el.clientWidth+2")
+            buyer.screenshot(path=str(out/f"swap-{direction}-{width}.png"))
+        buyer.get_by_role("dialog").get_by_role("button",name=re.compile("Confirm swap|Confirm & pay")).click()
+        expect(buyer.get_by_role("dialog")).not_to_be_visible(timeout=20000)
+        after=context.request.get(api,headers=headers).json()
+        aa=next(t for t in after["teams"] if t["code"]==host["code"])
+        bb=next(t for t in after["teams"] if t["code"]==buyer_code)
+        assert aa["purseLakh"]==a["purseLakh"]-delta and bb["purseLakh"]==b["purseLakh"]+delta
+        assert any(p["playerId"]==b["squad"][0]["playerId"] for p in aa["squad"])
+        assert any(p["playerId"]==a["squad"][0]["playerId"] for p in bb["squad"])
+    buyer.set_viewport_size({"width":1440,"height":900})
+    for width in [360,390,768,1024,1440,1920]:
+        buyer.set_viewport_size({"width":width,"height":900})
+        assert buyer.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
+        buyer.screenshot(path=str(out/f"trade-centre-{width}.png"))
     buyer_context.close()
     page.get_by_role("button",name="Live Auction",exact=True).click()
     current=context.request.get(api,headers=headers).json()

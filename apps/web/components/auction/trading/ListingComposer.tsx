@@ -1,19 +1,15 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Check, Edit3, Gavel, Handshake, Tag, X } from "lucide-react";
+import { Tag } from "lucide-react";
 import type { AuctionRoomController } from "../../../hooks/useAuctionRoom";
 import { api } from "../../../lib/api";
 import { parseCroreInputToLakh } from "../../../lib/squadUtils";
-import { formatMoney, getTeamMeta } from "../../../lib/teams";
-import type { SwapProposal, TransferListing } from "../../../lib/types";
-import { TradeReviewDialog } from "./TradeReviewDialog";
-import { swapImpact,cashDirectionText } from "../../../lib/tradePresentation";
-import { PlayerAvatar } from "../PlayerAvatar";
-import { TeamLogo } from "../TeamLogo";
+import { formatMoney } from "../../../lib/teams";
+import type { TransferListing } from "../../../lib/types";
 import { useTradeContext } from "./useTradeContext";
 export function ListingComposer({ctrl,openListings}:{ctrl:AuctionRoomController;openListings:TransferListing[]}){
-const {room,normalizedRoomId,participantId,myTeam,busy,emitWsOrRest,showToast,teamLookup,tradeDraftPlayerId,setTradeDraftPlayerId}=ctrl;
-const {isTradeWindow,liveReservation,availablePurse,myOverseas}=useTradeContext(ctrl);
+const {normalizedRoomId,participantId,myTeam,busy,emitWsOrRest,showToast,tradeDraftPlayerId,setTradeDraftPlayerId}=ctrl;
+const {isTradeWindow}=useTradeContext(ctrl);
   const [selectedPlayerId, setSelectedPlayerId] = useState("");
   const [askCrore, setAskCrore] = useState("");
   const [allowNeg, setAllowNeg] = useState(true);

@@ -1,18 +1,17 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Check, Edit3, Gavel, Handshake, Tag, X } from "lucide-react";
+import { useState } from "react";
+import { Check, Edit3, Gavel, Handshake, X } from "lucide-react";
 import type { AuctionRoomController } from "../../../hooks/useAuctionRoom";
 import { api } from "../../../lib/api";
 import { parseCroreInputToLakh } from "../../../lib/squadUtils";
 import { formatMoney, getTeamMeta } from "../../../lib/teams";
-import type { SwapProposal, TransferListing } from "../../../lib/types";
+import type { TransferListing } from "../../../lib/types";
 import { TradeReviewDialog } from "./TradeReviewDialog";
-import { swapImpact,cashDirectionText } from "../../../lib/tradePresentation";
 import { PlayerAvatar } from "../PlayerAvatar";
 import { TeamLogo } from "../TeamLogo";
 import { useTradeContext } from "./useTradeContext";
 export function CashListingCard({ctrl,listing}:{ctrl:AuctionRoomController;listing:TransferListing}){
-const {room,normalizedRoomId,participantId,myTeam,busy,emitWsOrRest,showToast,teamLookup,tradeDraftPlayerId,setTradeDraftPlayerId}=ctrl;
+const {room,normalizedRoomId,participantId,myTeam,busy,emitWsOrRest,showToast,teamLookup}=ctrl;
 const {isTradeWindow,liveReservation,availablePurse,myOverseas}=useTradeContext(ctrl);
   const [editAskById, setEditAskById] = useState<Record<string, string>>({});
   const [offerCroreById, setOfferCroreById] = useState<Record<string, string>>({});
@@ -452,9 +451,9 @@ if(!room)return null;
                 )}
               </article>
                     {confirmModal && (() => {
-        const listing = [listing].find((l) => l.id === confirmModal.listingId && l.agreement?.id === confirmModal.agreementId);
-        const a = listing?.agreement;
-        if (!listing || !a || !myTeam || a.priceLakh!==confirmModal.priceLakh) return <TradeReviewDialog titleId="stale-trade" busy={busy} onClose={()=>setConfirmModal(null)}><h3 id="stale-trade">Agreement changed</h3><p>Close and review the latest terms before confirming.</p><button className="secondary-button" onClick={()=>setConfirmModal(null)}>Close</button></TradeReviewDialog>;
+        const selected = listing.id === confirmModal.listingId && listing.agreement?.id === confirmModal.agreementId ? listing : null;
+        const a = selected?.agreement;
+        if (!selected || !a || !myTeam || a.priceLakh!==confirmModal.priceLakh) return <TradeReviewDialog titleId="stale-trade" busy={busy} onClose={()=>setConfirmModal(null)}><h3 id="stale-trade">Agreement changed</h3><p>Close and review the latest terms before confirming.</p><button className="secondary-button" onClick={()=>setConfirmModal(null)}>Close</button></TradeReviewDialog>;
         const seller = teamLookup.get(listing.sellerTeamCode);
         const buyer = teamLookup.get(a.buyerTeamCode);
         const buyerPurse = buyer?.purseLakh ?? 0;

@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Check, Edit3, Gavel, Handshake, Tag, X } from "lucide-react";
+import { ArrowLeftRight, Check, X } from "lucide-react";
 import type { AuctionRoomController } from "../../../hooks/useAuctionRoom";
 import { api } from "../../../lib/api";
 import { parseCroreInputToLakh } from "../../../lib/squadUtils";
-import { formatMoney, getTeamMeta } from "../../../lib/teams";
+import { formatMoney } from "../../../lib/teams";
 import type { SwapProposal, TransferListing } from "../../../lib/types";
 import { TradeReviewDialog } from "./TradeReviewDialog";
 import { swapImpact,cashDirectionText } from "../../../lib/tradePresentation";
@@ -12,14 +12,16 @@ import { PlayerAvatar } from "../PlayerAvatar";
 import { TeamLogo } from "../TeamLogo";
 import { useTradeContext } from "./useTradeContext";
 export function SwapMarketplace({ctrl,openListings,pendingSwaps}:{ctrl:AuctionRoomController;openListings:TransferListing[];pendingSwaps:SwapProposal[]}){
-const {room,normalizedRoomId,participantId,myTeam,busy,emitWsOrRest,showToast,teamLookup,tradeDraftPlayerId,setTradeDraftPlayerId}=ctrl;
-const {isTradeWindow,liveReservation,availablePurse,myOverseas}=useTradeContext(ctrl);
+const {room,normalizedRoomId,participantId,myTeam,busy,emitWsOrRest,showToast,teamLookup}=ctrl;
+const {isTradeWindow}=useTradeContext(ctrl);
   const [swapFromPlayerId, setSwapFromPlayerId] = useState("");
   const [swapTargetTeamCode, setSwapTargetTeamCode] = useState("");
   const [swapToPlayerId, setSwapToPlayerId] = useState("");
   const [swapCashDirection, setSwapCashDirection] = useState<"none" | "we_add" | "they_add">("none");
   const [swapCashCrore, setSwapCashCrore] = useState("1.00");
   const [swapNote, setSwapNote] = useState("");
+  const [limit,setLimit]=useState(24);
+  const [mineOnly,setMineOnly]=useState(false);
   const [swapConfirmModal, setSwapConfirmModal] = useState<SwapProposal | null>(null);
   const [draftReview,setDraftReview]=useState<Parameters<typeof api.proposeSwap>[1]|null>(null);
 
@@ -186,13 +188,14 @@ return <>      {true && (
             </form>
           )}
 
+          <div className="arena-card trade-market-toolbar"><div><h3>Swap proposals</h3><small>{pendingSwaps.filter(s=>s.toTeamCode===myTeam?.code).length} awaiting your response</small></div>{myTeam&&<label><input type="checkbox" checked={mineOnly} onChange={e=>{setMineOnly(e.target.checked);setLimit(24);}}/> My proposals only</label>}</div>
           <div className="trade-listings-grid">
-            {pendingSwaps.length === 0 ? (
+            {pendingSwaps.filter(s=>!mineOnly||s.fromTeamCode===myTeam?.code||s.toTeamCode===myTeam?.code).length === 0 ? (
               <div className="arena-card feed-empty">
                 No pending direct swap proposals yet. Pick your player and another team&apos;s player above to propose a swap!
               </div>
             ) : (
-              [...pendingSwaps].sort((a,b)=>Number(b.toTeamCode===myTeam?.code)-Number(a.toTeamCode===myTeam?.code)).map((swap) => {
+              pendingSwaps.filter(s=>!mineOnly||s.fromTeamCode===myTeam?.code||s.toTeamCode===myTeam?.code).sort((a,b)=>Number(b.toTeamCode===myTeam?.code)-Number(a.toTeamCode===myTeam?.code)).slice(0,limit).map((swap) => {
                 const isRecipient = Boolean(myTeam && myTeam.code === swap.toTeamCode);
                 const isSender = Boolean(myTeam && myTeam.code === swap.fromTeamCode);
                 const fromTeam = teamLookup.get(swap.fromTeamCode);
@@ -285,6 +288,7 @@ return <>      {true && (
               })
             )}
           </div>
+          {pendingSwaps.filter(s=>!mineOnly||s.fromTeamCode===myTeam?.code||s.toTeamCode===myTeam?.code).length>limit&&<button type="button" className="secondary-button" onClick={()=>setLimit(n=>n+24)}>Show more proposals</button>}
         </>
       )}
 
