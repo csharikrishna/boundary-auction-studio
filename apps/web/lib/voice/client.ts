@@ -2,12 +2,12 @@
 import { io, type Socket } from "socket.io-client";
 import { resolveSocketUrl } from "../api";
 
-export type VoiceMember = { id: string; seat: string; name: string; team: string; host: boolean; publishing: boolean; blocked: boolean };
+export type VoiceMember = { id: string; seat: string; name: string; team: string; host: boolean; publishing: boolean; publicationId: string; blocked: boolean };
 type Invite = { id: string; name: string; team: string };
 export type VoiceState = { status: "off"|"connecting"|"connected"|"reconnecting"; channel: string; members: VoiceMember[]; self: string;
   mic: boolean; speaker: boolean; ptt: boolean; muted: string[]; volumes: Record<string, number>; speaking: string[];
   invite: Invite|null; error: string; playbackBlocked: boolean; diagnostics: string; busy: boolean };
-type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement };
+type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement; publicationId: string };
 const initial = (): VoiceState => ({status:"off",channel:"room",members:[],self:"",mic:false,speaker:true,ptt:false,muted:[],volumes:{},speaking:[],invite:null,error:"",playbackBlocked:false,diagnostics:"",busy:false});
 const description = (pc: RTCPeerConnection) => ({ type: pc.localDescription!.type, sdp: pc.localDescription!.sdp });
 async function gather(pc: RTCPeerConnection) {
@@ -75,7 +75,7 @@ export class VoiceClient {
         this.scheduleSync();
       }).catch(e=>{if(this.socket===socket){this.error(e);this.leave(false);}});
     });
-    socket.on("connect_error",(e)=>{if(this.socket===socket){this.error(e);this.leave(false);}});
+    socket.on("connect_error",(e)=>{if(this.socket===socket){this.error(e);if(!socket.active)this.leave(false);}});
     socket.on("disconnect",(reason)=>{
       if(this.socket!==socket)return;
       this.resetMedia(); this.update({status:reason==="io server disconnect"?"off":"reconnecting",members:[],self:"",invite:null});
@@ -92,6 +92,7 @@ export class VoiceClient {
     });
     socket.on("voice:muted",()=>{this.stopMic();this.update({error:"Your microphone was muted by the host."});});
     socket.on("voice:error",(message:string)=>{this.error(new Error(message));});
+    socket.on("voice:notice",(message:string)=>{this.update({error:message});});
     socket.on("voice:invite",(invite:Invite)=>{this.update({invite});});
     socket.connect();
     this.timer=setInterval(()=>{this.scheduleSync();void this.sampleStats();},2000);
@@ -132,7 +133,9 @@ export class VoiceClient {
         const result=await this.rpc("publish",{description:description(pc),mid:transceiver.mid});
         if(generation!==this.generation||this.pub!==pc)throw new Error("Voice channel changed.");
         await pc.setRemoteDescription(result.description);
+        if(generation!==this.generation||this.pub!==pc)throw new Error("Voice channel changed.");
       });
+      if(generation!==this.generation||this.pub!==pc)throw new Error("Voice channel changed.");
       track.enabled=!this.state.ptt||this.holding;this.update({mic:true});
       track.onended=()=>{if(this.capture===capture){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);}};
       pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.pub===pc){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(new Error("Microphone connection lost. Enable it again."));}};
@@ -141,35 +144,35 @@ export class VoiceClient {
   }
   setPtt(value:boolean){this.holding=false;this.update({ptt:value});this.capture?.getAudioTracks().forEach(t=>{t.enabled=!value;});}
   hold(value:boolean){this.holding=value;if(this.state.ptt)this.capture?.getAudioTracks().forEach(t=>{t.enabled=value;});}
-  setSpeaker(value:boolean){this.update({speaker:value});if(!value)for(const p of this.peers.values())p.audio.muted=true;this.scheduleSync();}
+  setSpeaker(value:boolean){this.update({speaker:value});for(const [id,p] of this.peers)p.audio.muted=!value||this.state.muted.includes(id);this.scheduleSync();}
   toggleMute(id:string){
     const muted=this.state.muted.includes(id)?this.state.muted.filter(x=>x!==id):[...this.state.muted,id].slice(-64);
-    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=muted.includes(id);this.scheduleSync();
+    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=!this.state.speaker||muted.includes(id);this.scheduleSync();
   }
   volume(id:string,value:number){const volume=Math.min(1,Math.max(0,value));this.update({volumes:{...this.state.volumes,[id]:volume}});const p=this.peers.get(id);if(p)p.audio.volume=volume;}
   setInput(id:string){this.input=id;}
   async setOutput(id:string){this.output=id;try{for(const {audio} of this.peers.values())await (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(id);}catch(e){this.error(e);}}
   async unlockAudio(){let failed=false;for(const p of this.peers.values())try{await p.audio.play();}catch{failed=true;}this.update({playbackBlocked:failed});}
   command(action:string,fields:Record<string,unknown>={}){return this.run(()=>this.rpc(action,fields)).catch(e=>this.error(e));}
-  dismissInvite(){this.update({invite:null});}
+  dismissInvite(decline=false){const invite=this.state.invite;this.update({invite:null});if(decline&&invite)void this.command("decline",{id:invite.id});}
   private scheduleSync(){
     if(this.syncPending||this.state.status!=="connected")return;
     this.syncPending=true;
     void this.run(async()=>{
-      const desired=new Set(this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&!this.state.muted.includes(m.id)).map(m=>m.id):[]);
-      for(const id of [...this.peers.keys()])if(!desired.has(id)){
+      const desired=new Map(this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&m.publicationId&&!this.state.muted.includes(m.id)).map(m=>[m.id,m.publicationId] as const):[]);
+      for(const id of [...this.peers.keys()])if(!desired.has(id)||desired.get(id)!==this.peers.get(id)?.publicationId){
         this.closePeer(id);await this.rpc("unsubscribe",{target:id});
       }
-      for(const id of desired){
+      for(const [id,publicationId] of desired){
         if(this.peers.has(id)||!this.state.speaker||this.state.muted.includes(id))continue;
         const generation=this.generation;
         const pc=new RTCPeerConnection(this.config),audio=document.createElement("audio");
-        audio.autoplay=true;audio.volume=this.state.volumes[id]??1;audio.style.display="none";document.body.appendChild(audio);
-        const peer={pc,audio};this.peers.set(id,peer);
+        audio.autoplay=true;audio.muted=!this.state.speaker||this.state.muted.includes(id);audio.volume=this.state.volumes[id]??1;audio.style.display="none";document.body.appendChild(audio);
+        const peer={pc,audio,publicationId};this.peers.set(id,peer);
         pc.ontrack=event=>{audio.srcObject=new MediaStream([event.track]);void audio.play().catch(()=>this.update({playbackBlocked:true}));};
         try{
-          const result=await this.rpc("subscribe",{target:id});
-          if(generation!==this.generation)throw new Error("Voice channel changed.");
+          const result=await this.rpc("subscribe",{target:id,publicationId});
+          if(result.publicationId!==publicationId||generation!==this.generation)throw new Error("Voice channel changed.");
           await pc.setRemoteDescription(result.description);await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
           if(generation!==this.generation)throw new Error("Voice channel changed.");
           await this.rpc("answer",{target:id,description:description(pc)});
@@ -192,7 +195,7 @@ export class VoiceClient {
       if(this.pub&&this.state.mic){
         const stats=await this.pub.getStats();stats.forEach(report=>{if(report.type==="media-source"&&report.kind==="audio"&&Number(report.audioLevel)>.025)speaking.push(this.state.self);});
       }
-      this.update({speaking,diagnostics:rtt?"Media RTT "+Math.round(rtt)+" ms":"Media connection"});
+      if(this.state.status==="connected")this.update({speaking,diagnostics:rtt?"Media RTT "+Math.round(rtt)+" ms":"Media connection"});
     }catch{/* Browser stats availability varies. */}finally{this.statsRunning=false;}
   }
 }
