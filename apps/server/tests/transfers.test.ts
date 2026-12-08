@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { AuctionEngine } from "../src/auction/engine.js";
+import { projectArchive } from "../src/exports/projection.js";
 import type { AuctionSnapshot, RoomState } from "../src/types.js";
 
 const snapshot = JSON.parse(
@@ -219,4 +220,157 @@ test("trade validation enforces overseas cap, purse limits, and listing withdraw
     participantId: "p-srh",
   });
   assert.equal(cancelled.transfers![0].status, "cancelled");
+});
+
+test("direct player swap supports 1-for-1 and cash add-ons with full atomic invariants", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.joinRoom("STARTER", { participantId: "p-rcb", managerName: "Virat", teamCode: "RCB" });
+  engine.joinRoom("STARTER", { participantId: "p-mi", managerName: "Rohit", teamCode: "MI" });
+  engine.start("STARTER", SYSTEM_ACTOR);
+
+  buyCurrentPlayer(engine, "STARTER", "RCB"); // Lot 1
+  engine.next("STARTER", SYSTEM_ACTOR);
+  buyCurrentPlayer(engine, "STARTER", "MI"); // Lot 2
+
+  const initial = engine.getState("STARTER");
+  const rcbBefore = initial.teams.find((t) => t.code === "RCB")!;
+  const miBefore = initial.teams.find((t) => t.code === "MI")!;
+  const rcbPlayer = rcbBefore.squad[0];
+  const miPlayer = miBefore.squad[0];
+
+  // Set Playing XI with swapped player to confirm cleanup on swap
+  engine.setPlayingXI("STARTER", "RCB", [rcbPlayer.playerId], "p-rcb");
+
+  // 1-for-1 straight swap
+  const proposed = engine.proposeSwap("STARTER", {
+    fromTeamCode: "RCB",
+    fromPlayerId: rcbPlayer.playerId,
+    toTeamCode: "MI",
+    toPlayerId: miPlayer.playerId,
+    cashDeltaLakh: 0,
+    note: "Straight swap",
+    participantId: "p-rcb",
+  });
+  const swap = proposed.swaps![0];
+  assert.equal(swap.status, "pending");
+  assert.equal(swap.fromSeat, "");
+  assert.equal(swap.toSeat, "");
+
+  // Stale revision rejected
+  assert.throws(
+    () =>
+      engine.respondToSwap("STARTER", {
+        swapId: swap.id,
+        actorTeamCode: "MI",
+        action: "accept",
+        expectedRevision: "stale-rev",
+        participantId: "p-mi",
+      }),
+    /Swap proposal changed/,
+  );
+
+  // Accept straight swap
+  const accepted = engine.respondToSwap("STARTER", {
+    swapId: swap.id,
+    actorTeamCode: "MI",
+    action: "accept",
+    expectedRevision: swap.revision,
+    participantId: "p-mi",
+  });
+  assert.equal(accepted.swaps![0].status, "accepted");
+  const rcbMid = accepted.teams.find((t) => t.code === "RCB")!;
+  const miMid = accepted.teams.find((t) => t.code === "MI")!;
+  assert.equal(rcbMid.squad[0].playerId, miPlayer.playerId);
+  assert.equal(miMid.squad[0].playerId, rcbPlayer.playerId);
+  assert.equal(rcbMid.purseLakh, rcbBefore.purseLakh);
+  assert.equal(miMid.purseLakh, miBefore.purseLakh);
+  assert.deepEqual(rcbMid.playingXI, []);
+
+  // Reverse swap with +2.50 Cr (250 L) cash add-on from MI -> RCB
+  const cashProposed = engine.proposeSwap("STARTER", {
+    fromTeamCode: "MI",
+    fromPlayerId: rcbPlayer.playerId,
+    toTeamCode: "RCB",
+    toPlayerId: miPlayer.playerId,
+    cashDeltaLakh: 250,
+    participantId: "p-mi",
+  });
+  const cashSwap = cashProposed.swaps![0];
+  const cashAccepted = engine.respondToSwap("STARTER", {
+    swapId: cashSwap.id,
+    actorTeamCode: "RCB",
+    action: "accept",
+    expectedRevision: cashSwap.revision,
+    participantId: "p-rcb",
+  });
+  const rcbFinal = cashAccepted.teams.find((t) => t.code === "RCB")!;
+  const miFinal = cashAccepted.teams.find((t) => t.code === "MI")!;
+  assert.equal(rcbFinal.purseLakh, rcbMid.purseLakh + 250);
+  assert.equal(miFinal.purseLakh, miMid.purseLakh - 250);
+  assert.equal(rcbFinal.purseLakh + rcbFinal.spentLakh, cashAccepted.settings.startingPurseLakh);
+  assert.equal(miFinal.purseLakh + miFinal.spentLakh, cashAccepted.settings.startingPurseLakh);
+
+  const ended = engine.endAuction("STARTER", SYSTEM_ACTOR);
+  const archived = projectArchive(ended);
+  assert.equal(archived.trades.length, 2);
+  assert.equal(archived.trades[0].priceLakh, 250);
+});
+
+test("direct player swap rejects live-bid purse exhaustion and overseas cap breach", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.joinRoom("STARTER", { participantId: "p-srh", managerName: "Pat", teamCode: "SRH" });
+  engine.joinRoom("STARTER", { participantId: "p-dc", managerName: "Axar", teamCode: "DC" });
+  engine.start("STARTER", SYSTEM_ACTOR);
+
+  buyCurrentPlayer(engine, "STARTER", "SRH"); // Lot 1 (Pat Cummins - OS)
+  engine.next("STARTER", SYSTEM_ACTOR);
+  buyCurrentPlayer(engine, "STARTER", "DC"); // Lot 2
+
+  const rooms = (engine as unknown as EngineInternals).rooms;
+  const room = rooms.get("STARTER")!;
+  const srh = room.teams.find((t) => t.code === "SRH")!;
+  const dc = room.teams.find((t) => t.code === "DC")!;
+  srh.squad[0].isOverseas = true;
+  dc.squad[0].isOverseas = false;
+
+  // Fill DC overseas slots to max (8)
+  dc.squad.push(
+    ...Array.from({ length: 8 }, (_, idx) => ({
+      ...srh.squad[0],
+      playerId: `dc-os-${idx}`,
+      teamCode: "DC",
+      isOverseas: true,
+    })),
+  );
+
+  assert.throws(
+    () =>
+      engine.proposeSwap("STARTER", {
+        fromTeamCode: "SRH",
+        fromPlayerId: srh.squad[0].playerId,
+        toTeamCode: "DC",
+        toPlayerId: dc.squad[0].playerId,
+        participantId: "p-srh",
+      }),
+    /overseas limit/,
+  );
+
+  // Clear DC overseas players so only cash add-on vs live bid reservation is tested
+  dc.squad = [dc.squad[0]];
+  engine.next("STARTER", SYSTEM_ACTOR);
+  engine.bid("STARTER", "SRH", SYSTEM_ACTOR); // SRH holds active highest bid
+  const srhAvailable = srh.purseLakh - room.currentAuction!.currentBidLakh;
+
+  assert.throws(
+    () =>
+      engine.proposeSwap("STARTER", {
+        fromTeamCode: "SRH",
+        fromPlayerId: srh.squad[0].playerId,
+        toTeamCode: "DC",
+        toPlayerId: dc.squad[0].playerId,
+        cashDeltaLakh: srhAvailable + 100,
+        participantId: "p-srh",
+      }),
+    /available after live bids/,
+  );
 });

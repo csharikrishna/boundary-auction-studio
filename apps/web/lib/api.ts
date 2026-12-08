@@ -341,4 +341,34 @@ export const api = {
       `/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/offers/${encodeURIComponent(offerId)}/respond`,
       { method: "POST", body: JSON.stringify(payload) },
     ),
+  proposeSwap: (
+    roomId: string,
+    payload: {
+      fromTeamCode: string;
+      fromPlayerId: string;
+      toTeamCode: string;
+      toPlayerId: string;
+      cashDeltaLakh?: number;
+      note?: string;
+      participantId?: string;
+    },
+  ) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/swaps`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  respondSwap: (
+    roomId: string,
+    swapId: string,
+    payload: {
+      actorTeamCode: string;
+      action: "accept" | "reject" | "cancel";
+      expectedRevision?: string;
+      participantId?: string;
+    },
+  ) =>
+    request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/swaps/${encodeURIComponent(swapId)}/respond`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };

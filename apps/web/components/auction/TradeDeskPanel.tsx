@@ -6,7 +6,7 @@ import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
 import { parseCroreInputToLakh } from "../../lib/squadUtils";
 import { formatMoney, getTeamMeta } from "../../lib/teams";
-import type { TransferListing } from "../../lib/types";
+import type { SwapProposal, TransferListing } from "../../lib/types";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { TeamLogo } from "./TeamLogo";
 
@@ -24,10 +24,19 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
     setTradeDraftPlayerId,
   } = ctrl;
 
+  const [tradeMode, setTradeMode] = useState<"open" | "swap">("open");
   const [selectedPlayerId, setSelectedPlayerId] = useState("");
   const [askCrore, setAskCrore] = useState("");
   const [allowNeg, setAllowNeg] = useState(true);
   const [sellNote, setSellNote] = useState("");
+
+  const [swapFromPlayerId, setSwapFromPlayerId] = useState("");
+  const [swapTargetTeamCode, setSwapTargetTeamCode] = useState("");
+  const [swapToPlayerId, setSwapToPlayerId] = useState("");
+  const [swapCashDirection, setSwapCashDirection] = useState<"none" | "we_add" | "they_add">("none");
+  const [swapCashCrore, setSwapCashCrore] = useState("1.00");
+  const [swapNote, setSwapNote] = useState("");
+  const [swapConfirmModal, setSwapConfirmModal] = useState<SwapProposal | null>(null);
 
   const [editAskById, setEditAskById] = useState<Record<string, string>>({});
   const [offerCroreById, setOfferCroreById] = useState<Record<string, string>>({});
@@ -36,17 +45,24 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const [confirmModal, setConfirmModal] = useState<{ listingId: string; agreementId: string; priceLakh: number } | null>(null);
 
   useEffect(() => {
-    if (!confirmModal) return;
+    if (!confirmModal && !swapConfirmModal) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setConfirmModal(null);
+      if (e.key === "Escape") {
+        setConfirmModal(null);
+        setSwapConfirmModal(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirmModal]);
+  }, [confirmModal, swapConfirmModal]);
 
   const transfers = room?.transfers || [];
+  const swaps = room?.swaps || [];
   const openListings = useMemo(() => transfers.filter((t) => t.status === "open"), [transfers]);
   const closedListings = useMemo(() => transfers.filter((t) => t.status !== "open").sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)), [transfers]);
+  const pendingSwaps = useMemo(() => swaps.filter((s) => s.status === "pending"), [swaps]);
+  const closedSwaps = useMemo(() => swaps.filter((s) => s.status !== "pending").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [swaps]);
+  const incomingSwaps = useMemo(() => (myTeam ? pendingSwaps.filter((s) => s.toTeamCode === myTeam.code) : []), [pendingSwaps, myTeam]);
 
   const openPlayerIds = useMemo(() => new Set(openListings.map((l) => l.playerId)), [openListings]);
   const listablePlayers = useMemo(
@@ -69,6 +85,42 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
     }
   }, [tradeDraftPlayerId, setTradeDraftPlayerId, listablePlayers, selectedPlayerId]);
 
+  const swapEligibleTeams = useMemo(
+    () =>
+      (room?.teams || []).filter(
+        (t) => myTeam && t.code !== myTeam.code && Boolean(t.ownerParticipantId) && t.squad.length > 0,
+      ),
+    [room?.teams, myTeam],
+  );
+  const mySwappablePlayers = useMemo(() => {
+    const lockedIds = new Set(openListings.filter((l) => l.agreement).map((l) => l.playerId));
+    return (myTeam?.squad || []).filter((p) => !lockedIds.has(p.playerId));
+  }, [myTeam?.squad, openListings]);
+
+  useEffect(() => {
+    if (!mySwappablePlayers.some((p) => p.playerId === swapFromPlayerId)) {
+      setSwapFromPlayerId(mySwappablePlayers[0]?.playerId || "");
+    }
+  }, [mySwappablePlayers, swapFromPlayerId]);
+
+  useEffect(() => {
+    if (!swapEligibleTeams.some((t) => t.code === swapTargetTeamCode)) {
+      setSwapTargetTeamCode(swapEligibleTeams[0]?.code || "");
+    }
+  }, [swapEligibleTeams, swapTargetTeamCode]);
+
+  const targetSwapTeam = swapEligibleTeams.find((t) => t.code === swapTargetTeamCode) || null;
+  const targetSwappablePlayers = useMemo(() => {
+    const lockedIds = new Set(openListings.filter((l) => l.agreement).map((l) => l.playerId));
+    return (targetSwapTeam?.squad || []).filter((p) => !lockedIds.has(p.playerId));
+  }, [targetSwapTeam?.squad, openListings]);
+
+  useEffect(() => {
+    if (!targetSwappablePlayers.some((p) => p.playerId === swapToPlayerId)) {
+      setSwapToPlayerId(targetSwappablePlayers[0]?.playerId || "");
+    }
+  }, [targetSwappablePlayers, swapToPlayerId]);
+
   if (!room) return null;
 
   const isTradeWindow = room.status === "active" || room.status === "ready";
@@ -76,6 +128,35 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const liveReservation = room.status === "active" && room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === myTeam?.code ? room.currentAuction : null;
   const availablePurse = (myTeam?.purseLakh ?? 0) - (liveReservation?.currentBidLakh ?? 0);
   const myOverseas = (myTeam?.squad.filter((p) => p.isOverseas).length ?? 0) + (liveReservation?.player.isOverseas ? 1 : 0);
+
+  const handleProposeSwap = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myTeam || !swapFromPlayerId || !targetSwapTeam || !swapToPlayerId) return;
+    let cashDeltaLakh = 0;
+    if (swapCashDirection !== "none") {
+      const amt = parseCroreInputToLakh(swapCashCrore);
+      if (!amt) {
+        showToast("Enter a valid cash add-on in ₹ Cr (at least 0.20 Cr).");
+        return;
+      }
+      cashDeltaLakh = swapCashDirection === "we_add" ? amt : -amt;
+    }
+    const payload = {
+      fromTeamCode: myTeam.code,
+      fromPlayerId: swapFromPlayerId,
+      toTeamCode: targetSwapTeam.code,
+      toPlayerId: swapToPlayerId,
+      cashDeltaLakh,
+      note: swapNote.trim() || undefined,
+      participantId,
+    };
+    void emitWsOrRest(
+      "swap:propose",
+      { roomId: normalizedRoomId, ...payload },
+      () => api.proposeSwap(normalizedRoomId, payload),
+    );
+    setSwapNote("");
+  };
 
   const handleListPlayer = (e: React.FormEvent) => {
     e.preventDefault();
@@ -164,6 +245,246 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
       </div>
 
       {myTeam && isTradeWindow && (
+        <div className="trade-mode-tabs" role="tablist" aria-label="Trade mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tradeMode === "open"}
+            className={`trade-mode-tab${tradeMode === "open" ? " active" : ""}`}
+            onClick={() => setTradeMode("open")}
+          >
+            <Tag size={14} /> Open Cash Sale ({openListings.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tradeMode === "swap"}
+            className={`trade-mode-tab${tradeMode === "swap" ? " active" : ""}`}
+            onClick={() => setTradeMode("swap")}
+          >
+            <ArrowLeftRight size={14} /> Direct Player Swap ({pendingSwaps.length})
+            {incomingSwaps.length > 0 && <span className="trade-mode-alert">{incomingSwaps.length} new</span>}
+          </button>
+        </div>
+      )}
+
+      {tradeMode === "open" && incomingSwaps.length > 0 && (
+        <div className="arena-card trade-swap-banner">
+          <span>
+            <ArrowLeftRight size={14} /> You have <strong>{incomingSwaps.length}</strong> incoming direct player swap proposal(s) awaiting response.
+          </span>
+          <button type="button" className="secondary-button" onClick={() => setTradeMode("swap")}>
+            Review Swap Requests
+          </button>
+        </div>
+      )}
+
+      {tradeMode === "swap" && (
+        <>
+          {myTeam && isTradeWindow && (
+            <form className="arena-card trade-composer-card" onSubmit={handleProposeSwap}>
+              <div className="trade-composer-head">
+                <strong>
+                  <ArrowLeftRight size={14} /> Propose Direct Player Swap ({myTeam.code})
+                </strong>
+                <small>Trade 1-for-1 or include a cash add-on with another manager</small>
+              </div>
+
+              {mySwappablePlayers.length === 0 || swapEligibleTeams.length === 0 ? (
+                <div className="trade-empty-note">
+                  {mySwappablePlayers.length === 0
+                    ? "Sign at least one player in the auction before proposing a swap."
+                    : "Another human-managed franchise with signed players is needed for a direct swap."}
+                </div>
+              ) : (
+                <div className="trade-swap-grid">
+                  <div className="trade-field">
+                    <label htmlFor="swap-from-player">YOUR PLAYER ({myTeam.code})</label>
+                    <select id="swap-from-player" value={swapFromPlayerId} onChange={(e) => setSwapFromPlayerId(e.target.value)}>
+                      {mySwappablePlayers.map((p) => (
+                        <option key={p.playerId} value={p.playerId}>
+                          {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="trade-field">
+                    <label htmlFor="swap-target-team">TARGET FRANCHISE</label>
+                    <select id="swap-target-team" value={swapTargetTeamCode} onChange={(e) => setSwapTargetTeamCode(e.target.value)}>
+                      {swapEligibleTeams.map((t) => (
+                        <option key={t.code} value={t.code}>
+                          {t.code} — {t.ownerName || t.name} ({t.squad.length} players · {formatMoney(t.purseLakh)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="trade-field">
+                    <label htmlFor="swap-to-player">THEIR PLAYER ({targetSwapTeam?.code || "—"})</label>
+                    <select id="swap-to-player" value={swapToPlayerId} onChange={(e) => setSwapToPlayerId(e.target.value)}>
+                      {targetSwappablePlayers.map((p) => (
+                        <option key={p.playerId} value={p.playerId}>
+                          {p.playerName} · {p.role}{p.isOverseas ? " (OS)" : ""} · {formatMoney(p.priceLakh)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="trade-field">
+                    <label htmlFor="swap-cash-dir">CASH ADD-ON</label>
+                    <div className="trade-swap-cash-row">
+                      <select
+                        id="swap-cash-dir"
+                        value={swapCashDirection}
+                        onChange={(e) => setSwapCashDirection(e.target.value as "none" | "we_add" | "they_add")}
+                      >
+                        <option value="none">Straight 1-for-1 Swap (₹0)</option>
+                        <option value="we_add">{myTeam.code} adds cash (+₹ Cr)</option>
+                        <option value="they_add">{targetSwapTeam?.code || "Target"} adds cash (+₹ Cr)</option>
+                      </select>
+                      {swapCashDirection !== "none" && (
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0.20"
+                          max="500"
+                          aria-label="Swap cash add-on in Cr"
+                          value={swapCashCrore}
+                          onChange={(e) => setSwapCashCrore(e.target.value)}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="trade-field">
+                    <label htmlFor="swap-note">NOTE (OPTIONAL)</label>
+                    <input
+                      id="swap-note"
+                      type="text"
+                      maxLength={100}
+                      placeholder="e.g. Salt for David + 1 Cr?"
+                      value={swapNote}
+                      onChange={(e) => setSwapNote(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="trade-submit-col">
+                    <button type="submit" className="primary-cta" disabled={busy || !swapFromPlayerId || !swapToPlayerId}>
+                      <ArrowLeftRight size={14} /> Send Swap Proposal
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+          )}
+
+          <div className="trade-listings-grid">
+            {pendingSwaps.length === 0 ? (
+              <div className="arena-card feed-empty">
+                No pending direct swap proposals yet. Pick your player and another team&apos;s player above to propose a swap!
+              </div>
+            ) : (
+              pendingSwaps.map((swap) => {
+                const isRecipient = Boolean(myTeam && myTeam.code === swap.toTeamCode);
+                const isSender = Boolean(myTeam && myTeam.code === swap.fromTeamCode);
+                const fromTeam = teamLookup.get(swap.fromTeamCode);
+                const toTeam = teamLookup.get(swap.toTeamCode);
+                return (
+                  <article key={swap.id} className="arena-card trade-listing-card">
+                    <div className="trade-swap-pair">
+                      <div className="trade-swap-side">
+                        <div className="trade-player-head">
+                          <PlayerAvatar playerName={swap.fromPlayerName} imageUrl={swap.fromPlayerImage?.url} className="trade-player-avatar" />
+                          <div className="trade-player-copy">
+                            <span className="trade-role-pill">{swap.fromTeamCode} offers</span>
+                            <h3>{swap.fromPlayerName}</h3>
+                            <p>{swap.fromPlayerRole} · {swap.fromPlayerIsOverseas ? "OS · " : ""}{formatMoney(swap.fromPlayerPriceLakh)}</p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="trade-swap-arrow" aria-hidden="true">
+                        <ArrowLeftRight size={16} />
+                      </div>
+                      <div className="trade-swap-side">
+                        <div className="trade-player-head">
+                          <PlayerAvatar playerName={swap.toPlayerName} imageUrl={swap.toPlayerImage?.url} className="trade-player-avatar" />
+                          <div className="trade-player-copy">
+                            <span className="trade-role-pill">{swap.toTeamCode} gives</span>
+                            <h3>{swap.toPlayerName}</h3>
+                            <p>{swap.toPlayerRole} · {swap.toPlayerIsOverseas ? "OS · " : ""}{formatMoney(swap.toPlayerPriceLakh)}</p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="trade-seller-row">
+                      <span>
+                        <TeamLogo code={swap.fromTeamCode} team={fromTeam} size="xs" rounded="circle" />
+                        <strong>{swap.fromTeamCode}</strong> ({swap.fromManagerName}) →{" "}
+                        <TeamLogo code={swap.toTeamCode} team={toTeam} size="xs" rounded="circle" />
+                        <strong>{swap.toTeamCode}</strong> ({swap.toManagerName})
+                      </span>
+                      <span className="trade-neg-pill">
+                        {swap.cashDeltaLakh === 0
+                          ? "Straight 1-for-1"
+                          : swap.cashDeltaLakh > 0
+                            ? `${swap.fromTeamCode} +${formatMoney(swap.cashDeltaLakh)}`
+                            : `${swap.toTeamCode} +${formatMoney(Math.abs(swap.cashDeltaLakh))}`}
+                      </span>
+                    </div>
+
+                    {swap.note && <p className="trade-seller-note">&ldquo;{swap.note}&rdquo;</p>}
+
+                    {isRecipient && isTradeWindow && (
+                      <div className="trade-buyer-actions">
+                        <button type="button" className="primary-cta" disabled={busy} onClick={() => setSwapConfirmModal(swap)}>
+                          <Check size={14} /> Review &amp; Accept Swap
+                        </button>
+                        <button
+                          type="button"
+                          className="host-btn danger"
+                          disabled={busy}
+                          onClick={() =>
+                            void emitWsOrRest(
+                              "swap:respond",
+                              { roomId: normalizedRoomId, swapId: swap.id, actorTeamCode: myTeam!.code, action: "reject", expectedRevision: swap.revision, participantId },
+                              () => api.respondSwap(normalizedRoomId, swap.id, { actorTeamCode: myTeam!.code, action: "reject", expectedRevision: swap.revision, participantId }),
+                            )
+                          }
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    )}
+
+                    {isSender && isTradeWindow && (
+                      <div className="trade-buyer-actions">
+                        <button
+                          type="button"
+                          className="host-btn danger"
+                          disabled={busy}
+                          onClick={() =>
+                            void emitWsOrRest(
+                              "swap:respond",
+                              { roomId: normalizedRoomId, swapId: swap.id, actorTeamCode: myTeam!.code, action: "cancel", expectedRevision: swap.revision, participantId },
+                              () => api.respondSwap(normalizedRoomId, swap.id, { actorTeamCode: myTeam!.code, action: "cancel", expectedRevision: swap.revision, participantId }),
+                            )
+                          }
+                        >
+                          <X size={14} /> Cancel Proposal
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
+
+      {tradeMode === "open" && myTeam && isTradeWindow && (
         <form className="arena-card trade-composer-card" onSubmit={handleListPlayer}>
           <div className="trade-composer-head">
             <strong>
@@ -245,6 +566,7 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         </form>
       )}
 
+      {tradeMode === "open" && (
       <div className="trade-listings-grid">
         {openListings.length === 0 ? (
           <div className="arena-card feed-empty">
@@ -675,11 +997,28 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           })
         )}
       </div>
+      )}
 
-      {closedListings.length > 0 && (
+      {(closedListings.length > 0 || closedSwaps.length > 0) && (
         <section className="arena-card trade-history-card">
-          <h3>Transfer history</h3>
+          <h3>Transfer &amp; swap history</h3>
           <div className="trade-history-list">
+            {closedSwaps.map((sw) => (
+              <div key={sw.id} className="trade-history-row">
+                <span>
+                  <b>{sw.fromPlayerName}</b> ({sw.fromTeamCode}) ↔ <b>{sw.toPlayerName}</b> ({sw.toTeamCode})
+                </span>
+                <strong className={sw.status === "accepted" ? "green" : ""}>
+                  {sw.status === "accepted"
+                    ? sw.cashDeltaLakh === 0
+                      ? "Swapped · 1-for-1"
+                      : `Swapped · +${formatMoney(Math.abs(sw.cashDeltaLakh))}`
+                    : sw.status === "rejected"
+                      ? "Declined"
+                      : "Cancelled"}
+                </strong>
+              </div>
+            ))}
             {closedListings.map((item) => (
               <div key={item.id} className="trade-history-row">
                 <span>
@@ -696,6 +1035,57 @@ export function TradeDeskPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           </div>
         </section>
       )}
+
+      {swapConfirmModal && myTeam && (() => {
+        const sw = pendingSwaps.find((s) => s.id === swapConfirmModal.id) || swapConfirmModal;
+        const fromT = teamLookup.get(sw.fromTeamCode);
+        const toT = teamLookup.get(sw.toTeamCode);
+        const fromPurse = fromT?.purseLakh ?? 0;
+        const toPurse = toT?.purseLakh ?? 0;
+        const fromNewPurse = fromPurse - sw.cashDeltaLakh;
+        const toNewPurse = toPurse + sw.cashDeltaLakh;
+        const acceptSwap = () => {
+          setSwapConfirmModal(null);
+          void emitWsOrRest(
+            "swap:respond",
+            { roomId: normalizedRoomId, swapId: sw.id, actorTeamCode: myTeam.code, action: "accept", expectedRevision: sw.revision, participantId },
+            () => api.respondSwap(normalizedRoomId, sw.id, { actorTeamCode: myTeam.code, action: "accept", expectedRevision: sw.revision, participantId }),
+          );
+        };
+        return (
+          <div className="modal-backdrop" role="presentation" onClick={() => setSwapConfirmModal(null)}>
+            <div className="arena-card trade-confirm-modal" role="dialog" aria-modal="true" aria-labelledby="swap-confirm-title" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520, width: "92vw", padding: 20 }}>
+              <div className="trade-agreement-title">
+                <span id="swap-confirm-title">CONFIRM DIRECT PLAYER SWAP</span>
+                <strong>{sw.cashDeltaLakh === 0 ? "1-for-1 Swap" : `+${formatMoney(Math.abs(sw.cashDeltaLakh))}`}</strong>
+              </div>
+              <p style={{ marginTop: 8 }}>
+                <strong>{sw.fromPlayerName}</strong> ({sw.fromTeamCode}) ↔ <strong>{sw.toPlayerName}</strong> ({sw.toTeamCode})
+              </p>
+              <div className="trade-agreement-grid" style={{ marginTop: 10 }}>
+                <div>
+                  <small>{sw.fromTeamCode} receives {sw.toPlayerName}</small>
+                  <strong>{formatMoney(fromPurse)} → {formatMoney(fromNewPurse)}</strong>
+                  <span>{sw.cashDeltaLakh > 0 ? `Pays ${formatMoney(sw.cashDeltaLakh)}` : sw.cashDeltaLakh < 0 ? `Receives ${formatMoney(Math.abs(sw.cashDeltaLakh))}` : "No cash change"}</span>
+                </div>
+                <div>
+                  <small>{sw.toTeamCode} receives {sw.fromPlayerName}</small>
+                  <strong>{formatMoney(toPurse)} → {formatMoney(toNewPurse)}</strong>
+                  <span>{sw.cashDeltaLakh > 0 ? `Receives ${formatMoney(sw.cashDeltaLakh)}` : sw.cashDeltaLakh < 0 ? `Pays ${formatMoney(Math.abs(sw.cashDeltaLakh))}` : "No cash change"}</span>
+                </div>
+              </div>
+              <div className="trade-agreement-actions" style={{ marginTop: 14 }}>
+                <button type="button" className="primary-cta" disabled={busy} onClick={acceptSwap}>
+                  <Check size={14} /> Confirm Swap
+                </button>
+                <button type="button" className="secondary-button" onClick={() => setSwapConfirmModal(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {confirmModal && (() => {
         const listing = openListings.find((l) => l.id === confirmModal.listingId && l.agreement?.id === confirmModal.agreementId);

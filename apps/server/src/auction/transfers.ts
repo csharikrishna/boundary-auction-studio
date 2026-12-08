@@ -5,6 +5,7 @@ import type {
   PlayerPrimaryImage,
   Purchase,
   RoomState,
+  SwapProposal,
   TransferListing,
   TransferOffer,
 } from "../types.js";
@@ -490,5 +491,302 @@ export function respondToTransferOffer(
     message: `${actor.code} withdrew their offer for ${listing.playerName}.`,
     teamCode: actor.code,
     playerName: listing.playerName,
+  };
+}
+
+function assertSwapFeasible(
+  state: RoomState,
+  fromTeam: Franchise,
+  toTeam: Franchise,
+  fromPlayer: Purchase,
+  toPlayer: Purchase,
+  cashDeltaLakh: number,
+): void {
+  const liveAuction = state.currentAuction;
+  const fromLiveOs = liveAuction?.highestTeamCode === fromTeam.code && liveAuction.player.isOverseas ? 1 : 0;
+  const toLiveOs = liveAuction?.highestTeamCode === toTeam.code && liveAuction.player.isOverseas ? 1 : 0;
+  const fromOsCount = fromTeam.squad.filter((p) => p.isOverseas).length;
+  const toOsCount = toTeam.squad.filter((p) => p.isOverseas).length;
+  const fromOsAfter = fromOsCount - (fromPlayer.isOverseas ? 1 : 0) + (toPlayer.isOverseas ? 1 : 0) + fromLiveOs;
+  const toOsAfter = toOsCount - (toPlayer.isOverseas ? 1 : 0) + (fromPlayer.isOverseas ? 1 : 0) + toLiveOs;
+
+  if (toPlayer.isOverseas && !fromPlayer.isOverseas && fromOsAfter > fromTeam.maxOverseasPlayers) {
+    throw new Error(`${fromTeam.code} would exceed their ${fromTeam.maxOverseasPlayers} overseas limit.`);
+  }
+  if (fromPlayer.isOverseas && !toPlayer.isOverseas && toOsAfter > toTeam.maxOverseasPlayers) {
+    throw new Error(`${toTeam.code} would exceed their ${toTeam.maxOverseasPlayers} overseas limit.`);
+  }
+
+  const fromReserved = liveAuction?.highestTeamCode === fromTeam.code ? liveAuction.currentBidLakh : 0;
+  const toReserved = liveAuction?.highestTeamCode === toTeam.code ? liveAuction.currentBidLakh : 0;
+  if (cashDeltaLakh > 0 && fromTeam.purseLakh - fromReserved < cashDeltaLakh) {
+    throw new Error(`${fromTeam.code} only has ${formatCrore(Math.max(0, fromTeam.purseLakh - fromReserved))} available after live bids.`);
+  }
+  if (cashDeltaLakh < 0 && toTeam.purseLakh - toReserved < Math.abs(cashDeltaLakh)) {
+    throw new Error(`${toTeam.code} only has ${formatCrore(Math.max(0, toTeam.purseLakh - toReserved))} available after live bids.`);
+  }
+}
+
+export function proposePlayerSwap(
+  state: RoomState,
+  payload: {
+    fromTeamCode: string;
+    fromPlayerId: string;
+    toTeamCode: string;
+    toPlayerId: string;
+    cashDeltaLakh?: number;
+    note?: string;
+    participantId?: AuctionActor;
+  },
+): TradeEventSpec {
+  assertTradeWindowOpen(state);
+  const fromTeam = assertTeamActor(state, payload.fromTeamCode, payload.participantId ?? "");
+  const toCode = payload.toTeamCode.trim().toUpperCase();
+  if (toCode === fromTeam.code) throw new Error("Cannot swap with your own franchise.");
+  const toTeam = state.teams.find((t) => t.code === toCode);
+  if (!toTeam || !toTeam.ownerParticipantId) {
+    throw new Error("Target franchise must have an active human manager to propose a swap.");
+  }
+
+  const fromPlayer = fromTeam.squad.find((p) => p.playerId === payload.fromPlayerId);
+  if (!fromPlayer) throw new Error("You can only offer a player currently in your squad.");
+  const toPlayer = toTeam.squad.find((p) => p.playerId === payload.toPlayerId);
+  if (!toPlayer) throw new Error(`${toTeam.code} does not own the requested player.`);
+  if (fromPlayer.playerId === toPlayer.playerId) throw new Error("Select two distinct players.");
+
+  const locked = (state.transfers || []).some(
+    (l) => l.status === "open" && l.agreement && (l.playerId === fromPlayer.playerId || l.playerId === toPlayer.playerId),
+  );
+  if (locked) throw new Error("One of these players already has a locked cash trade agreement.");
+
+  const cashDeltaLakh = Math.round(Number(payload.cashDeltaLakh || 0));
+  if (!Number.isFinite(cashDeltaLakh) || Math.abs(cashDeltaLakh) > MAX_TRADE_LAKH) {
+    throw new Error("Cash add-on is out of bounds.");
+  }
+
+  const swaps = state.swaps || (state.swaps = []);
+  const dup = swaps.some(
+    (s) =>
+      s.status === "pending" &&
+      ((s.fromPlayerId === fromPlayer.playerId && s.toPlayerId === toPlayer.playerId) ||
+        (s.fromPlayerId === toPlayer.playerId && s.toPlayerId === fromPlayer.playerId)),
+  );
+  if (dup) throw new Error("A pending swap proposal already exists for these two players.");
+
+  assertSwapFeasible(state, fromTeam, toTeam, fromPlayer, toPlayer, cashDeltaLakh);
+
+  const nowIso = new Date().toISOString();
+  const swap: SwapProposal = {
+    id: randomUUID(),
+    revision: randomUUID(),
+    fromTeamCode: fromTeam.code,
+    fromTeamName: fromTeam.name,
+    fromManagerName: fromTeam.ownerName || fromTeam.code,
+    fromSeat: seatFingerprint(fromTeam),
+    fromPlayerId: fromPlayer.playerId,
+    fromPlayerName: fromPlayer.playerName,
+    fromPlayerRole: fromPlayer.role,
+    fromPlayerNationality: fromPlayer.country,
+    fromPlayerIsOverseas: fromPlayer.isOverseas,
+    fromPlayerImage: fromPlayer.primaryImage ?? undefined,
+    fromPlayerPriceLakh: fromPlayer.priceLakh,
+    toTeamCode: toTeam.code,
+    toTeamName: toTeam.name,
+    toManagerName: toTeam.ownerName || toTeam.code,
+    toSeat: seatFingerprint(toTeam),
+    toPlayerId: toPlayer.playerId,
+    toPlayerName: toPlayer.playerName,
+    toPlayerRole: toPlayer.role,
+    toPlayerNationality: toPlayer.country,
+    toPlayerIsOverseas: toPlayer.isOverseas,
+    toPlayerImage: toPlayer.primaryImage ?? undefined,
+    toPlayerPriceLakh: toPlayer.priceLakh,
+    cashDeltaLakh,
+    note: payload.note?.trim().slice(0, 100) || undefined,
+    status: "pending",
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+  swaps.unshift(swap);
+  if (swaps.length > 60) state.swaps = swaps.slice(0, 60);
+
+  const cashText =
+    cashDeltaLakh > 0
+      ? ` + ${formatCrore(cashDeltaLakh)} cash`
+      : cashDeltaLakh < 0
+        ? ` (requesting +${formatCrore(Math.abs(cashDeltaLakh))} cash)`
+        : "";
+  return {
+    type: "SWAP_PROPOSED",
+    message: `🔄 ${fromTeam.code} proposed a swap with ${toTeam.code}: ${fromPlayer.playerName} ↔ ${toPlayer.playerName}${cashText}.`,
+    teamCode: fromTeam.code,
+    playerName: `${fromPlayer.playerName} ↔ ${toPlayer.playerName}`,
+    priceLakh: Math.abs(cashDeltaLakh) || undefined,
+  };
+}
+
+export function respondToPlayerSwap(
+  state: RoomState,
+  purchases: Purchase[],
+  payload: {
+    swapId: string;
+    actorTeamCode: string;
+    action: "accept" | "reject" | "cancel";
+    expectedRevision?: string;
+    participantId?: AuctionActor;
+  },
+): TradeEventSpec {
+  assertTradeWindowOpen(state);
+  const swap = (state.swaps || []).find((s) => s.id === payload.swapId);
+  if (!swap || swap.status !== "pending") {
+    throw new Error("This swap proposal is no longer pending.");
+  }
+  if (payload.expectedRevision && payload.expectedRevision !== swap.revision) {
+    throw new Error("Swap proposal changed; refresh and retry.");
+  }
+  const actor = assertTeamActor(state, payload.actorTeamCode, payload.participantId ?? "");
+  const nowIso = new Date().toISOString();
+
+  if (payload.action === "cancel") {
+    if (actor.code !== swap.fromTeamCode) throw new Error("Only the proposing franchise can cancel this swap.");
+    swap.status = "cancelled";
+    swap.revision = randomUUID();
+    swap.updatedAt = nowIso;
+    return {
+      type: "SWAP_CANCELLED",
+      message: `${actor.code} cancelled their swap proposal (${swap.fromPlayerName} ↔ ${swap.toPlayerName}).`,
+      teamCode: actor.code,
+      playerName: `${swap.fromPlayerName} ↔ ${swap.toPlayerName}`,
+    };
+  }
+
+  if (actor.code !== swap.toTeamCode) {
+    throw new Error("Only the receiving franchise can accept or decline this swap.");
+  }
+
+  if (payload.action === "reject") {
+    swap.status = "rejected";
+    swap.revision = randomUUID();
+    swap.updatedAt = nowIso;
+    return {
+      type: "SWAP_REJECTED",
+      message: `${actor.code} declined ${swap.fromTeamCode}'s swap (${swap.fromPlayerName} ↔ ${swap.toPlayerName}).`,
+      teamCode: actor.code,
+      playerName: `${swap.fromPlayerName} ↔ ${swap.toPlayerName}`,
+    };
+  }
+
+  // Accept & settle swap atomically
+  const fromTeam = state.teams.find((t) => t.code === swap.fromTeamCode);
+  const toTeam = state.teams.find((t) => t.code === swap.toTeamCode);
+  if (!fromTeam || !toTeam) throw new Error("Franchise not found.");
+  if (!fromTeam.ownerParticipantId || seatFingerprint(fromTeam) !== swap.fromSeat) {
+    throw new Error("Proposing franchise seat changed; swap cancelled.");
+  }
+  if (!toTeam.ownerParticipantId || seatFingerprint(toTeam) !== swap.toSeat) {
+    throw new Error("Receiving franchise seat changed; swap cancelled.");
+  }
+
+  const fromIdx = fromTeam.squad.findIndex((p) => p.playerId === swap.fromPlayerId);
+  const toIdx = toTeam.squad.findIndex((p) => p.playerId === swap.toPlayerId);
+  if (fromIdx === -1 || toIdx === -1) {
+    throw new Error("One of the players is no longer in the expected squad.");
+  }
+
+  const locked = (state.transfers || []).some(
+    (l) => l.status === "open" && l.agreement && (l.playerId === swap.fromPlayerId || l.playerId === swap.toPlayerId),
+  );
+  if (locked) throw new Error("One of these players has an active locked cash trade agreement.");
+
+  const fromPlayer = fromTeam.squad[fromIdx];
+  const toPlayer = toTeam.squad[toIdx];
+  assertSwapFeasible(state, fromTeam, toTeam, fromPlayer, toPlayer, swap.cashDeltaLakh);
+
+  fromTeam.squad.splice(fromIdx, 1);
+  toTeam.squad.splice(toIdx, 1);
+  if (fromTeam.playingXI) fromTeam.playingXI = fromTeam.playingXI.filter((id) => id !== fromPlayer.playerId);
+  if (toTeam.playingXI) toTeam.playingXI = toTeam.playingXI.filter((id) => id !== toPlayer.playerId);
+
+  const settledFromPlayer: Purchase = {
+    ...fromPlayer,
+    teamCode: toTeam.code,
+    teamName: toTeam.name,
+    managerLabel: toTeam.ownerName || toTeam.code,
+    auctionPriceLakh: fromPlayer.auctionPriceLakh ?? fromPlayer.priceLakh,
+    auctionTeamCode: fromPlayer.auctionTeamCode ?? fromTeam.code,
+  };
+  const settledToPlayer: Purchase = {
+    ...toPlayer,
+    teamCode: fromTeam.code,
+    teamName: fromTeam.name,
+    managerLabel: fromTeam.ownerName || fromTeam.code,
+    auctionPriceLakh: toPlayer.auctionPriceLakh ?? toPlayer.priceLakh,
+    auctionTeamCode: toPlayer.auctionTeamCode ?? toTeam.code,
+  };
+
+  fromTeam.squad.push(settledToPlayer);
+  toTeam.squad.push(settledFromPlayer);
+
+  fromTeam.purseLakh -= swap.cashDeltaLakh;
+  fromTeam.spentLakh += swap.cashDeltaLakh;
+  toTeam.purseLakh += swap.cashDeltaLakh;
+  toTeam.spentLakh -= swap.cashDeltaLakh;
+
+  for (const p of purchases) {
+    if (p.playerId === fromPlayer.playerId && p.teamCode === fromTeam.code) {
+      p.teamCode = toTeam.code;
+      p.teamName = toTeam.name;
+      p.managerLabel = toTeam.ownerName || toTeam.code;
+    } else if (p.playerId === toPlayer.playerId && p.teamCode === toTeam.code) {
+      p.teamCode = fromTeam.code;
+      p.teamName = fromTeam.name;
+      p.managerLabel = fromTeam.ownerName || fromTeam.code;
+    }
+  }
+
+  for (const listing of state.transfers || []) {
+    if (listing.status === "open" && (listing.playerId === fromPlayer.playerId || listing.playerId === toPlayer.playerId)) {
+      listing.status = "cancelled";
+      listing.updatedAt = nowIso;
+      for (const o of listing.offers) {
+        if (o.status === "pending" || o.status === "countered") {
+          o.status = "rejected";
+          o.updatedAt = nowIso;
+        }
+      }
+    }
+  }
+
+  for (const other of state.swaps || []) {
+    if (
+      other.id !== swap.id &&
+      other.status === "pending" &&
+      (other.fromPlayerId === fromPlayer.playerId ||
+        other.toPlayerId === fromPlayer.playerId ||
+        other.fromPlayerId === toPlayer.playerId ||
+        other.toPlayerId === toPlayer.playerId)
+    ) {
+      other.status = "rejected";
+      other.revision = randomUUID();
+      other.updatedAt = nowIso;
+    }
+  }
+
+  swap.status = "accepted";
+  swap.revision = randomUUID();
+  swap.updatedAt = nowIso;
+
+  const cashText =
+    swap.cashDeltaLakh > 0
+      ? ` + ${formatCrore(swap.cashDeltaLakh)} (${fromTeam.code} → ${toTeam.code})`
+      : swap.cashDeltaLakh < 0
+        ? ` + ${formatCrore(Math.abs(swap.cashDeltaLakh))} (${toTeam.code} → ${fromTeam.code})`
+        : "";
+  return {
+    type: "SWAP_ACCEPTED",
+    message: `🤝 SWAP DONE! ${fromTeam.code} (${fromPlayer.playerName}) ↔ ${toTeam.code} (${toPlayer.playerName})${cashText}.`,
+    teamCode: toTeam.code,
+    playerName: `${fromPlayer.playerName} ↔ ${toPlayer.playerName}`,
+    priceLakh: Math.abs(swap.cashDeltaLakh) || undefined,
   };
 }

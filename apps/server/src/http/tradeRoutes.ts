@@ -50,6 +50,23 @@ const respondSchema = z.object({
   participantId: z.string().max(80).optional(),
 });
 
+const swapProposeSchema = z.object({
+  fromTeamCode: z.string().min(2).max(5).toUpperCase(),
+  fromPlayerId: z.string().min(1).max(80),
+  toTeamCode: z.string().min(2).max(5).toUpperCase(),
+  toPlayerId: z.string().min(1).max(80),
+  cashDeltaLakh: z.number().int().min(-50000).max(50000).optional(),
+  note: z.string().max(100).optional(),
+  participantId: z.string().max(80).optional(),
+});
+
+const swapRespondSchema = z.object({
+  actorTeamCode: z.string().min(2).max(5).toUpperCase(),
+  action: z.enum(["accept", "reject", "cancel"]),
+  expectedRevision: z.string().min(1).max(100).optional(),
+  participantId: z.string().max(80).optional(),
+});
+
 export function registerTradeRoutes(
   app: Express,
   deps: {
@@ -138,6 +155,43 @@ export function registerTradeRoutes(
             participantId: await readPid(req, parsed.data.participantId),
             listingId: String(req.params.listingId || ""),
             offerId: String(req.params.offerId || ""),
+          }),
+        ),
+      );
+    } catch (error) {
+      res.status(409).json({ error: getErrorMessage(error) });
+    }
+  }));
+
+  app.post("/api/rooms/:roomId/swaps", asyncRoute(async (req, res) => {
+    const parsed = swapProposeSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide valid fromTeamCode, toTeamCode, and player IDs." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try {
+      res.json(
+        await runMutate(roomId, async () =>
+          engine.proposeSwap(roomId, {
+            ...parsed.data,
+            participantId: await readPid(req, parsed.data.participantId),
+          }),
+        ),
+      );
+    } catch (error) {
+      res.status(409).json({ error: getErrorMessage(error) });
+    }
+  }));
+
+  app.post("/api/rooms/:roomId/swaps/:swapId/respond", asyncRoute(async (req, res) => {
+    const parsed = swapRespondSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Provide valid actorTeamCode and swap action." });
+    const roomId = await ensureRoom(req.params.roomId);
+    try {
+      res.json(
+        await runMutate(roomId, async () =>
+          engine.respondToSwap(roomId, {
+            ...parsed.data,
+            participantId: await readPid(req, parsed.data.participantId),
+            swapId: String(req.params.swapId || ""),
           }),
         ),
       );

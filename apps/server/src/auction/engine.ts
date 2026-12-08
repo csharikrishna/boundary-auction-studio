@@ -30,6 +30,8 @@ import {
   buyTransferListingDirect,
   cancelTransferListing,
   createTransferListing,
+  proposePlayerSwap,
+  respondToPlayerSwap,
   respondToTransferOffer,
   submitTransferOffer,
   updateTransferListingPrice,
@@ -181,6 +183,7 @@ export class AuctionEngine extends EventEmitter {
       events: [],
       chat: [],
       transfers: [],
+      swaps: [],
       auctionBidCounts:{},
       queueLength: queue.length,
     };
@@ -353,6 +356,7 @@ export class AuctionEngine extends EventEmitter {
       }
     }
     if (!state.transfers) state.transfers = [];
+    if (!state.swaps) state.swaps = [];
     this.rooms.set(id, state);
     this.queues.set(id, queue);
     this.purchases.set(id, structuredClone(snapshotData.purchases || []));
@@ -436,6 +440,7 @@ export class AuctionEngine extends EventEmitter {
     copy.serverNow = Date.now();
     delete copy.settings.webhookUrl;
     for(const listing of copy.transfers??[]){if(listing.agreement){listing.agreement.sellerSeat="";listing.agreement.buyerSeat="";}}
+    for(const swap of copy.swaps??[]){swap.fromSeat="";swap.toSeat="";}
     copy.stats = this.buildRoomStats(state);
     if (copy.hostParticipantId) {
       copy.hostParticipantId = this.getSeatId(copy.hostParticipantId);
@@ -890,6 +895,12 @@ export class AuctionEngine extends EventEmitter {
         }
       }
     }
+    for (const swap of state.swaps || []) {
+      if (swap.status === "pending") {
+        swap.status = "cancelled";
+        swap.updatedAt = new Date().toISOString();
+      }
+    }
     state.leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh);
     this.addEvent(id, "AUCTION_COMPLETED", "Auction ended! Final franchise rankings are ready.");
     this.publish(id);
@@ -1151,6 +1162,46 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const ev = respondToTransferOffer(state, this.purchases.get(id) || [], payload);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
+    this.publish(id);
+    this.emitAudit(id, ev.type, typeof payload.participantId === "string" ? this.getSeatId(payload.participantId) : "system", { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh }, true);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
+  }
+
+  proposeSwap(
+    roomId: string,
+    payload: {
+      fromTeamCode: string;
+      fromPlayerId: string;
+      toTeamCode: string;
+      toPlayerId: string;
+      cashDeltaLakh?: number;
+      note?: string;
+      participantId?: AuctionActor;
+    },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = proposePlayerSwap(state, payload);
+    this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
+    this.publish(id);
+    this.emitAudit(id, ev.type, typeof payload.participantId === "string" ? this.getSeatId(payload.participantId) : "system", { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh }, true);
+    return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
+  }
+
+  respondToSwap(
+    roomId: string,
+    payload: {
+      swapId: string;
+      actorTeamCode: string;
+      action: "accept" | "reject" | "cancel";
+      expectedRevision?: string;
+      participantId?: AuctionActor;
+    },
+  ): RoomState {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const ev = respondToPlayerSwap(state, this.purchases.get(id) || [], payload);
     this.addEvent(id, ev.type, ev.message, { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh });
     this.publish(id);
     this.emitAudit(id, ev.type, typeof payload.participantId === "string" ? this.getSeatId(payload.participantId) : "system", { teamCode: ev.teamCode, playerName: ev.playerName, priceLakh: ev.priceLakh }, true);

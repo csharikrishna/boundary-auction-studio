@@ -135,6 +135,40 @@ export type TransferOffer = {
   updatedAt: string;
 };
 
+export type SwapStatus = "pending" | "accepted" | "rejected" | "cancelled";
+
+export type SwapProposal = {
+  id: string;
+  revision: string;
+  fromTeamCode: string;
+  fromTeamName: string;
+  fromManagerName: string;
+  fromSeat: string;
+  fromPlayerId: string;
+  fromPlayerName: string;
+  fromPlayerRole: string;
+  fromPlayerNationality: string;
+  fromPlayerIsOverseas: boolean;
+  fromPlayerImage?: PlayerPrimaryImage;
+  fromPlayerPriceLakh: number;
+  toTeamCode: string;
+  toTeamName: string;
+  toManagerName: string;
+  toSeat: string;
+  toPlayerId: string;
+  toPlayerName: string;
+  toPlayerRole: string;
+  toPlayerNationality: string;
+  toPlayerIsOverseas: boolean;
+  toPlayerImage?: PlayerPrimaryImage;
+  toPlayerPriceLakh: number;
+  cashDeltaLakh: number;
+  note?: string;
+  status: SwapStatus;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type TradeAgreement = { id:string; buyerTeamCode:string; priceLakh:number; offerId?:string; sellerConfirmed:boolean; buyerConfirmed:boolean; sellerSeat:string; buyerSeat:string; createdAt:string };
 
 export type TransferListing = {
@@ -337,6 +371,7 @@ export type RoomState = {
   events: AuctionEvent[];
   chat?: ChatMessage[];
   transfers?: TransferListing[];
+  swaps?: SwapProposal[];
   leaderboard?: LeaderboardEntry[];
   stats?: RoomStats;
   queueLength: number;

@@ -349,6 +349,36 @@ export function registerSocketGateway(
       }, ack);
     });
 
+    socket.on("swap:propose", (payload: { fromTeamCode?: string; fromPlayerId?: string; toTeamCode?: string; toPlayerId?: string; cashDeltaLakh?: number; note?: string }, ack?: SocketAck) => {
+      if (!boundRoomId) return ack?.({ ok: false, error: "Join a room first." });
+      const actorPid = boundParticipantId;
+      runWsAction(() => {
+        engine.proposeSwap(boundRoomId, {
+          fromTeamCode: String(payload?.fromTeamCode || ""),
+          fromPlayerId: String(payload?.fromPlayerId || ""),
+          toTeamCode: String(payload?.toTeamCode || ""),
+          toPlayerId: String(payload?.toPlayerId || ""),
+          cashDeltaLakh: payload?.cashDeltaLakh !== undefined ? Number(payload.cashDeltaLakh) : 0,
+          note: payload?.note,
+          participantId: actorPid,
+        });
+      }, ack);
+    });
+
+    socket.on("swap:respond", (payload: { swapId?: string; actorTeamCode?: string; action?: "accept" | "reject" | "cancel"; expectedRevision?: string }, ack?: SocketAck) => {
+      if (!boundRoomId) return ack?.({ ok: false, error: "Join a room first." });
+      const actorPid = boundParticipantId;
+      runWsAction(() => {
+        engine.respondToSwap(boundRoomId, {
+          swapId: String(payload?.swapId || ""),
+          actorTeamCode: String(payload?.actorTeamCode || ""),
+          action: payload?.action || "reject",
+          expectedRevision: payload?.expectedRevision,
+          participantId: actorPid,
+        });
+      }, ack);
+    });
+
     socket.use(([event, payload, ack], next) => {
       const reject = (message: string) => {
         if (typeof ack === "function") ack({ ok: false, error: message });

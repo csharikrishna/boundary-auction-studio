@@ -587,8 +587,10 @@ export function useAuctionRoom(roomId: string) {
 
   const managerInitials = getManagerInitials(myParticipant?.name);
   const openTradeCount = useMemo(
-    () => (room?.transfers || []).filter((item) => item.status === "open").length,
-    [room?.transfers],
+    () =>
+      (room?.transfers || []).filter((item) => item.status === "open").length +
+      (room?.swaps || []).filter((item) => item.status === "pending").length,
+    [room?.transfers, room?.swaps],
   );
 
   const updateBidTimer = useCallback(

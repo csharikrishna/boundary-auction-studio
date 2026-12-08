@@ -577,3 +577,18 @@
 .trade-agreement-actions {display:flex;gap:8px;flex-wrap:wrap;}
 .trade-listings-grid>.feed-empty:only-child {grid-column:1/-1;}
 .trade-history-list {max-height:420px;overflow:auto;}
+
+.trade-mode-tabs {display:flex;flex-wrap:wrap;gap:8px;}
+.trade-mode-tab {display:inline-flex;align-items:center;gap:8px;padding:9px 14px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface);color:var(--muted);font:700 13px 'Manrope',sans-serif;cursor:pointer;}
+.trade-mode-tab.active {background:var(--accent);border-color:var(--accent);color:#fff;}
+.trade-mode-alert {padding:2px 7px;border-radius:999px;background:rgba(255,255,255,0.22);font-size:11px;font-weight:800;}
+.trade-swap-banner {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:var(--accent);}
+.trade-swap-banner span {display:inline-flex;align-items:center;gap:8px;font-size:13px;}
+.trade-swap-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px;align-items:end;}
+.trade-swap-cash-row {display:flex;gap:8px;align-items:center;}
+.trade-swap-cash-row select {flex:1;min-width:0;}
+.trade-swap-cash-row input {width:96px;}
+.trade-swap-pair {display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;}
+.trade-swap-side {min-width:0;}
+.trade-swap-arrow {display:grid;place-items:center;width:30px;height:30px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);color:var(--accent);}
+@media (max-width:600px){.trade-swap-pair{grid-template-columns:1fr;justify-items:stretch;}.trade-swap-arrow{justify-self:center;transform:rotate(90deg);}}
