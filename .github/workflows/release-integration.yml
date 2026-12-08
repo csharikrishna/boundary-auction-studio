@@ -44,7 +44,8 @@ jobs:
           python - <<'PY'
           import openpyxl
           w=openpyxl.load_workbook("release-check/final.xlsx")
-          assert w.sheetnames==["Summary","Rankings","Squads","Finances","Playing XI","Trades"]
+          assert w.sheetnames[:6]==["Summary","Rankings","Squads","Finances","Playing XI","Trades"]
+          assert "CSK" in w.sheetnames and w["CSK"]["A2"].value=="Rank"
           assert w["Finances"]["B2"].data_type=="s"
           assert w["Finances"]["B2"].value.startswith("'=")
           assert w["Finances"]["C2"].value==200

@@ -9,7 +9,7 @@ import {createCacheClient} from "../src/infra/redisCache.js";
 import {createSupabaseStore} from "../src/infra/supabaseStore.js";
 import {registerRoomRoutes} from "../src/http/roomRoutes.js";
 import {loadServerEnv} from "../src/infra/env.js";
-import {projectArchive} from "../src/exports/projection.js";
+import {projectArchive,workbookSheets} from "../src/exports/projection.js";
 import {renderPdf,renderXlsx,spreadsheetString} from "../src/exports/render.js";
 import {SYSTEM_ACTOR} from "../src/auction/actor.js";
 test("concurrent creation, saved lineup, finalization and protected archive exports",{timeout:15000},async t=>{
@@ -52,6 +52,9 @@ test("export projection excludes sensitive fields and preserves financial number
  assert.ok(!JSON.stringify(a).includes("participants"));assert.ok(!JSON.stringify(a).includes("ownerParticipantId"));
  for(const input of ["=1+1","+cmd","-cmd","@SUM(1)","  =1"])assert.equal(spreadsheetString(input),"'"+input);
  assert.equal(spreadsheetString("Normal"),"Normal");assert.ok(renderPdf(a).toString().includes("startxref"));assert.equal(renderXlsx(a).readUInt32LE(),0x04034b50);
+ const sheets=workbookSheets(a);assert.equal(sheets.slice(0,6).map(s=>s.name).join(","),"Summary,Rankings,Squads,Finances,Playing XI,Trades");
+ assert.ok(sheets.some(s=>s.name==="CSK"));
+ assert.equal(engine.exportRoomSnapshot("STARTER")!.queue?.length,0);
 });
 test("sold trades are preserved in archive projection even after >60 cancelled listings",async()=>{
  const engine=new AuctionEngine(await new DataRepository().load());

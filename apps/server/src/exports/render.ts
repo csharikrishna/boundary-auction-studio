@@ -1,5 +1,5 @@
 import {deflateRawSync} from "node:zlib";
-import {reportSheets,type Archive,type Cell} from "./projection.js";
+import {reportSheets,workbookSheets,type Archive,type Cell} from "./projection.js";
 const crcTable=Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
 function crc32(b:Buffer){let c=0xffffffff;for(const v of b)c=crcTable[(c^v)&255]!^(c>>>8);return (c^0xffffffff)>>>0;}
 function zip(files:Record<string,string>):Buffer{
@@ -16,13 +16,13 @@ function xml(v:string){return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f
 export function spreadsheetString(v:string){return /^[\s]*[=+\-@]/.test(v)?"'"+v:v;}
 function cell(v:Cell,i:number,j:number){const ref=String.fromCharCode(65+j)+(i+1);return typeof v==="number"&&Number.isFinite(v)?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t xml:space="preserve">'+xml(spreadsheetString(String(v)))+'</t></is></c>';}
 export function renderXlsx(a:Archive){
- const sheets=reportSheets(a),files:Record<string,string>={};
+ const sheets=workbookSheets(a),files:Record<string,string>={};
  const ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",pkg="http://schemas.openxmlformats.org/package/2006/relationships";
  files["[Content_Types].xml"]='<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("")+'</Types>';
  files["_rels/.rels"]='<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>';
  files["xl/workbook.xml"]='<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets>'+sheets.map((s,i)=>'<sheet name="'+xml(s.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join("")+'</sheets></workbook>';
  files["xl/_rels/workbook.xml.rels"]='<Relationships xmlns="'+pkg+'">'+sheets.map((_,i)=>'<Relationship Id="rId'+(i+1)+'" Type="'+rel+'/worksheet" Target="worksheets/sheet'+(i+1)+'.xml"/>').join("")+'</Relationships>';
- sheets.forEach((s,i)=>{files["xl/worksheets/sheet"+(i+1)+".xml"]='<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="6" width="25" customWidth="1"/></cols><sheetData>'+s.rows.map((row,j)=>'<row r="'+(j+1)+'">'+row.map((v,k)=>cell(v,j,k)).join("")+'</row>').join("")+'</sheetData></worksheet>';});
+ sheets.forEach((s,i)=>{files["xl/worksheets/sheet"+(i+1)+".xml"]='<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="9" width="22" customWidth="1"/></cols><sheetData>'+s.rows.map((row,j)=>'<row r="'+(j+1)+'">'+row.map((v,k)=>cell(v,j,k)).join("")+'</row>').join("")+'</sheetData></worksheet>';});
  return zip(files);
 }
 // Built-in PDF fonts: printable ASCII fallback; workbook retains Unicode.

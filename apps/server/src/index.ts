@@ -81,6 +81,8 @@ async function flushRoom(roomId: string): Promise<void> {
       await supabase.saveRoomSnapshot(roomId, snap, snap.state.status);
       if (dirty.get(roomId) === snap) dirty.delete(roomId);
       lastPersistError.delete(roomId);
+      // Once a completed auction is durably persisted to Supabase, clear Redis copy so Redis RAM stays lean.
+      if (snap.state.status === "complete") void cache.del("boundary:room:" + roomId);
     } catch {
       lastPersistError.set(roomId, Date.now());
       console.error("Room persistence failed:", roomId);

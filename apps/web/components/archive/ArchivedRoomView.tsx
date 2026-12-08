@@ -3,7 +3,8 @@ import {useEffect,useState} from "react";
 import Link from "next/link";
 import {Download} from "lucide-react";
 import {api,type ArchiveResult} from "../../lib/api";
-import {downloadSquadCardPng} from "../../lib/squadCard";
+import {downloadSquadCardPng,renderSquadCardBlob} from "../../lib/squadCard";
+import {buildZipBlob} from "../../lib/zipClient";
 import {formatMoney} from "../../lib/teams";
 import type {Franchise} from "../../lib/types";
 import {PlayerAvatar} from "../auction/PlayerAvatar";
@@ -14,6 +15,27 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
   useEffect(()=>{try{if(localStorage.getItem("boundary-theme")==="dark")setTheme("dark");}catch{}},[]);
   useEffect(()=>{let alive=true;setError("");setData(null);api.archive(roomId).then(d=>{if(alive)setData(d);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[roomId,retry]);
   const download=async(format:"pdf"|"xlsx")=>{setBusy(format);setError("");try{await api.exportArchive(roomId,format);}catch(e){setError(e instanceof Error?e.message:"Export failed");}finally{setBusy("");}};
+
+  const downloadAllSquadsZip=async()=>{
+    if(!data)return;
+    setBusy("zip");setError("");
+    try{
+      const entries:Array<{name:string;data:Uint8Array}>=[];
+      for(const t of data.teams){
+        const blob=await renderSquadCardBlob(toFranchise(t),roomId);
+        if(blob)entries.push({name:`${t.code}-${roomId}-squad.png`,data:new Uint8Array(await blob.arrayBuffer())});
+      }
+      if(!entries.length)throw new Error("No squad cards available to package.");
+      const zip=buildZipBlob(entries);
+      const url=URL.createObjectURL(zip);
+      const a=document.createElement("a");a.href=url;a.download=`Boundary-${roomId}-Squad-Cards.zip`;a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){
+      setError(e instanceof Error?e.message:"ZIP export failed");
+    }finally{
+      setBusy("");
+    }
+  };
 
   const toFranchise=(team:ArchiveResult["teams"][number]):Franchise=>({
     code:team.code,
@@ -66,6 +88,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
           {data&&<>
             <button type="button" className="primary-cta" disabled={!!busy} onClick={()=>void download("pdf")}>Download PDF</button>
             <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void download("xlsx")}>Download Excel</button>
+            <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>
           </>}
         </div>
         {busy&&<p role="status">Preparing {busy.toUpperCase()}…</p>}

@@ -292,13 +292,14 @@ export class AuctionEngine extends EventEmitter {
     const state = this.rooms.get(id);
     if (!state) return null;
     const passcodeHash = this.roomPasscodes.get(id);
+    const isComplete = state.status === "complete";
     return {
       state: structuredClone(state),
       purchases: structuredClone(this.purchases.get(id) || []),
-      unsoldIndices: [...(this.unsold.get(id) || [])],
+      unsoldIndices: isComplete ? [] : [...(this.unsold.get(id) || [])],
       totalBids: this.totalBidsByRoom.get(id) || 0,
-      queue: [...(this.queues.get(id) || [])],
-      aiValuation: this.aiValuations.get(id),
+      queue: isComplete ? [] : [...(this.queues.get(id) || [])],
+      aiValuation: isComplete ? undefined : this.aiValuations.get(id),
       ...(passcodeHash ? { passcodeHash } : {}),
     };
   }
@@ -329,7 +330,7 @@ export class AuctionEngine extends EventEmitter {
     const queue = snapshotData.queue ?? buildQueue(this.snapshot.players, state.settings.auctionMode).map((player) => this.enrichPlayer(player));
     if (snapshotData.aiValuation !== undefined) this.aiValuations.set(id, snapshotData.aiValuation);
     if (snapshotData.passcodeHash) this.roomPasscodes.set(id, snapshotData.passcodeHash);
-    state.queueLength = queue.length;
+    state.queueLength = state.status === "complete" && snapshotData.queue?.length === 0 ? state.queueLength : queue.length;
     if (isColdRestore) {
       if (state.status === "active" && !state.paused && state.currentAuction) {
         state.currentAuction.deadlineAt = Math.max(Date.now() + 4000, state.currentAuction.deadlineAt || 0);
@@ -1336,13 +1337,23 @@ export class AuctionEngine extends EventEmitter {
   ): void {
     const state = this.rooms.get(roomId.toUpperCase());
     if (!state) return;
+    // Attach full checkpoint snapshots only on lifecycle boundaries or every 25th version
+    // to prevent redundant 150 KB+ catalog copies from bloating audit logs.
+    const isMilestoneSnapshot =
+      eventType === "ROOM_CREATED" ||
+      eventType === "AUCTION_STARTED" ||
+      eventType === "AUCTION_COMPLETED" ||
+      eventType === "PARTICIPANT_JOINED" ||
+      eventType === "PARTICIPANT_REVOKED" ||
+      (state.version || 0) % 25 === 0;
+    const attachSnapshot = includeSnapshot && isMilestoneSnapshot;
     const event: EngineAuditEvent = {
       roomId: state.roomId,
       version: state.version || 1,
       eventType,
       actorSeat,
       payload,
-      ...(includeSnapshot ? { snapshot: this.exportRoomSnapshot(state.roomId) ?? undefined } : {}),
+      ...(attachSnapshot ? { snapshot: this.exportRoomSnapshot(state.roomId) ?? undefined } : {}),
     };
     this.emit("auditEvent", event);
   }

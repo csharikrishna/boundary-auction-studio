@@ -57,8 +57,8 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
   return `${s}…`;
 }
 
-/** Generates and downloads a broadcast-quality PNG squad sheet with player portraits. */
-export async function downloadSquadCardPng(team: Franchise, roomId: string): Promise<void> {
+/** Renders a broadcast-quality PNG squad sheet Blob with player portraits. */
+export async function renderSquadCardBlob(team: Franchise, roomId: string): Promise<Blob | null> {
   const meta = getTeamMeta(team.code, team);
   const groups = groupByRole(team.squad);
   const xiSet = new Set(team.playingXI || []);
@@ -96,7 +96,7 @@ export async function downloadSquadCardPng(team: Franchise, roomId: string): Pro
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return null;
 
   // Deep Boundary Navy backdrop
   const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
@@ -274,8 +274,17 @@ export async function downloadSquadCardPng(team: Franchise, roomId: string): Pro
     height - 20,
   );
 
+  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
+}
+
+/** Generates and downloads a broadcast-quality PNG squad sheet with player portraits. */
+export async function downloadSquadCardPng(team: Franchise, roomId: string): Promise<void> {
+  const blob = await renderSquadCardBlob(team, roomId);
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.download = `${team.code}-${roomId}-squad.png`;
-  link.href = canvas.toDataURL("image/png");
+  link.href = url;
   link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
