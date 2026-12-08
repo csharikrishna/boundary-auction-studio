@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { Server } from "socket.io";
+import { io as connect, type Socket } from "socket.io-client";
+import { registerVoiceGateway } from "../src/voice/gateway.js";
+import { audioDescription, CloudflareVoiceProvider, type VoiceProvider, type MediaRef, type Description } from "../src/voice/provider.js";
+import { issueParticipantCredential, issueRoomAccessToken } from "../src/infra/participantSession.js";
+
+const offer: Description = {type:"offer",sdp:"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"};
+const answer: Description = {...offer,type:"answer"};
+
+test("voice provider rejects video, data, oversized or wrong SDP descriptions",()=>{
+  assert.deepEqual(audioDescription(offer,"offer"),offer);
+  assert.throws(()=>audioDescription(offer,"answer"));
+  assert.throws(()=>audioDescription({type:"offer",sdp:offer.sdp+"m=video 9 UDP/TLS/RTP/SAVPF 96\r\n"},"offer"));
+  assert.throws(()=>audioDescription({type:"offer",sdp:"v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"},"offer"));
+  assert.throws(()=>audioDescription({type:"offer",sdp:offer.sdp+"x".repeat(16000)},"offer"));
+});
+
+test("Cloudflare adapter scopes requests, supplies short-lived TURN credentials and validates replies",async()=>{
+  const calls: Array<{url:string;method:string;body:any;authorization:string}>=[];
+  const transport: typeof fetch = async (url,opts)=>{
+    const href=String(url),body=opts?.body?JSON.parse(String(opts.body)):null;
+    calls.push({url:href,method:String(opts?.method),body,authorization:new Headers(opts?.headers).get("Authorization")||""});
+    let result:any={};
+    if(href.endsWith("/sessions/new"))result={sessionId:"s"+calls.length};
+    else if(href.endsWith("/tracks/new"))result={tracks:[{mid:"0"}],sessionDescription:body.tracks[0].location==="local"?answer:offer};
+    else if(href.includes("generate-ice-servers"))result={iceServers:[{urls:"turn:turn.cloudflare.com:3478",username:"temporary",credential:"temporary"}]};
+    else if(href.endsWith("/tracks/close"))result={tracks:[{mid:"0"}]};
+    return Response.json(result);
+  };
+  const provider=new CloudflareVoiceProvider("app","sfu-secret","key","turn-secret",transport);
+  assert.deepEqual(await provider.ice(false),[{urls:"stun:stun.cloudflare.com:3478"}]);assert.equal(calls.length,0);
+  assert.equal((await provider.ice(true))[0].username,"temporary");
+  assert.equal(calls[0].authorization,"Bearer turn-secret");assert.equal(calls[0].body.ttl,14400);
+  const pub=await provider.publish(offer,"0"),sub=await provider.subscribe(pub.ref);
+  await provider.answer(sub.ref,answer);await provider.close(pub.ref);
+  assert.ok(calls.slice(1).every(c=>c.authorization==="Bearer sfu-secret"&&c.url.startsWith("https://rtc.live.cloudflare.com/v1/apps/app/")));
+  assert.equal(calls.find(c=>c.body?.tracks?.[0]?.location==="remote")?.body.tracks[0].sessionId,pub.ref.sessionId);
+  assert.equal(calls.at(-1)?.body.force,true);
+});
+
+test("voice socket lifecycle: room authorization, spectator restriction, private calls, host moderation and cleanup",async(t)=>{
+  const http=createServer(),io=new Server(http,{transports:["websocket"]});
+  const rooms=new Map<string,Array<{id:string;name:string;teamCode:string}>>();
+  const creds=new Map<string,string>();
+  for(const [room,teams] of [["TEST01",["CSK","MI","RCB"]],["TEST02",["KKR"]],["PRIVATE1",["DC"]]] as const){
+    rooms.set(room,teams.map(team=>{const raw=issueParticipantCredential(room);creds.set(team,raw);return{id:raw,name:team,teamCode:team};}));
+  }
+  let seq=0,iceCalls=0;const ended:MediaRef[]=[];
+  const provider:VoiceProvider={
+    async ice(){iceCalls++;return[];},
+    async publish(){return{ref:{sessionId:"p"+(++seq),mid:"0",trackName:"microphone"},description:answer};},
+    async subscribe(){return{ref:{sessionId:"s"+(++seq),mid:"0",trackName:"microphone"},description:offer};},
+    async answer(){},async close(ref){ended.push(ref);},
+  };
+  let revoke:(id:string)=>void=()=>undefined;
+  const gateway=registerVoiceGateway(io,{
+    enabled:true,provider,
+    engine:{
+      hasRoom:(id:string)=>rooms.has(id),isPrivateRoom:(id:string)=>id==="PRIVATE1",
+      getSeatId:(raw:string)=>raw,getState:(id:string)=>({status:"active",participants:rooms.get(id),hostParticipantId:rooms.get(id)?.[0].id}),
+    } as any,
+    coordinator:{isTokenRevoked:async()=>false,onTokenRevoked:(cb:(id:string)=>void)=>{revoke=cb;return()=>undefined;}} as any,
+    cache:{consumeRateLimit:async()=>true,mode:"memory",isConnected:()=>true} as any,restoreRoom:async()=>undefined,
+  });
+  await new Promise<void>(resolve=>http.listen(0,"127.0.0.1",resolve));
+  const url="http://127.0.0.1:"+(http.address() as {port:number}).port+"/voice";
+  const sockets:Socket[]=[];
+  t.after(async()=>{for(const s of sockets)s.disconnect();await gateway.close();await new Promise<void>(resolve=>io.close(()=>resolve()));});
+  function client(roomId:string,participantId?:string,roomAccessToken?:string){
+    const s=connect(url,{autoConnect:false,forceNew:true,reconnection:false,transports:["websocket"],auth:{roomId,participantId,roomAccessToken}});sockets.push(s);return s;
+  }
+  async function join(s:Socket){await new Promise<void>((resolve,reject)=>{s.once("connect",resolve);s.once("connect_error",reject);s.connect();});return s;}
+  async function rejectJoin(s:Socket){await assert.rejects(join(s));s.disconnect();}
+  async function rpc(s:Socket,action:string,extra:Record<string,unknown>={}){return s.timeout(2000).emitWithAck("voice:rpc",{action,...extra});}
+  function roster(s:Socket,predicate:(data:any)=>boolean){return new Promise<any>((resolve,reject)=>{const timer=setTimeout(()=>{s.off("voice:roster",handler);reject(new Error("roster timeout"));},2000);function handler(data:any){if(predicate(data)){clearTimeout(timer);s.off("voice:roster",handler);resolve(data);}}s.on("voice:roster",handler);});}
+  await rejectJoin(client("TEST02",creds.get("CSK")));
+  await rejectJoin(client("PRIVATE1"));
+  const privateSpectator=await join(client("PRIVATE1",undefined,issueRoomAccessToken("PRIVATE1")));privateSpectator.disconnect();
+  const host=await join(client("TEST01",creds.get("CSK")));
+  const peer=await join(client("TEST01",creds.get("MI")));
+  const third=await join(client("TEST01",creds.get("RCB")));
+  const spectator=await join(client("TEST01"));
+  const outsider=await join(client("TEST02",creds.get("KKR")));
+  assert.equal((await rpc(host,"init")).ok,true);await rpc(host,"init");assert.equal(iceCalls,1);
+  assert.equal((await rpc(spectator,"publish",{description:offer,mid:"0"})).ok,false);
+  assert.equal((await rpc(peer,"moderate",{target:host.id,mode:"mute"})).ok,false);
+  const published=roster(peer,d=>d.members.some((m:any)=>m.id===host.id&&m.publishing));
+  assert.equal((await rpc(host,"publish",{description:offer,mid:"0"})).ok,true);
+  const publicationId=(await published).members.find((m:any)=>m.id===host.id).publicationId;
+  assert.equal((await rpc(outsider,"subscribe",{target:host.id,publicationId})).ok,false);
+  assert.equal((await rpc(peer,"subscribe",{target:host.id,publicationId:"stale"})).ok,false);
+  assert.equal((await rpc(peer,"subscribe",{target:host.id,publicationId})).ok,true);
+  assert.equal((await rpc(peer,"answer",{target:host.id,description:answer})).ok,true);
+  assert.equal((await rpc(host,"unpublish")).ok,true);
+  assert.equal(ended.length,2);
+  const invitation=new Promise<any>(resolve=>peer.once("voice:invite",resolve));
+  assert.equal((await rpc(host,"invite",{target:peer.id})).ok,true);
+  const invite=await invitation;
+  assert.equal((await rpc(third,"accept",{id:invite.id})).ok,false);
+  assert.equal((await rpc(peer,"accept",{id:invite.id})).ok,true);
+  const privateRoster=await rpc(host,"init");assert.equal(privateRoster.members.length,2);assert.ok(privateRoster.channel.startsWith("private:"));
+  const pubPrivate=roster(peer,d=>d.members.some((m:any)=>m.id===host.id&&m.publishing));
+  await rpc(host,"publish",{description:offer,mid:"0"});
+  const privId=(await pubPrivate).members.find((m:any)=>m.id===host.id).publicationId;
+  assert.equal((await rpc(third,"subscribe",{target:host.id,publicationId:privId})).ok,false);
+  await rpc(host,"moderate",{target:peer.id,mode:"mute"});
+  assert.equal((await rpc(peer,"publish",{description:offer,mid:"0"})).ok,false);
+  await rpc(host,"moderate",{target:peer.id,mode:"allow"});
+  assert.equal((await rpc(peer,"publish",{description:offer,mid:"0"})).ok,true);
+  await rpc(host,"moderate",{target:peer.id,mode:"mute"});
+  const disconnected=new Promise<void>(resolve=>peer.once("disconnect",()=>resolve()));
+  await rpc(host,"moderate",{target:peer.id,mode:"kick"});await disconnected;
+  await rejectJoin(client("TEST01",creds.get("MI")));
+  await rpc(host,"channel",{channel:"room"});
+  assert.equal((await rpc(host,"init")).channel,"room");
+  assert.ok(ended.length>=4);
+  assert.ok(gateway.stats().members>=3);
+  void revoke;
+});
