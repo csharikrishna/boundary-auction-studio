@@ -29,6 +29,11 @@ export class RoomCoordinator {
   beginDrain(): void { this.draining=true; }
   async waitForMutations(): Promise<void> { await Promise.allSettled([...this.localChains.values()]); }
   private localChains = new Map<string, Promise<unknown>>();
+  private queuedByRoom = new Map<string, number>();
+  private queuedMutations = 0;
+  // Admission limits bound retained command closures during contention or storage outages.
+  private readonly maxQueuedPerRoom = 32;
+  private readonly maxQueuedTotal = 512;
   private revokedTokens = new Set<string>();
   private tickLeasesUntil = new Map<string, number>();
   private tickBusyRooms = new Set<string>();
@@ -42,6 +47,7 @@ export class RoomCoordinator {
       supabase: SupabaseStore;
       instanceId?: string;
       canMutate?:()=>boolean;
+      canEvict?: (roomId: string) => boolean;
       onAuditEvent?: (event: EngineAuditEvent) => void;
     },
   ) {
@@ -159,13 +165,25 @@ export class RoomCoordinator {
     if(this.draining) throw new Error("Server is restarting; retry shortly.");
     const id = roomId.trim().toUpperCase();
     if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
+    const queued = this.queuedByRoom.get(id) ?? 0;
+    if (queued >= this.maxQueuedPerRoom || this.queuedMutations >= this.maxQueuedTotal) {
+      throw new Error("Server is busy; wait for current actions to complete.");
+    }
+    this.queuedByRoom.set(id, queued + 1);
+    this.queuedMutations++;
     const prev = this.localChains.get(id) || Promise.resolve();
-    const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn, opts));
+    const task = prev.catch(() => undefined).then(() => {
+      if (this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+      return this.runLockedMutation(id, fn, opts);
+    });
     this.localChains.set(id, task);
     try {
       return await task;
     } finally {
       if (this.localChains.get(id) === task) this.localChains.delete(id);
+      const remaining = (this.queuedByRoom.get(id) ?? 1) - 1;
+      if (remaining > 0) this.queuedByRoom.set(id, remaining); else this.queuedByRoom.delete(id);
+      this.queuedMutations--;
     }
   }
 
@@ -297,7 +315,7 @@ export class RoomCoordinator {
         }
       })();
     }
-    if(this.localChains.size===0)this.deps.engine.sweepIdleRooms(now);
+    if(this.localChains.size===0)this.deps.engine.sweepIdleRooms(now, { canEvict: (id) => !this.blockedTradeRooms.has(id) && !this.tickBusyRooms.has(id) && (this.deps.canEvict?.(id) ?? true) });
   }
 
   async close(): Promise<void> {
