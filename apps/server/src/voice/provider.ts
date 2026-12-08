@@ -2,6 +2,9 @@ export type Description = { type: "offer" | "answer"; sdp: string };
 export type MediaRef = { sessionId: string; mid: string; trackName: string };
 export type RemoteTrack = { source: MediaRef; ref: MediaRef };
 export type RemoteBatch = { sessionId: string; tracks: RemoteTrack[]; description: Description | null };
+export class RemoteBatchFailure extends Error {
+  constructor(readonly unresolved: MediaRef[]) { super("Remote session outcome uncertain."); }
+}
 export type IceServer = { urls: string | string[]; username?: string; credential?: string };
 export interface VoiceProvider {
   ice(allowRelay: boolean): Promise<IceServer[]>;
@@ -81,9 +84,22 @@ export class CloudflareVoiceProvider implements VoiceProvider {
       if (data.requiresImmediateRenegotiation && !description) throw new Error("Missing SFU offer.");
       if (!existing && !description) throw new Error("Missing initial SFU offer.");
       return { sessionId, tracks: refs, description };
-    } catch (error) {
-      if (refs.length) await this.closeRemote(refs.map(t => t.ref)).catch(() => undefined);
-      throw error;
+    } catch {
+      // The response might have been lost after allocation. Inspect once, keep
+      // known mids even if inspection fails, and discard this session. Do not
+      // retry tracks/new or infer success from a session inspection.
+      const known = new Map(refs.map(t => [t.ref.mid,t.ref]));
+      try {
+        const state = await this.request(this.path(encodeURIComponent(sessionId)), "GET");
+        for (const track of Array.isArray(state.tracks) ? state.tracks : []) {
+          if (track.location !== "remote" || typeof track.mid !== "string" || track.status === "inactive") continue;
+          if (!known.has(track.mid) && known.size < 64) known.set(track.mid,{sessionId,mid:track.mid,trackName:String(track.trackName || "")});
+        }
+      } catch { /* endpoint closure/expiry handles allocations not visible here */ }
+      const unresolved = [...known.values()];
+      try { await this.closeRemote(unresolved); }
+      catch { throw new RemoteBatchFailure(unresolved); }
+      throw new RemoteBatchFailure([]);
     }
   }
   async answer(ref: MediaRef, description: Description) {
