@@ -92,10 +92,10 @@ async function flushRoom(roomId: string): Promise<void> {
   inFlight.set(roomId, work);
   return work;
 }
-engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
+engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null, sharedCommitted = false) => {
   if (!snap) return;
   const isTest = Boolean(snap.state.settings.isTestRoom) || roomId === "TEST";
-  void cache.setJson("boundary:room:" + roomId, snap, isTest ? 3600 : snap.state.status==="complete"?1200:6 * 3600);
+  if (!sharedCommitted) void cache.setJson("boundary:room:" + roomId, snap, isTest ? 3600 : snap.state.status==="complete"?1200:6 * 3600);
   if (supabase.enabled && !isTest) {
     dirty.set(roomId, snap);
     if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
@@ -238,7 +238,7 @@ app.use((_req, res, next) => {
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key"] }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key", "If-None-Match"], exposedHeaders: ["ETag"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",
