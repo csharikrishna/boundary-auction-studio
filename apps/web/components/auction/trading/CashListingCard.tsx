@@ -119,7 +119,7 @@ if(!room)return null;
                       <input
                         id={`edit-ask-${listing.id}`}
                         type="number"
-                        step="0.05"
+                        step="0.01"
                         min="0.20"
                         max="500"
                         value={editAskVal}
@@ -459,9 +459,11 @@ if(!room)return null;
         const buyerPurse = buyer?.purseLakh ?? 0;
         const sellerPurse = seller?.purseLakh ?? 0;
         const reserved = room.status==="active" && room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === a.buyerTeamCode ? room.currentAuction.currentBidLakh : 0;
+        const buyerLot=room.status==="active"&&room.currentAuction?.status==="active"&&room.currentAuction.highestTeamCode===a.buyerTeamCode?room.currentAuction:null;
+        const blocked=!buyer||!seller||!isTradeWindow||!seller.squad.some(p=>p.playerId===listing.playerId)||buyerPurse-reserved<a.priceLakh||buyer.squad.length+Number(!!buyerLot)>=buyer.maxSquadSize||listing.isOverseas&&buyer.squad.filter(p=>p.isOverseas).length+Number(!!buyerLot?.player.isOverseas)>=buyer.maxOverseasPlayers;
         const submitConfirm = async () => {
           const payload = { actorTeamCode: myTeam.code, action: "confirm" as const, expectedPriceLakh: a.priceLakh, expectedRevision:a.id, participantId };
-          if(busy)return;
+          if(busy||blocked)return;
           if(await emitWsOrRest("trade:respond", { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload }, () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload)))setConfirmModal(null);
         };
         return (
@@ -488,8 +490,9 @@ if(!room)return null;
               <p style={{ marginTop: 10, fontSize: "0.85rem" }}>
                 Original auction: {listing.auctionPriceLakh === undefined ? "Not verified" : formatMoney(listing.auctionPriceLakh)} · Final agreed: {formatMoney(a.priceLakh)} · Buyer available after trade &amp; live bid: {formatMoney(buyerPurse - a.priceLakh - reserved)}.
               </p>
+              {blocked&&<p role="alert">Trade cannot settle right now. Check player ownership, available purse and squad or overseas capacity.</p>}
               <div className="trade-agreement-actions" style={{ marginTop: 14 }}>
-                <button type="button" className="primary-cta" disabled={busy || buyerPurse - reserved < a.priceLakh} onClick={submitConfirm}>
+                <button type="button" className="primary-cta" disabled={busy || blocked} onClick={submitConfirm}>
                   <Check size={14} /> Confirm Final Trade ({formatMoney(a.priceLakh)})
                 </button>
                 <button type="button" className="secondary-button" disabled={busy} onClick={() => setConfirmModal(null)}>

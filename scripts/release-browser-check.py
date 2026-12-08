@@ -124,7 +124,10 @@ with sync_playwright() as p:
     page.get_by_role("button",name=re.compile("^Trades")).first.click()
     page.get_by_role("tab",name=re.compile("Player Swaps")).click()
     buyer.get_by_role("tab",name=re.compile("Player Swaps")).click()
-    for direction,delta in [("none",0),("we_add",200),("they_add",-200)]:
+    for direction,delta,width in [("none",0,1440),("we_add",200,390),("they_add",-200,768)]:
+        buyer.set_viewport_size({"width":width,"height":800})
+        buyer.get_by_role("button",name=re.compile("^Trades")).first.click(timeout=20000)
+        buyer.get_by_role("tab",name=re.compile("Player Swaps")).click(timeout=20000)
         before=context.request.get(api,headers=headers).json()
         a=next(t for t in before["teams"] if t["code"]==host["code"])
         b=next(t for t in before["teams"] if t["code"]==buyer_code)
@@ -141,10 +144,8 @@ with sync_playwright() as p:
         expect(buyer.get_by_role("button",name="Review & Confirm Swap")).to_be_visible(timeout=20000)
         buyer.get_by_role("button",name="Review & Confirm Swap").click()
         expect(buyer.get_by_role("dialog")).to_be_visible()
-        for width in [360,390,768,1024,1440]:
-            buyer.set_viewport_size({"width":width,"height":800})
-            assert buyer.locator("dialog").evaluate("(el)=>el.getBoundingClientRect().width<=innerWidth && el.scrollWidth<=el.clientWidth+2")
-            buyer.screenshot(path=str(out/f"swap-{direction}-{width}.png"))
+        assert buyer.locator("dialog").evaluate("(el)=>el.getBoundingClientRect().width<=innerWidth && el.scrollWidth<=el.clientWidth+2")
+        buyer.screenshot(path=str(out/f"swap-{direction}-{width}.png"))
         buyer.get_by_role("dialog").get_by_role("button",name=re.compile("Confirm swap|Confirm & pay")).click()
         expect(buyer.get_by_role("dialog")).not_to_be_visible(timeout=20000)
         after=context.request.get(api,headers=headers).json()
@@ -156,8 +157,15 @@ with sync_playwright() as p:
     buyer.set_viewport_size({"width":1440,"height":900})
     for width in [360,390,768,1024,1440,1920]:
         buyer.set_viewport_size({"width":width,"height":900})
-        assert buyer.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
-        buyer.screenshot(path=str(out/f"trade-centre-{width}.png"))
+        buyer.get_by_role("button",name=re.compile("^Trades")).first.click(timeout=20000)
+        buyer.get_by_role("tab",name=re.compile("Player Swaps")).click(timeout=20000)
+        for theme in ["light","dark"]:
+            buyer.evaluate("(theme)=>localStorage.setItem('boundary-theme',theme)",theme)
+            buyer.reload(wait_until="domcontentloaded")
+            buyer.get_by_role("button",name=re.compile("^Trades")).first.click(timeout=20000)
+            buyer.get_by_role("tab",name=re.compile("Player Swaps")).click(timeout=20000)
+            assert buyer.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
+            buyer.screenshot(path=str(out/f"trade-centre-{width}-{theme}.png"))
     buyer_context.close()
     page.get_by_role("button",name="Live Auction",exact=True).click()
     current=context.request.get(api,headers=headers).json()

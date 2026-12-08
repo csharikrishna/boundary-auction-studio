@@ -1,7 +1,7 @@
-import { SYSTEM_ACTOR, type AuctionActor } from "../actor.js";
-import { createHash, randomUUID } from "node:crypto";
-import type { Franchise, PlayerPrimaryImage, Purchase, RoomState, SwapProposal, TransferListing, TransferOffer } from "../../types.js";
-import {MIN_TRADE_LAKH,MAX_TRADE_LAKH,formatCrore,assertTradeWindowOpen,assertTeamActor,assertTradePrice,assertBuyerEligible,requireOpenListing,seatFingerprint,requireRevision,assertLedger,wasTraded,invalidateConflicts,assertSwapFeasible,type TradeEventSpec} from "./policy.js";
+import { type AuctionActor } from "../actor.js";
+import { randomUUID } from "node:crypto";
+import type { Purchase, RoomState, SwapProposal } from "../../types.js";
+import {MIN_TRADE_LAKH,MAX_TRADE_LAKH,formatCrore,assertTradeWindowOpen,assertTeamActor,seatFingerprint,assertLedger,wasTraded,invalidateConflicts,assertSwapFeasible,type TradeEventSpec} from "./policy.js";
 import {planCashMovement,applyCashMovement} from "./money.js";
 export function proposePlayerSwap(
   state: RoomState,

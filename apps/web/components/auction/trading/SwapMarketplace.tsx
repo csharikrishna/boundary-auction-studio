@@ -6,6 +6,7 @@ import { api } from "../../../lib/api";
 import { parseCroreInputToLakh } from "../../../lib/squadUtils";
 import { formatMoney } from "../../../lib/teams";
 import type { SwapProposal, TransferListing } from "../../../lib/types";
+import {SwapImpactPreview} from "./SwapImpactPreview";
 import { TradeReviewDialog } from "./TradeReviewDialog";
 import { swapImpact,cashDirectionText } from "../../../lib/tradePresentation";
 import { PlayerAvatar } from "../PlayerAvatar";
@@ -155,7 +156,7 @@ return <>      {true && (
                       {swapCashDirection !== "none" && (
                         <input
                           type="number"
-                          step="0.05"
+                          step="0.01"
                           min="0.20"
                           max="500"
                           aria-label="Swap cash add-on in Cr"
@@ -299,7 +300,7 @@ return <>      {true && (
           <p>Your submission records consent to these exact player IDs and cash terms. The other manager must independently confirm.</p>
           <div className="trade-agreement-grid"><div><small>You give</small><strong>{impact.fromPlayer?.playerName??"Unavailable"}</strong><span>{draftReview.fromTeamCode}</span></div><div><small>You receive</small><strong>{impact.toPlayer?.playerName??"Unavailable"}</strong><span>{draftReview.toTeamCode}</span></div></div>
           <p>{cashDirectionText(draftReview.fromTeamCode,draftReview.toTeamCode,draftReview.cashDeltaLakh??0)}</p>
-          <p>{impact.summary}</p>{impact.error&&<p role="alert">{impact.error}</p>}
+          <SwapImpactPreview impact={impact}/>
           <div className="trade-agreement-actions"><button type="button" className="primary-cta" disabled={busy||!!impact.error||!isTradeWindow} onClick={async()=>{const payload=draftReview;if(await emitWsOrRest("swap:propose",{roomId:normalizedRoomId,...payload},()=>api.proposeSwap(normalizedRoomId,payload)))setDraftReview(null);}}>Confirm and send proposal</button><button type="button" className="secondary-button" onClick={()=>setDraftReview(null)}>Back to edit</button></div>
         </TradeReviewDialog>;
       })()}
@@ -343,9 +344,9 @@ return <>      {true && (
                   <span>{sw.cashDeltaLakh > 0 ? `Receives ${formatMoney(sw.cashDeltaLakh)}` : sw.cashDeltaLakh < 0 ? `Pays ${formatMoney(Math.abs(sw.cashDeltaLakh))}` : "No cash change"}</span>
                 </div>
               </div>
-              <p>{cashDirectionText(sw.fromTeamCode,sw.toTeamCode,sw.cashDeltaLakh)}. {impact.summary}</p>
+              <p>{cashDirectionText(sw.fromTeamCode,sw.toTeamCode,sw.cashDeltaLakh)}</p><SwapImpactPreview impact={impact}/>
               <p>Proposer: {sw.fromManagerName} · reviewed and confirmed. Recipient: {sw.toManagerName} · your confirmation required.</p>
-              {(stale||impact.error)&&<p role="alert">{stale?"Terms changed. Close and review the current proposal.":impact.error}</p>}
+              {stale&&<p role="alert">Terms changed. Close and review the current proposal.</p>}
               <div className="trade-agreement-actions" style={{ marginTop: 14 }}>
                 <button type="button" className="primary-cta" disabled={busy||stale||!!impact.error||!sw.proposerConfirmed} onClick={acceptSwap}>
                   <Check size={14} /> {sw.cashDeltaLakh<0?`Confirm & pay ${formatMoney(-sw.cashDeltaLakh)}`:"Confirm swap"}

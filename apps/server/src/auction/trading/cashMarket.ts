@@ -1,7 +1,7 @@
-import { SYSTEM_ACTOR, type AuctionActor } from "../actor.js";
-import { createHash, randomUUID } from "node:crypto";
-import type { Franchise, PlayerPrimaryImage, Purchase, RoomState, SwapProposal, TransferListing, TransferOffer } from "../../types.js";
-import {MIN_TRADE_LAKH,MAX_TRADE_LAKH,formatCrore,assertTradeWindowOpen,assertTeamActor,assertTradePrice,assertBuyerEligible,requireOpenListing,seatFingerprint,requireRevision,assertLedger,wasTraded,invalidateConflicts,assertSwapFeasible,type TradeEventSpec} from "./policy.js";
+import { type AuctionActor } from "../actor.js";
+import { randomUUID } from "node:crypto";
+import type { Franchise, PlayerPrimaryImage, Purchase, RoomState, TransferListing, TransferOffer } from "../../types.js";
+import {formatCrore,assertTradeWindowOpen,assertTeamActor,assertTradePrice,assertBuyerEligible,requireOpenListing,seatFingerprint,requireRevision,assertLedger,wasTraded,invalidateConflicts,type TradeEventSpec} from "./policy.js";
 import {planCashMovement,applyCashMovement} from "./money.js";
 function proposeAgreement(state:RoomState,listing:TransferListing,buyer:Franchise,priceLakh:number,offerId?:string):TradeEventSpec {
   const seller=state.teams.find(t=>t.code===listing.sellerTeamCode);

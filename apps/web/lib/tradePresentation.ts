@@ -7,7 +7,8 @@ export function swapImpact(room:RoomState,fromCode:string,toCode:string,fromId:s
  const from=room.teams.find(t=>t.code===fromCode),to=room.teams.find(t=>t.code===toCode);
  const fromPlayer=from?.squad.find(p=>p.playerId===fromId),toPlayer=to?.squad.find(p=>p.playerId===toId);
  let error="",summary="";
- if(!from||!to||!fromPlayer||!toPlayer||!from.ownerParticipantId||!to.ownerParticipantId||fromCode===toCode||fromId===toId)return {fromPlayer,toPlayer,error:"Player ownership or manager changed.",summary};
+ const sides:Array<{code:string;manager:string;before:number;after:number;osBefore:number;osAfter:number;squadSize:number;xiRemoved:boolean}>=[];
+ if(!from||!to||!fromPlayer||!toPlayer||!from.ownerParticipantId||!to.ownerParticipantId||fromCode===toCode||fromId===toId)return {fromPlayer,toPlayer,error:"Player ownership or manager changed.",summary,sides};
  if(room.status!=="active"&&room.status!=="ready")error="Trading window is closed.";
  if(!Number.isSafeInteger(cash)||Math.abs(cash)>50000||(cash!==0&&Math.abs(cash)<20))error="Cash must be zero or between ₹20 L and ₹500 Cr.";
  for(const [team,outgoing,incoming,delta] of [[from,fromPlayer,toPlayer,-cash],[to,toPlayer,fromPlayer,cash]] as const){
@@ -17,7 +18,8 @@ export function swapImpact(room:RoomState,fromCode:string,toCode:string,fromId:s
   if(available+delta<0)error=`${team.code} has only ${formatMoney(available)} available after live bids.`;
   if(after+Number(!!lot?.player.isOverseas)>team.maxOverseasPlayers)error=`${team.code} would exceed its overseas limit.`;
   if(team.squad.length+Number(!!lot)>team.maxSquadSize)error=`${team.code} has no capacity after its active bid.`;
+  sides.push({code:team.code,manager:team.ownerName??team.code,before:team.purseLakh,after:team.purseLakh+delta,osBefore:os,osAfter:after,squadSize:team.squad.length,xiRemoved:!!team.playingXI?.includes(outgoing.playerId)});
   summary+=`${team.code}: purse ${formatMoney(team.purseLakh)} to ${formatMoney(team.purseLakh+delta)}, overseas ${os} to ${after}, squad ${team.squad.length}, ${team.playingXI?.includes(outgoing.playerId)?"outgoing player removed from XI.":"XI unchanged."} `;
  }
- return {fromPlayer,toPlayer,error,summary};
+ return {fromPlayer,toPlayer,error,summary,sides};
 }

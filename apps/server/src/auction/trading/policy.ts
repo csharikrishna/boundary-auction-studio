@@ -1,6 +1,6 @@
 import { SYSTEM_ACTOR, type AuctionActor } from "../actor.js";
 import { createHash, randomUUID } from "node:crypto";
-import type { Franchise, PlayerPrimaryImage, Purchase, RoomState, SwapProposal, TransferListing, TransferOffer } from "../../types.js";
+import type { Franchise, Purchase, RoomState, TransferListing } from "../../types.js";
 export const MIN_TRADE_LAKH = 20;
 export const MAX_TRADE_LAKH = 50000;
 
