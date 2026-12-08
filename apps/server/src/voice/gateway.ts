@@ -4,7 +4,7 @@ import { verifyParticipantCredential, verifyRoomAccessToken, getParticipantToken
 import type { AuctionEngine } from "../auction/engine.js";
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
-import { audioDescription, CloudflareVoiceProvider, type MediaRef, type Description, type VoiceProvider } from "./provider.js";
+import { audioDescription, CloudflareVoiceProvider, RemoteBatchFailure, type MediaRef, type Description, type VoiceProvider } from "./provider.js";
 
 type Person = { seat: string; name: string; team: string; host: boolean };
 type Member = {
@@ -237,6 +237,7 @@ export function registerVoiceGateway(io: Server, deps: {
               }
               result = { description, negotiationId: m.receivePending?.id, tracks: [...m.subscriptions].map(([id,ref])=>({target:id,mid:ref.mid,publicationId:m.subscriptionPublications.get(id)})) };
             } catch (error) {
+              if (error instanceof RemoteBatchFailure) for (const ref of error.unresolved) { if (closing.size < 512) closing.add(ref); else closed = true; }
               await withdrawReceiver(m);
               socket.disconnect(); // Never repeat an ambiguous SDP mutation.
               throw error;
@@ -338,7 +339,14 @@ export function registerVoiceGateway(io: Server, deps: {
           m.person = next;
         } catch { m.socket.disconnect(); }
       }
-      await Promise.all([...closing].slice(0, 8).map(close));
+      const activeSessions = new Set([...members.values()].flatMap(m=>[m.receiveSession,m.published?.sessionId]).filter(Boolean));
+      const retryGroups = new Map<string,MediaRef[]>();
+      for (const ref of closing) {
+        if (activeSessions.has(ref.sessionId)) continue;
+        const group = retryGroups.get(ref.sessionId) ?? [];
+        group.push(ref); retryGroups.set(ref.sessionId,group);
+      }
+      await Promise.all([...retryGroups.values()].slice(0, 4).map(closeBatch));
     } finally { sweeping = false; }
   }, 15000).unref() : undefined;
   return { enabled, stats: () => ({ members: members.size, pendingCleanup: closing.size, providerFailures, signalingBytes, maxMonthlyJoins }),
