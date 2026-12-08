@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
-import { Check, Copy, Link2, Play, Plus, Share2, UserX } from "lucide-react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { Check, Copy, Eye, Gavel, Link2, Play, Plus, Share2, UserX } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
 import { EXPANSION_TEAM_PRESETS, formatMoney, getTeamMeta } from "../../lib/teams";
@@ -39,11 +39,31 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   } = ctrl;
 
   const [linkCopied, setLinkCopied] = useState(false);
-  const [showJoinInLive, setShowJoinInLive] = useState(false);
+  const [entryChoice, setEntryChoice] = useState<"prompt" | "play" | "spectate">("prompt");
+
+  const openTeams = room ? room.teams.filter((t) => !t.ownerParticipantId) : [];
+  const hasOpenTeam = openTeams.length > 0;
+  const isLiveVisitor = Boolean(room && !myParticipant && room.status !== "waiting" && room.status !== "complete");
+
+  useEffect(() => {
+    if (!room || typeof window === "undefined") return;
+    try {
+      const saved = window.sessionStorage.getItem(`boundary-entry:${room.roomId}`);
+      if (saved === "spectate") setEntryChoice("spectate");
+      else if (saved === "play") setEntryChoice("play");
+    } catch {
+      /* Ignore storage restrictions */
+    }
+  }, [room?.roomId]);
+
+  useEffect(() => {
+    if (!room || myParticipant || !openTeams.length) return;
+    if (!openTeams.some((t) => t.code === joinTeam)) {
+      setJoinTeam(openTeams[0].code);
+    }
+  }, [room, myParticipant, openTeams, joinTeam, setJoinTeam]);
 
   if (!room) return null;
-  const hasOpenTeam = room.teams.some((t) => !t.ownerParticipantId);
-  const isLiveSpectator = !myParticipant && room.status !== "waiting" && room.status !== "complete";
   const activePeers = room.teams.filter((t) => t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0);
   const hasRoomSpend = activePeers.some((t) => t.spentLakh > 0 || t.squad.length > 0);
   const fairMidJoinLakh = hasRoomSpend
@@ -52,9 +72,19 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
         Math.max(200, Math.round(activePeers.reduce((s, t) => s + t.purseLakh, 0) / activePeers.length / 5) * 5),
       )
     : null;
-  const topPurseTeam = [...room.teams].sort((a, b) => b.purseLakh - a.purseLakh)[0];
-  const topSale = room.stats?.topSale;
   const liveManagers = room.teams.filter((t) => Boolean(t.ownerParticipantId)).length;
+  const effectiveLiveChoice = !hasOpenTeam ? "spectate" : entryChoice;
+  const showSpectatorBar = isLiveVisitor && effectiveLiveChoice !== "play";
+  const visibleTeams = isLiveVisitor ? openTeams : room.teams;
+
+  const chooseEntryMode = (mode: "play" | "spectate") => {
+    setEntryChoice(mode);
+    try {
+      window.sessionStorage.setItem(`boundary-entry:${room.roomId}`, mode);
+    } catch {
+      /* Ignore storage restrictions */
+    }
+  };
 
   const handleCopyShareLink = () => {
     void copyText(shareUrl, "Shareable room link copied!");
@@ -64,62 +94,60 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
 
   return (
     <>
+      {isLiveVisitor && hasOpenTeam && entryChoice === "prompt" && (
+        <div className="live-entry-backdrop" role="dialog" aria-modal="true" aria-labelledby="live-entry-title">
+          <div className="live-entry-modal">
+            <span className="spectator-live-pill">LIVE AUCTION · ROOM {room.roomId}</span>
+            <h2 id="live-entry-title">Play or Spectate?</h2>
+            <p>
+              This auction is already underway with <strong>{openTeams.length}</strong> open franchise{" "}
+              {openTeams.length === 1 ? "seat" : "seats"} ({liveManagers}/{room.teams.length} managers active).
+            </p>
+            <div className="live-entry-actions">
+              <button type="button" className="primary-cta" onClick={() => chooseEntryMode("play")}>
+                <Gavel size={15} /> Play &amp; Pick a Team
+              </button>
+              <button type="button" className="secondary-button" onClick={() => chooseEntryMode("spectate")}>
+                <Eye size={15} /> Watch as Spectator
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {!myParticipant && room.status !== "complete" && (
-        <section className={`arena-card join-gate-card ${isLiveSpectator && !showJoinInLive ? "spectator-compact" : ""}`}>
-          {isLiveSpectator && !showJoinInLive ? (
+        <section className={`arena-card join-gate-card ${showSpectatorBar ? "spectator-compact" : ""}`}>
+          {showSpectatorBar ? (
             <div className="spectator-broadcast-bar">
-              <div className="spectator-broadcast-head">
-                <div>
-                  <span className="spectator-live-pill">LIVE SPECTATOR · ROOM {room.roomId}</span>
-                  <strong>Watching live auction ({liveManagers}/{room.teams.length} managers)</strong>
-                </div>
-                <div className="spectator-nav-actions">
-                  <button type="button" className="secondary-button" onClick={() => { ctrl.setDesktopSection("analytics"); ctrl.setActiveTab("analytics"); }}>
-                    Analytics
-                  </button>
-                  <button type="button" className="secondary-button" onClick={() => { ctrl.setDesktopSection("squads"); ctrl.setActiveTab("squads"); }}>
-                    Squads
-                  </button>
-                  <button type="button" className="secondary-button" onClick={() => { ctrl.setDesktopSection("pool"); ctrl.setActiveTab("pool"); }}>
-                    Pool ({room.stats?.remainingCount ?? 0})
-                  </button>
-                  {hasOpenTeam && (
-                    <button type="button" className="primary-cta" onClick={() => setShowJoinInLive(true)}>
-                      Claim Open Seat
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="spectator-insights-strip">
-                {topSale && (
-                  <span className="spectator-stat-chip">
-                    Top Buy: <b>{topSale.playerName}</b> → {topSale.teamCode} ({formatMoney(topSale.priceLakh)})
-                  </span>
-                )}
-                {topPurseTeam && (
-                  <span className="spectator-stat-chip">
-                    Richest Purse: <b>{topPurseTeam.code}</b> ({formatMoney(topPurseTeam.purseLakh)})
-                  </span>
-                )}
-                <span className="spectator-stat-chip">
-                  Total Bids: <b>{room.stats?.totalBids ?? 0}</b> · Sold: <b>{room.stats?.soldCount ?? 0}</b>
+              <div className="spectator-status">
+                <span className="spectator-live-dot" aria-hidden="true" />
+                <strong>Spectating</strong>
+                <span className="spectator-meta">
+                  {liveManagers}/{room.teams.length} managers{!hasOpenTeam ? " · All seats taken" : ""}
                 </span>
               </div>
+              {hasOpenTeam && (
+                <button type="button" className="spectator-claim-btn" onClick={() => chooseEntryMode("play")}>
+                  <Gavel size={12} /> Claim Seat
+                </button>
+              )}
             </div>
           ) : (
             <>
               <div className="join-gate-head">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <h2>Choose Your Franchise Table</h2>
-                  {isLiveSpectator && (
-                    <button type="button" className="secondary-button" onClick={() => setShowJoinInLive(false)}>
-                      Back to Spectator View
+                  <h2>{isLiveVisitor ? "Pick an Available Franchise" : "Choose Your Franchise Table"}</h2>
+                  {isLiveVisitor && (
+                    <button type="button" className="secondary-button" onClick={() => chooseEntryMode("spectate")}>
+                      <Eye size={13} /> Spectate Instead
                     </button>
                   )}
                 </div>
                 <p>
-                  Pick an open team and set your unique manager name for Room <strong>{room.roomId}</strong>.
-                  {fairMidJoinLakh !== null && ` Mid-game fairness: untouched teams start with ${formatMoney(fairMidJoinLakh)} (room average remaining purse).`}
+                  {isLiveVisitor
+                    ? `${openTeams.length} open ${openTeams.length === 1 ? "team" : "teams"} available in Room ${room.roomId}.`
+                    : `Pick an open team and set your unique manager name for Room ${room.roomId}.`}
+                  {fairMidJoinLakh !== null && ` Mid-game fairness: untouched teams start with ${formatMoney(fairMidJoinLakh)}.`}
                 </p>
               </div>
               <form onSubmit={handleJoinTeam} className="join-gate-form">
@@ -136,7 +164,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                   />
                 </div>
                 <div className="team-picker-grid">
-                  {room.teams.map((team) => {
+                  {visibleTeams.map((team) => {
                     const meta = getTeamMeta(team.code, team);
                     const taken = Boolean(team.ownerParticipantId);
                     return (
@@ -151,13 +179,13 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                         <TeamLogo code={team.code} team={team} size="sm" rounded="square" />
                         <div className="team-pick-copy">
                           <strong>{team.code}</strong>
-                          <small>{taken ? team.ownerName : meta.shortName}</small>
+                          <small>{taken ? team.ownerName : isLiveVisitor ? `${formatMoney(team.purseLakh)} · Open` : meta.shortName}</small>
                         </div>
                       </button>
                     );
                   })}
                 </div>
-                <button type="submit" className="primary-cta" disabled={joinBusy}>
+                <button type="submit" className="primary-cta" disabled={joinBusy || !hasOpenTeam}>
                   {joinBusy ? "JOINING..." : `ENTER AS ${joinTeam}`}
                 </button>
               </form>
