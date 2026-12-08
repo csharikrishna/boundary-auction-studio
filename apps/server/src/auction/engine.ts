@@ -254,7 +254,7 @@ export class AuctionEngine extends EventEmitter {
    */
   sweepIdleRooms(
     now = Date.now(),
-    opts?: { idleTtlMs?: number; aiPauseMs?: number; testTtlMs?: number },
+    opts?: { idleTtlMs?: number; aiPauseMs?: number; testTtlMs?: number; canEvict?: (roomId: string) => boolean },
   ): string[] {
     const idleTtlMs = opts?.idleTtlMs ?? IDLE_ROOM_TTL_MS;
     const aiPauseMs = opts?.aiPauseMs ?? EMPTY_AI_PAUSE_MS;
@@ -268,7 +268,7 @@ export class AuctionEngine extends EventEmitter {
       const createdAt = this.roomCreatedAt.get(roomId) ?? this.lastActivityAt.get(roomId) ?? now;
       const isTest = Boolean(state.settings.isTestRoom) || roomId === "TEST";
       if (isTest && connectedCount < 3 && now - createdAt >= testTtlMs) {
-        if (this.evictRoom(roomId)) evicted.push(roomId);
+        if ((opts?.canEvict?.(roomId) ?? true) && this.evictRoom(roomId)) evicted.push(roomId);
         continue;
       }
       if (connectedCount > 0) {
@@ -293,7 +293,7 @@ export class AuctionEngine extends EventEmitter {
       }
 
       if (now - Math.max(lastActive, emptySince) >= idleTtlMs) {
-        if (this.evictRoom(roomId)) evicted.push(roomId);
+        if ((opts?.canEvict?.(roomId) ?? true) && this.evictRoom(roomId)) evicted.push(roomId);
       }
     }
     return evicted;
