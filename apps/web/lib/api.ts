@@ -336,6 +336,11 @@ export const api = {
   },
   revokeParticipantSession: (roomId: string, seatId: string) =>
     request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(seatId)}/revoke`, { method: "POST" }),
+  voteKickParticipant: (roomId: string, seatId: string) =>
+    request<{ ok: boolean; kicked: boolean; voteCount: number; requiredVotes: number; state: RoomState }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(seatId)}/vote-kick`,
+      { method: "POST" },
+    ),
   postChat: (roomId: string, payload: { participantId: string; message: string }) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/chat`, { method: "POST", body: JSON.stringify(payload) }),
   start: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/start`, { method: "POST" }),

@@ -123,7 +123,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                 <span className="spectator-live-dot" aria-hidden="true" />
                 <strong>Spectating</strong>
                 <span className="spectator-meta">
-                  {liveManagers}/{room.teams.length} managers{!hasOpenTeam ? " · All seats taken" : ""}
+                  {liveManagers}/{room.teams.length} managers · {ctrl.spectatorCount} watching{!hasOpenTeam ? " · Full" : ""}
                 </span>
               </div>
               {hasOpenTeam && (

@@ -362,6 +362,7 @@ export type RoomState = {
   participants?: RoomParticipant[];
   hostParticipantId?: string | null;
   spectatorCount?: number;
+  kickVotes?: Record<string, string[]>;
   viewerSeatId?: string | null;
   /** Returned only to the joining client; never broadcast. */
   participantCredential?: string;

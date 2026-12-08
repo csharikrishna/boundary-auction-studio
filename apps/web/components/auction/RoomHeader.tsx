@@ -68,6 +68,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
     normalizedRoomId,
     spectatorCount,
     handleRevokeParticipant,
+    handleVoteKick,
   } = ctrl;
 
   const [audioReady, setAudioReady] = useState(false);
@@ -166,6 +167,22 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
                       <i />
                       {p.connected ? "Online" : "Away"}
                     </span>
+                    {realPlayers.length >= 3 && myParticipant && !p.isYou && (
+                      <button
+                        type="button"
+                        className={`roster-free-btn ${(room.kickVotes?.[p.id] || []).includes(myParticipant.id) ? "voted" : ""}`}
+                        disabled={busy}
+                        onClick={() => void handleVoteKick(p.id, p.name)}
+                        title="Vote to kick inactive or disruptive manager"
+                      >
+                        {(() => {
+                          const reqVotes = Math.floor((realPlayers.length - 1) / 2) + 1;
+                          const curVotes = (room.kickVotes?.[p.id] || []).length;
+                          const voted = (room.kickVotes?.[p.id] || []).includes(myParticipant.id);
+                          return voted ? `Voted ${curVotes}/${reqVotes}` : curVotes > 0 ? `Vote Kick (${curVotes}/${reqVotes})` : "Vote Kick";
+                        })()}
+                      </button>
+                    )}
                     {isHost && !p.isYou && !p.connected && (
                       <button
                         type="button"

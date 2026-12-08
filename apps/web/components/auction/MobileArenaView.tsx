@@ -143,13 +143,32 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                   </button>
                 </>
               ) : (
-                <div className="total-stat-cell">
-                  <div className="total-stat-kicker">
-                    <Trophy size={12} /> <span>Top Sale</span>
+                <>
+                  <div className="total-stat-cell">
+                    <div className="total-stat-kicker">
+                      <Trophy size={12} /> <span>Top Sale</span>
+                    </div>
+                    <strong>{liveStats.topSale ? formatMoney(liveStats.topSale.priceLakh) : "—"}</strong>
+                    <small>{liveStats.topSale ? liveStats.topSale.playerName : "Awaiting bid"}</small>
                   </div>
-                  <strong>{liveStats.topSale ? formatMoney(liveStats.topSale.priceLakh) : "—"}</strong>
-                  <small>{liveStats.topSale ? liveStats.topSale.playerName : "Awaiting bid"}</small>
-                </div>
+                  {(() => {
+                    const richest = [...room.teams].sort((a, b) => b.purseLakh - a.purseLakh)[0];
+                    return richest ? (
+                      <button
+                        type="button"
+                        className="total-stat-cell total-stat-btn purse"
+                        onClick={() => setInsightTeamCode(richest.code)}
+                        title="Inspect richest franchise squad"
+                      >
+                        <div className="total-stat-kicker">
+                          <Wallet size={12} /> <span>Richest Purse</span>
+                        </div>
+                        <strong>{formatMoney(richest.purseLakh)}</strong>
+                        <small>{richest.code} · {richest.squad.length}/{richest.maxSquadSize} pl</small>
+                      </button>
+                    ) : null;
+                  })()}
+                </>
               )}
             </section>
           )}

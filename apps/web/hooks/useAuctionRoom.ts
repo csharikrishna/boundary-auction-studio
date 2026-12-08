@@ -505,6 +505,19 @@ export function useAuctionRoom(roomId: string) {
     }
   };
 
+  const handleVoteKick = async (seatId: string, name: string) => {
+    setBusy(true);
+    try {
+      const res = await api.voteKickParticipant(normalizedRoomId, seatId);
+      applyRoomState(res.state, true);
+      showToast(res.kicked ? `${name} removed by majority vote.` : `Vote kick for ${name}: ${res.voteCount}/${res.requiredVotes}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not submit vote kick.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAddTeamInRoom = async (code: string, name: string, color?: string) => {
     const cleanCode = code.trim().toUpperCase();
     const cleanName = name.trim();
@@ -655,7 +668,7 @@ export function useAuctionRoom(roomId: string) {
     insightTeamCode, setInsightTeamCode, dossierPlayer, setDossierPlayer,
     mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, toast, showToast, copied,
     fetchRoomSnapshot, loadRoomPool, openFullPool, myParticipant, myTeam, isHost, teamLookup,
-    shareUrl, copyText, shareWhatsApp, handleJoinTeam, handleSignOutSession, handleRevokeParticipant, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
+    shareUrl, copyText, shareWhatsApp, handleJoinTeam, handleSignOutSession, handleRevokeParticipant, handleVoteKick, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
     handleBid, sendChat, auction, nextBidLakh, incrementLabel, myOverseas, maxSafeBidLakh,
     liveStats, showMobileDock, isLeadingBid, bidBlockReason, claimedCount, spectatorCount: room?.spectatorCount ?? 0, leadingTeamObj,
     leadingMeta, myMeta, feedItems, activePlayer, nextUpPlayer, nextUpImg, managerInitials,

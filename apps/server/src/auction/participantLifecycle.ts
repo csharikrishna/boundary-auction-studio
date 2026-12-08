@@ -123,6 +123,15 @@ export function revokeRoomParticipant(
 
   participants.splice(targetIndex, 1);
 
+  if (state.kickVotes) {
+    delete state.kickVotes[revokedSeatId];
+    for (const key of Object.keys(state.kickVotes)) {
+      const next = state.kickVotes[key].filter((id) => id !== revokedSeatId);
+      if (next.length) state.kickVotes[key] = next;
+      else delete state.kickVotes[key];
+    }
+  }
+
   const systemMessages: string[] = [];
   if (wasHost) {
     const remainingHost =
@@ -174,5 +183,71 @@ export function applyParticipantConnectionState(
     changed: true,
     allDisconnected: !connected && state.participants.every((item) => !item.connected),
     autoHostMessage,
+  };
+}
+
+/** Records or toggles a majority vote-kick against another manager and revokes on threshold. */
+export function castVoteKick(
+  state: RoomState,
+  opts: { targetSeatId: string; actorParticipantId: string },
+  seatId: (raw?: string | null) => string | null,
+): {
+  kicked: boolean;
+  voteCount: number;
+  requiredVotes: number;
+  targetName: string;
+  targetTeamCode: string;
+  revokedRawParticipantId?: string;
+  revokedSeatId?: string;
+  systemMessages: string[];
+} {
+  if (state.status === "complete") throw new Error("Auction has completed.");
+  const participants = state.participants || [];
+  const actor = participants.find((p) => p.id === opts.actorParticipantId.trim());
+  if (!actor) throw new Error("Only joined managers can vote to kick.");
+  const targetSeat = opts.targetSeatId.trim();
+  const target = participants.find((p) => seatId(p.id) === targetSeat);
+  if (!target) throw new Error("Target manager not found.");
+  if (target.id === actor.id) throw new Error("You cannot vote to kick yourself.");
+  if (participants.length < 3) throw new Error("At least 3 human managers are required for a vote kick.");
+
+  const actorSeat = seatId(actor.id) || actor.id;
+  const requiredVotes = Math.floor((participants.length - 1) / 2) + 1;
+  const kickVotes = state.kickVotes || (state.kickVotes = {});
+  const validVoterSeats = new Set(participants.filter((p) => p.id !== target.id).map((p) => seatId(p.id) || p.id));
+  const current = (kickVotes[targetSeat] || []).filter((id) => validVoterSeats.has(id));
+  const idx = current.indexOf(actorSeat);
+  if (idx >= 0) current.splice(idx, 1);
+  else current.push(actorSeat);
+
+  if (current.length) kickVotes[targetSeat] = current;
+  else delete kickVotes[targetSeat];
+
+  if (current.length >= requiredVotes) {
+    const targetName = target.name;
+    const targetTeamCode = target.teamCode;
+    const revoked = revokeRoomParticipant(state, { targetSeatId: targetSeat, actorParticipantId: actor.id, selfSignOut: false }, seatId);
+    return {
+      kicked: true,
+      voteCount: current.length,
+      requiredVotes,
+      targetName,
+      targetTeamCode,
+      revokedRawParticipantId: revoked.revokedRawParticipantId,
+      revokedSeatId: revoked.revokedSeatId,
+      systemMessages: [
+        `🗳️ Majority vote (${current.length}/${requiredVotes}): ${targetName} was removed from ${targetTeamCode}.`,
+        ...revoked.systemMessages.filter((m) => m.includes("Host transferred")),
+      ],
+    };
+  }
+
+  return {
+    kicked: false,
+    voteCount: current.length,
+    requiredVotes,
+    targetName: target.name,
+    targetTeamCode: target.teamCode,
+    systemMessages: [],
   };
 }

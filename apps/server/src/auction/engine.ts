@@ -53,7 +53,7 @@ import {
   storeNewRoomInMaps,
   type RoomMapSet,
 } from "./roomStoreBags.js";
-import { applyParticipantConnectionState, joinRoomParticipant, revokeRoomParticipant } from "./participantLifecycle.js";
+import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant } from "./participantLifecycle.js";
 import {
   applyCommittedBid,
   emitCommittedGeneralOutputs,
@@ -483,6 +483,42 @@ export class AuctionEngine extends EventEmitter {
       revokedRawParticipantId,
       revokedSeatId,
       state: this.getState(id, opts.selfSignOut ? undefined : (typeof opts.actorParticipantId === "string" ? opts.actorParticipantId : undefined)),
+    };
+  }
+
+  /** Casts or retracts a majority vote-kick against another manager in the room. */
+  voteKickParticipant(
+    roomId: string,
+    opts: { targetSeatId: string; actorParticipantId: string },
+  ): {
+    kicked: boolean;
+    voteCount: number;
+    requiredVotes: number;
+    targetName: string;
+    revokedRawParticipantId?: string;
+    revokedSeatId?: string;
+    state: RoomState;
+  } {
+    const state = this.requireRoom(roomId);
+    const id = state.roomId;
+    const result = castVoteKick(state, opts, (raw) => this.getSeatId(raw));
+    for (const msg of result.systemMessages) this.addSystemChat(id, msg);
+    this.publish(id);
+    this.emitAudit(
+      id,
+      result.kicked ? "PARTICIPANT_REVOKED" : "VOTE_KICK_CAST",
+      this.getSeatId(opts.actorParticipantId),
+      { targetSeatId: opts.targetSeatId, voteCount: result.voteCount, requiredVotes: result.requiredVotes, kicked: result.kicked },
+      result.kicked,
+    );
+    return {
+      kicked: result.kicked,
+      voteCount: result.voteCount,
+      requiredVotes: result.requiredVotes,
+      targetName: result.targetName,
+      revokedRawParticipantId: result.revokedRawParticipantId,
+      revokedSeatId: result.revokedSeatId,
+      state: this.getState(id, opts.actorParticipantId),
     };
   }
 

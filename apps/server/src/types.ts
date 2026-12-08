@@ -408,6 +408,8 @@ export type RoomState = {
   teams: Franchise[];
   participants?: RoomParticipant[];
   hostParticipantId?: string | null;
+  spectatorCount?: number;
+  kickVotes?: Record<string, string[]>;
   viewerSeatId?: string | null;
   events: AuctionEvent[];
   chat?: ChatMessage[];
