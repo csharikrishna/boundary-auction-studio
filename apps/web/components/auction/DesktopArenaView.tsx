@@ -1,21 +1,26 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ChevronRight, List, Share2 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { getPlayerSubline } from "../../lib/squadUtils";
-import { formatMoney } from "../../lib/teams";
-import { AuctionAnalyticsPanel } from "./AuctionAnalyticsPanel";
+import { formatMoney, teamManagerLabel } from "../../lib/teams";
 import { ActivityChatPanel } from "./ActivityChatPanel";
 import { AuctionTimerPill } from "../AuctionTimer";
 import { OrbitalTableStage } from "./OrbitalTableStage";
 import { PlayerAvatar } from "./PlayerAvatar";
-import { PoolBrowserPanel } from "./PoolBrowserPanel";
 import { RoomHeader } from "./RoomHeader";
-import { LeaderboardPanel, SettingsPanel, SquadsPanel, TeamsOverviewPanel } from "./SquadsAndTeamsPanel";
 import { TeamInspectorPanel } from "./TeamInspectorPanel";
-import { TradeDeskPanel } from "./TradeDeskPanel";
 import { WaitingLobbySection } from "./WaitingLobbySection";
+
+const PoolBrowserPanel = dynamic(() => import("./PoolBrowserPanel").then((m) => m.PoolBrowserPanel), { ssr: false });
+const TradeDeskPanel = dynamic(() => import("./TradeDeskPanel").then((m) => m.TradeDeskPanel), { ssr: false });
+const AuctionAnalyticsPanel = dynamic(() => import("./AuctionAnalyticsPanel").then((m) => m.AuctionAnalyticsPanel), { ssr: false });
+const SquadsPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.SquadsPanel), { ssr: false });
+const TeamsOverviewPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.TeamsOverviewPanel), { ssr: false });
+const LeaderboardPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.LeaderboardPanel), { ssr: false });
+const SettingsPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.SettingsPanel), { ssr: false });
 
 export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
   const {
@@ -48,7 +53,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
           <PlayerAvatar playerName={activePlayer.name} imageUrl={activePlayer.primaryImage?.url} className="desk-next-avatar" decorative />
           <div className="desk-ticker-player"><strong>{activePlayer.name}</strong><small>{getPlayerSubline(activePlayer)}</small></div>
           <div className="desk-ticker-price"><small>{auction.highestTeamCode ? "Current bid" : "Opening price"}</small><strong>{formatMoney(auction.currentBidLakh)}</strong></div>
-          <span className="desk-ticker-leader">{auction.highestTeamCode ? `${auction.highestTeamCode}${ctrl.teamLookup.get(auction.highestTeamCode)?.ownerName?` (${ctrl.teamLookup.get(auction.highestTeamCode)?.ownerName})`:""} ${auction.status === "sold" ? "won" : "leading"}` : "Open floor"}</span>
+          <span className="desk-ticker-leader">{auction.highestTeamCode ? `${teamManagerLabel(auction.highestTeamCode,ctrl.teamLookup.get(auction.highestTeamCode))} ${auction.status === "sold" ? "won" : "leading"}` : "Open floor"}</span>
           {auction.status === "active" && <AuctionTimerPill deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active clockOffsetMs={ctrl.clockOffsetMs} />}
           <button className="secondary-button" type="button" onClick={() => setDesktopSection("live")}>Return to arena <ChevronRight size={14} /></button>
         </section>
@@ -113,7 +118,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                 />
                 <div className="desk-next-copy">
                   <strong>{nextUpPlayer.name}</strong>
-                  <small>{getPlayerSubline(nextUpPlayer)}</small>
+                  <small>{nextUpPlayer.set} · {getPlayerSubline(nextUpPlayer)}</small>
                 </div>
               </button>
             ) : (

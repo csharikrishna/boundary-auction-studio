@@ -72,6 +72,7 @@ export function registerRoomRoutes(
     coordinator?: RoomCoordinator;
     flushRoom?: (roomId: string) => Promise<void>;
     persistenceStatus?: () => { pending: number; failed: number; pendingEvents?: number; failedEvents?: number };
+    resourceStatus?: () => import("../infra/resourceMonitor.js").ResourceSnapshot;
   },
 ): void {
   const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator, flushRoom } = deps;
@@ -86,6 +87,7 @@ export function registerRoomRoutes(
 
   app.get("/health", asyncRoute(async (_req, res) => {
     const cacheAlive = cache.mode === "redis" ? await cache.ping() : true;
+    const resources = deps.resourceStatus?.();
     res.setHeader("Cache-Control", "no-store");
     res.json({
       ok: true,
@@ -98,9 +100,32 @@ export function registerRoomRoutes(
         supabase: supabase.health(),
         persistenceQueue: deps.persistenceStatus?.(),
       },
+      ...(resources
+        ? {
+            resources: {
+              cpuPct: resources.current.cpuPct,
+              rssMb: resources.current.rssMb,
+              heapUsedMb: resources.current.heapUsedMb,
+              eventLoopP95Ms: resources.current.eventLoopP95Ms,
+              inBytesPerSec: resources.current.inBytesPerSec,
+              outBytesPerSec: resources.current.outBytesPerSec,
+              activeRooms: resources.current.activeRooms,
+              activeSockets: resources.current.activeSockets,
+              renderTierStatus: resources.renderFreeTier.status,
+              projectedMonthlyOutboundGb: resources.renderFreeTier.projectedMonthlyOutboundGb,
+            },
+          }
+        : {}),
       timestamp: new Date().toISOString(),
     });
   }));
+
+  app.get("/api/admin/metrics", (req, res) => {
+    if (!isAuthorizedAdmin(req, res, env)) return;
+    res.setHeader("Cache-Control", "no-store");
+    if (!deps.resourceStatus) return res.status(503).json({ error: "Resource telemetry not initialized." });
+    res.json(deps.resourceStatus());
+  });
 
   app.get("/api/dashboard", asyncRoute(async (_req, res) => {
     const cacheKey = "boundary:api:dashboard";
@@ -110,9 +135,9 @@ export function registerRoomRoutes(
       return res.json(cached);
     }
     const data = repository.get();
-    const totalSpendLakh = data.purchases.reduce((sum, purchase) => sum + purchase.priceLakh, 0);
-    const totalBids = data.purchases.reduce((sum, purchase) => sum + purchase.bidCount, 0);
-    const top = [...data.purchases].sort((a, b) => b.priceLakh - a.priceLakh)[0];
+    let totalSpendLakh=0,totalBids=0;
+    let top:(typeof data.purchases)[number]|undefined;
+    for(const purchase of data.purchases){totalSpendLakh+=purchase.priceLakh;totalBids+=purchase.bidCount;if(!top||purchase.priceLakh>top.priceLakh)top=purchase;}
     const payload = {
       players: data.players.length,
       processed: data.counts.processedPlayers,
@@ -233,16 +258,25 @@ export function registerRoomRoutes(
       return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
     }
     try {
-      res.json(
-        engine.getPool(roomId, {
-          status: String(req.query.status || "pending"),
-          category: String(req.query.category || "all"),
-          q: String(req.query.q || "").slice(0, 100),
-          sortBy: String(req.query.sortBy || "order"),
-          limit: Math.min(24, Math.max(1, Number(req.query.limit || 24))),
-          offset: Math.max(0, Number(req.query.offset || 0)),
-        }),
-      );
+      const poolOpts = {
+        status: String(req.query.status || "pending"),
+        category: String(req.query.category || "all"),
+        q: String(req.query.q || "").slice(0, 100),
+        sortBy: String(req.query.sortBy || "order"),
+        set: String(req.query.set ?? "").slice(0, 120),
+        origin: String(req.query.origin ?? "all"),
+        capped: String(req.query.capped ?? "all"),
+        ids: typeof req.query.ids === "string" ? req.query.ids.split(",").filter(Boolean).slice(0, 100) : undefined,
+        limit: Math.min(24, Math.max(1, Number(req.query.limit || 24))),
+        offset: Math.max(0, Number(req.query.offset || 0)),
+      };
+      const poolVer = engine.getState(roomId, validPid).poolVersion || 1;
+      const etag = `W/"pool-${roomId.toUpperCase()}-${poolVer}-${createHash("sha1").update(JSON.stringify(poolOpts)).digest("hex").slice(0, 10)}"`;
+      res.setHeader("ETag", etag);
+      if (req.headers["if-none-match"] === etag) {
+        return res.status(304).end();
+      }
+      res.json(engine.getPool(roomId, poolOpts));
     } catch (error) {
       res.status(404).json({ error: getErrorMessage(error) });
     }

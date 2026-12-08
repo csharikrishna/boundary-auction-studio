@@ -74,9 +74,15 @@ export function requireOpenListing(state: RoomState, listingId: string): Transfe
 export function seatFingerprint(team:Franchise):string { return createHash("sha256").update(team.ownerParticipantId||"").digest("hex"); }
 export function requireRevision(actual:string,expected:string|undefined):void {if(expected!==actual)throw new Error("Trade terms changed or client is outdated. Review the latest terms.");}
 export function assertLedger(purchases:Purchase[],player:Purchase,team:Franchise):number {
-  const matches=purchases.map((p,i)=>({p,i})).filter(x=>x.p.playerId===player.playerId);
-  if(matches.length!==1||matches[0].p.teamCode!==team.code)throw new Error("Player ownership ledger is inconsistent; refresh room before trading.");
-  return matches[0].i;
+  let index=-1;
+  for(let i=0;i<purchases.length;i++){
+    const p=purchases[i];
+    if(p.playerId!==player.playerId)continue;
+    if(index!==-1||p.teamCode!==team.code)throw new Error("Player ownership ledger is inconsistent; refresh room before trading.");
+    index=i;
+  }
+  if(index===-1)throw new Error("Player ownership ledger is inconsistent; refresh room before trading.");
+  return index;
 }
 export function wasTraded(state:RoomState,id:string):boolean{
   return (state.transfers??[]).some(t=>t.playerId===id&&t.status==="sold")||(state.swaps??[]).some(s=>s.status==="accepted"&&(s.fromPlayerId===id||s.toPlayerId===id));

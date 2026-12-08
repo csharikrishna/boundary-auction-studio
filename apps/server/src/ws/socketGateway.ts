@@ -12,8 +12,9 @@ export function registerSocketGateway(
   engine: AuctionEngine,
   restoreRoom?: (roomId: string) => Promise<void>,
   coordinator?: RoomCoordinator,
+  onBroadcastBytes?: (bytes: number) => void,
 ): void {
-  const hasListeners = (roomId: string) => (io.sockets.adapter.rooms.get(roomId)?.size || 0) > 0;
+  const roomCount = (roomId: string) => io.sockets.adapter.rooms.get(roomId)?.size || 0;
   const socketsByTokenId = new Map<string, Set<Socket>>();
 
   coordinator?.onTokenRevoked((tokenId, reason) => {
@@ -27,17 +28,29 @@ export function registerSocketGateway(
   });
 
   engine.on("update", (roomId: string, state: unknown) => {
-    if (hasListeners(roomId)) io.to(roomId).emit("room:state", state);
+    const count = roomCount(roomId);
+    if (count > 0) {
+      io.to(roomId).emit("room:state", state);
+      if (onBroadcastBytes) onBroadcastBytes(Buffer.byteLength(JSON.stringify(state)) * count);
+    }
     if (coordinator) void coordinator.publishFanout("update", roomId, state);
   });
 
   engine.on("bidTick", (roomId: string, delta: unknown) => {
-    if (hasListeners(roomId)) io.to(roomId).emit("room:bid_tick", delta);
+    const count = roomCount(roomId);
+    if (count > 0) {
+      io.to(roomId).emit("room:bid_tick", delta);
+      if (onBroadcastBytes) onBroadcastBytes(Buffer.byteLength(JSON.stringify(delta)) * count);
+    }
     if (coordinator) void coordinator.publishFanout("bidTick", roomId, delta);
   });
 
   engine.on("chat", (roomId: string, message: unknown) => {
-    if (hasListeners(roomId)) io.to(roomId).emit("room:chat", message);
+    const count = roomCount(roomId);
+    if (count > 0) {
+      io.to(roomId).emit("room:chat", message);
+      if (onBroadcastBytes) onBroadcastBytes(Buffer.byteLength(JSON.stringify(message)) * count);
+    }
     if (coordinator) void coordinator.publishFanout("chat", roomId, message);
   });
 

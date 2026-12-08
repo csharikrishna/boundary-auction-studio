@@ -5,7 +5,7 @@ import { ArrowRight, Download, Gavel, X } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { downloadSquadCardPng } from "../../lib/squadCard";
 import { formatRelativeAgo, getSquadRoleSummary, getTeamNeeds, getTeamSafeMaxLakh, groupSquadByRole } from "../../lib/squadUtils";
-import { formatMoney, getTeamMeta } from "../../lib/teams";
+import { formatMoney, getTeamMeta, teamManagerLabel } from "../../lib/teams";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { TeamLogo } from "./TeamLogo";
 
@@ -52,7 +52,7 @@ export function TeamInspectorPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         <div className="desk-inspector-title">
           <TeamLogo code={inspectedTeam.code} team={inspectedTeam} size="md" rounded="square" />
           <div>
-            <strong>{inspectedTeam.code}</strong>
+            <strong>{teamManagerLabel(inspectedTeam.code,inspectedTeam)}</strong>
             <small>{meta.fullName}</small>
           </div>
         </div>

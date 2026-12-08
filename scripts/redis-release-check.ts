@@ -23,11 +23,17 @@ try{
  assert.equal(await a.commitRoomSnapshot!(key,lock,"owner-a",{state:{status:"active",version:2}},60),true);
  await b.setJson(key,{state:{version:2,status:"active",conflict:true}},60);
  assert.deepEqual(await b.getSharedJson!(key),{state:{version:2,status:"active"}});
+ assert.equal(await b.getRoomSnapshotIfNewer!(key,2),null);
+ assert.equal(await b.getRoomSnapshotIfNewer!(key,3),null);
+ assert.deepEqual(await b.getRoomSnapshotIfNewer!(key,1),{state:{version:2,status:"active"}});
+ assert.equal(await b.getRoomSnapshotIfNewer!("boundary:room:MISSINGQA",0),null);
  await a.releaseLock(lock,"owner-a");await a.del(key);
  await c1.init();await c2.init();
  await c1.withRoomMutation(room,()=>e1.createRoom(room,{startingPurseLakh:12000,bidTimerSeconds:10,bidIncrementLakh:20,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick"}));
  const snap=await b.getSharedJson!<NonNullable<ReturnType<AuctionEngine["exportRoomSnapshot"]>>>(key);assert.ok(snap);
  e2.hydrateRoomSnapshot(snap);
+ assert.equal(await b.getRoomSnapshotIfNewer!(key,snap.state.version??0),null);
+ console.log("Unchanged Redis room pre-read avoids "+Buffer.byteLength(JSON.stringify(snap))+" snapshot JSON bytes (quick mode; protocol overhead excluded).");
  await c1.withRoomMutation(room,()=>e1.start(room,SYSTEM_ACTOR));
  const lot=e1.getState(room).currentAuction!;
  const bids=await Promise.allSettled([c1.withRoomMutation(room,()=>e1.bid(room,"CSK",SYSTEM_ACTOR,{playerId:lot.player.id,amountLakh:lot.nextBidLakh!})),c2.withRoomMutation(room,()=>e2.bid(room,"MI",SYSTEM_ACTOR,{playerId:lot.player.id,amountLakh:lot.nextBidLakh!}))]);

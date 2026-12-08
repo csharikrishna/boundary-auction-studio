@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { Camera, Gavel, MoreVertical } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { computeOrbitalSeatCoords } from "../../lib/orbitalLayout";
-import { formatCompactMoney, formatMoney, getTeamMeta } from "../../lib/teams";
+import { formatCompactMoney, formatMoney, getTeamMeta, teamManagerLabel } from "../../lib/teams";
 import { AuctionTimerCircle } from "../AuctionTimer";
 import PlayerPortrait from "../PlayerPortrait";
 import { LotResultBanner } from "./LotResultBanner";
@@ -87,7 +87,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
                     <span className="orbital-pod-badge">YOU</span>
                   ) : null}
                 </div>
-                {team.ownerName&&<span className="orbital-pod-owner">{team.ownerName}</span>}
+                {(team.ownerName||team.isAiControlled)&&<span className="orbital-pod-owner" title={team.ownerName??"AI manager"}>{team.ownerName??"AI"}</span>}
                 <span className="orbital-pod-purse">
                   {seat.density === "normal" ? formatMoney(team.purseLakh) : formatCompactMoney(team.purseLakh)}
                 </span>
@@ -119,7 +119,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
                   <span className="orbital-lot-pill">
                     LOT #{room.currentPlayerIndex + 1}/{room.queueLength}
                   </span>
-                  <span className="orbital-set-text">{activePlayer.set}</span>
+                  <span className="orbital-set-text" title={activePlayer.set}>{activePlayer.set}</span>
                   {typeof activePlayer.lastLoScore === "number" && (
                     <button
                       type="button"
@@ -173,7 +173,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
               {leadingMeta ? (
                 <span className="orbital-leader-chip" style={{ borderColor: leadingMeta.color }}>
                   <TeamLogo code={leadingMeta.code} size="xs" rounded="circle" />
-                  {leadingMeta.code}{ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}
+                  {teamManagerLabel(leadingMeta.code,ctrl.teamLookup.get(leadingMeta.code))}
                 </span>
               ) : (
                 <span className="orbital-leader-chip none">Open Floor</span>
@@ -234,6 +234,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
             player={activePlayer}
             currentBidLakh={auction.currentBidLakh}
             leadingMeta={leadingMeta}
+          winnerLabel={leadingMeta?teamManagerLabel(leadingMeta.code,ctrl.teamLookup.get(leadingMeta.code)):undefined}
             nextUpPlayer={nextUpPlayer}
             readyAdvanceAt={room.readyAdvanceAt}
             autoAdvanceSeconds={room.settings.autoAdvanceSeconds}

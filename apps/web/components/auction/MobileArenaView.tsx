@@ -1,18 +1,23 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowLeftRight, Award, Gavel, Globe, Layers, List, MessageSquare, Settings as SettingsIcon, Share2, SlidersHorizontal, TrendingUp, Trophy, Users, Wallet } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
-import { formatMoney } from "../../lib/teams";
-import { AuctionAnalyticsPanel } from "./AuctionAnalyticsPanel";
+import { formatMoney, teamManagerLabel } from "../../lib/teams";
 import { ActivityChatPanel } from "./ActivityChatPanel";
 import {AuctionTimerCircle} from "../AuctionTimer";
 import { MobileStageCard } from "./MobileStageCard";
-import { PoolBrowserPanel } from "./PoolBrowserPanel";
 import { RoomHeader } from "./RoomHeader";
-import { LeaderboardPanel, SettingsPanel, SquadsPanel, TeamsOverviewPanel } from "./SquadsAndTeamsPanel";
-import { TradeDeskPanel } from "./TradeDeskPanel";
 import { WaitingLobbySection } from "./WaitingLobbySection";
+
+const PoolBrowserPanel = dynamic(() => import("./PoolBrowserPanel").then((m) => m.PoolBrowserPanel), { ssr: false });
+const TradeDeskPanel = dynamic(() => import("./TradeDeskPanel").then((m) => m.TradeDeskPanel), { ssr: false });
+const AuctionAnalyticsPanel = dynamic(() => import("./AuctionAnalyticsPanel").then((m) => m.AuctionAnalyticsPanel), { ssr: false });
+const SquadsPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.SquadsPanel), { ssr: false });
+const TeamsOverviewPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.TeamsOverviewPanel), { ssr: false });
+const LeaderboardPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.LeaderboardPanel), { ssr: false });
+const SettingsPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.SettingsPanel), { ssr: false });
 
 export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
   const {
@@ -86,7 +91,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
 
         <div className={focusedTrade?"arena-single-col":room.status === "active" || room.status === "ready" ? "arena-workspace" : "arena-single-col"}>
           {!focusedTrade&&(room.status === "active" || room.status === "ready") && <MobileStageCard ctrl={ctrl} />}
-          {focusedTrade&&auction&&activePlayer&&<section className="arena-card trade-mobile-lot" aria-label="Current live auction"><div><small>LIVE LOT · {auction.status==="active"?"Bidding":auction.status}</small><strong>{activePlayer.name}</strong><small>{auction.highestTeamCode??"Opening price"} · {formatMoney(auction.currentBidLakh||activePlayer.basePrice)}</small></div>{auction.status==="active"&&<AuctionTimerCircle deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active={true} clockOffsetMs={ctrl.clockOffsetMs} muted={ctrl.muted}/>}<button type="button" className="secondary-button" onClick={()=>{setActiveTab("activity");window.scrollTo({top:0,behavior:"smooth"});}}>Stage</button></section>}
+          {focusedTrade&&auction&&activePlayer&&<section className="arena-card trade-mobile-lot" aria-label="Current live auction"><div><small>LIVE LOT · {auction.status==="active"?"Bidding":auction.status}</small><strong>{activePlayer.name}</strong><small>{activePlayer.set}</small><small>{auction.highestTeamCode?teamManagerLabel(auction.highestTeamCode,ctrl.teamLookup.get(auction.highestTeamCode)):"Opening price"} · {formatMoney(auction.currentBidLakh||activePlayer.basePrice)}</small></div>{auction.status==="active"&&<AuctionTimerCircle deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active={true} clockOffsetMs={ctrl.clockOffsetMs} muted={ctrl.muted}/>}<button type="button" className="secondary-button" onClick={()=>{setActiveTab("activity");window.scrollTo({top:0,behavior:"smooth"});}}>Stage</button></section>}
 
           {!focusedTrade&&room.status !== "waiting" && (
             <section className="live-totals-strip" aria-label="Live auction totals">

@@ -79,14 +79,13 @@ export function buildQueue(players: Player[], mode: RoomSettings["auctionMode"])
   return sorted;
 }
 
+export const POOL_CATEGORIES=["batsman","bowler","all-rounder","wicket-keeper","spin","pace"] as const;
+export function poolCategoryMask(item:Pick<RoomPoolItem,"role"|"specialization"|"bowlingCategory">):number{
+  const role=item.role.toLowerCase();
+  const spec=`${item.specialization||""} ${item.bowlingCategory||""}`.toLowerCase();
+  return Number(role.includes("bat"))|Number(role.includes("bowl"))<<1|Number(role.includes("all"))<<2|Number(role.includes("wicket")||role.includes("keeper"))<<3|Number(spec.includes("spin")||spec.includes("orthodox"))<<4|Number(spec.includes("fast")||spec.includes("seam")||spec.includes("swing")||spec.includes("pace"))<<5;
+}
 export function matchesPoolCategory(item: RoomPoolItem, category: string): boolean {
-  const role = item.role.toLowerCase();
-  const spec = `${item.specialization || ""} ${item.bowlingCategory || ""}`.toLowerCase();
-  if (category === "batsman") return role.includes("bat");
-  if (category === "bowler") return role.includes("bowl");
-  if (category === "all-rounder") return role.includes("all");
-  if (category === "wicket-keeper") return role.includes("wicket") || role.includes("keeper");
-  if (category === "spin") return spec.includes("spin") || spec.includes("orthodox");
-  if (category === "pace") return spec.includes("fast") || spec.includes("seam") || spec.includes("swing") || spec.includes("pace");
-  return true;
+  const index=POOL_CATEGORIES.indexOf(category as typeof POOL_CATEGORIES[number]);
+  return index<0||Boolean(poolCategoryMask(item)&(1<<index));
 }

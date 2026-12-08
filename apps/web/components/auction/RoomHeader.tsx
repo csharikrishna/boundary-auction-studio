@@ -66,7 +66,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
     normalizedRoomId,
   } = ctrl;
 
-  const [audioReady, setAudioReady] = useState(true);
+  const [audioReady, setAudioReady] = useState(false);
   useEffect(() => subscribeAudioState(setAudioReady), []);
   const handleSoundToggle = () => {
     if (!muted && !audioReady) {

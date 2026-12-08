@@ -1,10 +1,26 @@
-export type AuctionSoundKind = "bid" | "myBid" | "sold" | "unsold" | "tick" | "select";
+export type AuctionSoundKind =
+  | "bid"
+  | "myBid"
+  | "outbid"
+  | "sold"
+  | "unsold"
+  | "tick"
+  | "select"
+  | "welcome"
+  | "auctionStart"
+  | "auctionEnd"
+  | "newLot"
+  | "trade"
+  | "tradeAlert"
+  | "counterOffer"
+  | "swapCompleted"
+  | "set";
 
 let audioCtx: AudioContext | null = null;
-let unlocked = false;
 let unlockListenersAttached = false;
 let lastBidSoundMs = 0;
 let lastTickSoundMs = 0;
+let lastTradeAlertMs=0;
 const stateListeners = new Set<(ready: boolean) => void>();
 
 function notifyAudioState() {
@@ -13,7 +29,7 @@ function notifyAudioState() {
 }
 
 export function isAudioUnlocked(): boolean {
-  return unlocked || Boolean(audioCtx && audioCtx.state === "running");
+  return Boolean(audioCtx && audioCtx.state === "running");
 }
 
 export function subscribeAudioState(cb: (ready: boolean) => void): () => void {
@@ -39,7 +55,6 @@ function getCtx(): AudioContext | null {
   if (!audioCtx) {
     audioCtx = new Ctor();
     audioCtx.onstatechange = () => {
-      if (audioCtx?.state === "running") unlocked = true;
       notifyAudioState();
     };
   }
@@ -52,6 +67,7 @@ function warmUpSilentPulse(ctx: AudioContext) {
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(ctx.destination);
+    src.onended=()=>src.disconnect();
     src.start(0);
   } catch {
     /* ignore */
@@ -67,13 +83,11 @@ export function unlockAuctionAudio(): void {
       .resume()
       .then(() => {
         if (ctx.state === "running") {
-          unlocked = true;
           notifyAudioState();
         }
       })
       .catch(() => {});
   } else if (ctx.state === "running") {
-    unlocked = true;
     notifyAudioState();
   }
 }
@@ -95,8 +109,7 @@ export function attachAudioUnlockListeners(): () => void {
     }
     void audioCtx?.resume().then(() => {
       if (audioCtx?.state === "running") {
-        unlocked = true;
-        notifyAudioState();
+            notifyAudioState();
         detach();
       }
     }).catch(() => {});
@@ -141,6 +154,7 @@ function scheduleTone(
   filter.connect(gain);
   gain.connect(ctx.destination);
 
+  osc.onended=()=>{osc.disconnect();filter.disconnect();gain.disconnect();};
   osc.start(opts.startAt);
   osc.stop(opts.startAt + opts.duration + 0.015);
 }
@@ -160,6 +174,62 @@ function scheduleWoodTap(ctx: AudioContext, startAt: number, pitchHz: number, pe
 
 function playWithRunningCtx(ctx: AudioContext, kind: AuctionSoundKind) {
   const now = ctx.currentTime;
+  if (
+    kind === "welcome" ||
+    kind === "auctionStart" ||
+    kind === "auctionEnd" ||
+    kind === "newLot" ||
+    kind === "trade" ||
+    kind === "tradeAlert" ||
+    kind === "counterOffer" ||
+    kind === "swapCompleted" ||
+    kind === "set"
+  ) {
+    if (kind === "tradeAlert" || kind === "counterOffer") {
+      const ms = Date.now();
+      if (ms - lastTradeAlertMs < 500) return;
+      lastTradeAlertMs = ms;
+    }
+    const notes =
+      kind === "auctionStart"
+        ? [392, 493.88, 587.33, 783.99]
+        : kind === "auctionEnd"
+          ? [523.25, 659.25, 783.99, 1046.5]
+          : kind === "newLot"
+            ? [587.33, 740]
+            : kind === "swapCompleted"
+              ? [440, 554.37, 659.25, 880]
+              : kind === "counterOffer"
+                ? [587.33, 523.25, 659.25]
+                : kind === "trade"
+                  ? [440, 554, 660]
+                  : kind === "tradeAlert"
+                    ? [660, 880]
+                    : kind === "set"
+                      ? [392, 523]
+                      : [392, 494, 587];
+    notes.forEach((freq, i) =>
+      scheduleTone(ctx, { startAt: now + i * 0.07, duration: 0.17, freqStart: freq, peakGain: 0.035, type: "sine" }),
+    );
+    return;
+  }
+
+  if (kind === "outbid") {
+    const ms = Date.now();
+    if (ms - lastBidSoundMs < 140) return;
+    lastBidSoundMs = ms;
+    scheduleWoodTap(ctx, now, 380, 0.045);
+    scheduleTone(ctx, {
+      startAt: now + 0.02,
+      duration: 0.14,
+      freqStart: 523.25,
+      freqEnd: 392,
+      type: "triangle",
+      peakGain: 0.04,
+      filterHz: 1600,
+    });
+    return;
+  }
 
   if (kind === "select") {
     scheduleTone(ctx, {
@@ -247,23 +317,21 @@ function playWithRunningCtx(ctx: AudioContext, kind: AuctionSoundKind) {
 }
 
 export function playAuctionSound(kind: AuctionSoundKind, muted: boolean): void {
-  if (muted) return;
+  if (muted || (typeof document!=="undefined"&&document.visibilityState==="hidden")) return;
   const ctx = getCtx();
   if (!ctx) return;
 
   if (ctx.state === "running") {
-    unlocked = true;
     playWithRunningCtx(ctx, kind);
     return;
   }
 
-  // Only attempt synchronous unlock for user-initiated clicks or already unlocked sessions
-  if (kind === "myBid" || kind === "select" || unlocked) {
+  // Only attempt resume for user-initiated navigation or bidding gestures.
+  if (kind === "myBid" || kind === "select") {
     void ctx
       .resume()
       .then(() => {
         if (ctx.state === "running") {
-          unlocked = true;
           playWithRunningCtx(ctx, kind);
         }
       })

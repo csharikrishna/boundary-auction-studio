@@ -15,6 +15,8 @@ import { registerRoomRoutes } from "./http/roomRoutes.js";
 import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
+import { AuditQueue } from "./infra/auditQueue.js";
+import { ResourceMonitor } from "./infra/resourceMonitor.js";
 import { RoomCoordinator } from "./infra/roomCoordinator.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
 import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
@@ -102,10 +104,11 @@ engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
 });
 engine.on("evict", (roomId: string) => {
   dirty.delete(roomId);
+  lastPersistError.delete(roomId);
   void cache.del("boundary:room:" + roomId);
 });
 // Durable append-only audit event queue with non-blocking retry.
-const pendingEvents: EngineAuditEvent[] = [];
+const pendingEvents = new AuditQueue<EngineAuditEvent>();
 let eventFlushInFlight: Promise<void> | null = null;
 let failedEventWrites = 0;
 let nextEventRetryAt=0;
@@ -114,7 +117,7 @@ async function flushEvents(): Promise<void> {
   if (eventFlushInFlight || !supabase.enabled || !pendingEvents.length) return eventFlushInFlight ?? undefined;
   eventFlushInFlight = (async () => {
     while (pendingEvents.length) {
-      const next = pendingEvents[0];
+      const next = pendingEvents.peek()!;
       try {
         await supabase.appendRoomEvent(next);
         pendingEvents.shift();
@@ -205,7 +208,7 @@ const coordinator = new RoomCoordinator({
   supabase,
   canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
   onAuditEvent: (event) => {
-    if (!supabase.enabled || event.roomId === "TEST" || engine.exportRoomSnapshot(event.roomId)?.state.settings.isTestRoom) return;
+    if (!supabase.enabled || event.roomId === "TEST" || engine.isTestRoom(event.roomId)) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
     pendingEvents.push(event);
     if (!eventFlushInFlight && Date.now()>=nextEventRetryAt && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
@@ -217,6 +220,12 @@ const coordinator = new RoomCoordinator({
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", process.env.TRUST_PROXY_HOPS ? Number(process.env.TRUST_PROXY_HOPS) : false);
+let io: Server;
+const resourceMonitor = new ResourceMonitor(
+  () => ({ activeRooms: engine.listRoomIds().length, activeSockets: io?.engine?.clientsCount || 0 }),
+  Boolean(env.cdnBaseUrl),
+);
+app.use(resourceMonitor.middleware());
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -278,10 +287,11 @@ registerRoomRoutes(app, {
     pendingEvents: pendingEvents.length,
     failedEvents: failedEventWrites,
   }),
+  resourceStatus: () => resourceMonitor.sample(false),
 });
 
 const httpServer = createServer(app);
-const io = new Server(httpServer, {
+io = new Server(httpServer, {
   cors: { origin: corsOrigin, methods: ["GET", "POST"] },
   transports: ["websocket", "polling"],
   maxHttpBufferSize: 32 * 1024,
@@ -296,7 +306,8 @@ const io = new Server(httpServer, {
 });
 
 await coordinator.init(io);
-registerSocketGateway(io, engine, restoreRoom, coordinator);
+registerSocketGateway(io, engine, restoreRoom, coordinator, (bytes) => resourceMonitor.recordWsBytes(0, bytes));
+resourceMonitor.start(60_000);
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const msg = getErrorMessage(error);
@@ -316,6 +327,7 @@ const shutdown = async () => {
   clearInterval(tickInterval);
   clearInterval(persistenceInterval);
   clearInterval(cleanupInterval);
+  resourceMonitor.stop();
   await Promise.race([
     (async () => {
       await coordinator.waitForMutations();

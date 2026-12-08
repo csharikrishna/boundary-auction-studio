@@ -72,3 +72,6 @@ export function formatCompactMoney(lakh: number): string {
   }
   return `₹${Math.round(lakh)}L`;
 }
+
+/** Display current franchise manager consistently; historical events retain recorded identity. */
+export function teamManagerLabel(code:string,team?:{ownerName?:string|null;isAiControlled?:boolean}|null):string{return `${code}${team?.ownerName?` (${team.ownerName})`:team?.isAiControlled?" (AI)":""}`;}
