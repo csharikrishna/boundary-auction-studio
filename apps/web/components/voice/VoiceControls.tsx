@@ -11,7 +11,7 @@ export function VoiceRoomProvider({roomId,participantId,manager,host,children}:{
   useEffect(()=>{
     if(process.env.NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE!=="true")return;
     const next=new VoiceClient(roomId,participantId,setState);setClient(next);setState(null);
-    return()=>{next.leave();};
+    return()=>{next.dispose();};
   },[roomId,participantId]);
   return <VoiceContext.Provider value={client?{client,state,manager,host}:null}>{children}</VoiceContext.Provider>;
 }
@@ -54,7 +54,7 @@ export function VoiceControls(){
         <button type="button" onClick={()=>{client.leave();}}><PhoneOff size={18}/><small>Leave</small></button>
       </div>
       {connected&&<><div className="boundary-voice-channel"><span>{state?.members.length||0} connected</span>{manager&&<><button type="button" onClick={()=>void client.command("channel",{channel:"room"})}>Floor</button><button type="button" onClick={()=>void client.command("channel",{channel:"team"})}>Team</button></>}</div>
-      {state?.invite&&<div className="boundary-voice-invite"><strong>{state.invite.name} invited you to a private call</strong><button type="button" onClick={()=>{void client.command("accept",{id:state.invite!.id});client.dismissInvite();}}>Accept</button><button type="button" onClick={()=>client.dismissInvite()}>Decline</button></div>}
+      {state?.invite&&<div className="boundary-voice-invite"><strong>{state.invite.name} invited you to a private call</strong><button type="button" onClick={()=>{void client.command("accept",{id:state.invite!.id});client.dismissInvite();}}>Accept</button><button type="button" onClick={()=>client.dismissInvite(true)}>Decline</button></div>}
       <div className="boundary-voice-roster">{state?.members.map(m=>{
         const you=m.id===state.self,muted=state.muted.includes(m.id);
         return <div className="boundary-voice-person" key={m.id}><div className="boundary-voice-avatar">{m.team||"S"}</div><div className="boundary-voice-name"><strong>{m.name}{you?" (you)":""}</strong><small>{m.blocked?"Host muted":state.speaking.includes(m.id)?"Speaking":m.publishing?"Mic on":m.seat?"Mic off":"Listening"}</small></div>
