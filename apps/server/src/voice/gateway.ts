@@ -76,17 +76,11 @@ export function registerVoiceGateway(io: Server, deps: {
   async function identity(room: string, raw: string, access: unknown): Promise<Person> {
     if (!deps.engine.hasRoom(room)) await deps.restoreRoom(room);
     if (!deps.engine.hasRoom(room)) throw new Error("Room unavailable.");
-    const state = deps.engine.getState(room, raw || undefined);
-    if (state.status === "complete") throw new Error("Auction ended.");
-    if (raw) {
-      if (await deps.coordinator.isTokenRevoked(raw)) throw new Error("Voice session revoked.");
-      const seat = deps.engine.getSeatId(raw);
-      const participant = state.participants?.find(p => p.id === seat);
-      if (seat && participant) return { seat, name: participant.name, team: participant.teamCode, host: state.hostParticipantId === seat };
-      throw new Error("Manager seat unavailable.");
-    }
-    if (deps.engine.isPrivateRoom(room) && !verifyRoomAccessToken(room, access)) throw new Error("Room access required.");
-    return { seat: "", name: "Spectator", team: "", host: false };
+    if (raw && await deps.coordinator.isTokenRevoked(raw)) throw new Error("Voice session revoked.");
+    const identity = deps.engine.getVoiceIdentity(room, raw);
+    if (!identity) throw new Error("Room or manager seat unavailable.");
+    if (!raw && identity.privateRoom && !verifyRoomAccessToken(room, access)) throw new Error("Room access required.");
+    return identity.person;
   }
   ns.use(async (socket, next) => {
     if (!enabled || closed) return next(new Error("Voice is unavailable."));
