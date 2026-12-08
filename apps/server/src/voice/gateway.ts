@@ -33,6 +33,24 @@ export function registerVoiceGateway(io: Server, deps: {
   const blockedSeats = new Map<string, number>(), mutedSeats = new Map<string, number>();
   const closing = new Set<MediaRef>();
   let admitting = 0, closed = false, providerFailures = 0, signalingBytes = 0;
+  const testProvider = Boolean(deps.provider && deps.enabled);
+  const leaseKey = "boundary:voice:singleton:v1", leaseOwner = randomUUID();
+  let leaseUntil = 0, leaseRenewal: Promise<boolean> | undefined;
+  function ensureLease(force = false): Promise<boolean> {
+    if (testProvider) return Promise.resolve(true);
+    if (closed || deps.cache.mode !== "redis" || !deps.cache.isConnected()) return Promise.resolve(false);
+    if (!force && leaseUntil > Date.now()+5000) return Promise.resolve(true);
+    if (leaseRenewal) return leaseRenewal;
+    const started = Date.now();
+    leaseRenewal = deps.cache.acquireOrRenewLease(leaseKey, leaseOwner, 30000).then(ok=>{
+      leaseUntil = ok ? started+25000 : 0; return ok && leaseUntil>Date.now();
+    }).catch(()=>{leaseUntil=0;return false;}).finally(()=>{leaseRenewal=undefined;});
+    return leaseRenewal;
+  }
+  const leaseTimer = enabled && !testProvider ? setInterval(async ()=>{
+    if (!members.size && !admitting) return;
+    if (!await ensureLease(true)) for (const m of members.values()) m.socket.disconnect();
+  }, 5000).unref() : undefined;
   const seatKey = (room: string, seat: string) => room + ":" + seat;
   const roster = (m: Member) => [...members.values()].filter(p => p.room === m.room && p.channel === m.channel)
     .map(p => ({ id: p.socket.id, ...p.person, publishing: Boolean(p.published && p.readyAt), publicationId: p.readyAt ? p.publicationId || "" : "", blocked: p.blocked }));
@@ -84,9 +102,10 @@ export function registerVoiceGateway(io: Server, deps: {
   }
   ns.use(async (socket, next) => {
     if (!enabled || closed) return next(new Error("Voice is unavailable."));
-    if (admitting + members.size >= MAX_TOTAL) return next(new Error("Voice capacity reached."));
+    if (admitting + members.size >= MAX_TOTAL || closing.size >= 32) return next(new Error("Voice capacity reached."));
     admitting++;
     try {
+      if (!await ensureLease()) throw new Error("Voice coordination unavailable.");
       const room = String(socket.handshake.auth?.roomId || "").toUpperCase();
       if (!ROOM.test(room)) throw new Error("Invalid room.");
       const address = socket.handshake.address;
@@ -122,7 +141,7 @@ export function registerVoiceGateway(io: Server, deps: {
       const body = input as Record<string, unknown> | null;
       if (!members.has(socket.id)) return;
       if (Date.now() - m.windowAt >= 60000) { m.windowAt = Date.now(); m.operations = 0; }
-      if (++m.operations > 90 || closed) { socket.disconnect(); return; }
+      if (++m.operations > 90 || closed || (!testProvider && leaseUntil <= Date.now())) { socket.disconnect(); return; }
       if (!body || typeof body.action !== "string" || m.busy) return ack({ ok: false, error: "Voice is busy." });
       m.busy = true;
       try {
@@ -260,8 +279,10 @@ export function registerVoiceGateway(io: Server, deps: {
   }, 15000).unref() : undefined;
   return { enabled, stats: () => ({ members: members.size, pendingCleanup: closing.size, providerFailures, signalingBytes, maxMonthlyJoins }),
     async close() {
-      closed = true; if (timer) clearInterval(timer); off();
+      closed = true; if (timer) clearInterval(timer); if (leaseTimer) clearInterval(leaseTimer); off();
       const all = [...members.values()]; await Promise.all(all.map(remove));
       for (const m of all) m.socket.disconnect();
+      // Do not release the singleton early; an in-flight provider request could
+      // still be cleaning up. The bounded Redis lease expires automatically.
     } };
 }
