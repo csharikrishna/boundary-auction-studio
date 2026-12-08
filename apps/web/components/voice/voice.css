@@ -1,0 +1,33 @@
+.boundary-voice{position:relative;flex-shrink:0;color:var(--text)}
+.boundary-voice button,.boundary-voice summary{cursor:pointer;color:inherit;font:inherit}
+.boundary-voice button:disabled{opacity:.45;cursor:not-allowed}
+.boundary-voice button:focus-visible,.boundary-voice summary:focus-visible,.boundary-voice input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.boundary-voice-trigger{display:flex;align-items:center;justify-content:center;gap:5px;min-height:32px;border:1px solid var(--border-strong);border-radius:8px;padding:0 8px;background:var(--surface);font-size:11px!important}
+.boundary-voice-dot{width:7px;height:7px;border-radius:50%;background:#24ae78}
+.boundary-voice-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:95;width:310px;max-width:calc(100vw - 24px);max-height:min(75dvh,540px);overflow:auto;overscroll-behavior:contain;border:1px solid var(--border-strong);border-radius:14px;padding:14px;background:var(--surface);box-shadow:0 12px 40px #0004;display:flex;flex-direction:column;gap:10px;font-size:12px}
+.boundary-voice-panel p{margin:0;line-height:1.5}.boundary-voice-panel small{display:block;opacity:.75;font-size:11px}
+.boundary-voice-panel button{border:1px solid var(--border-strong);border-radius:7px;background:transparent;padding:6px 8px}
+.boundary-voice-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:9px;border-bottom:1px solid var(--border-strong)}
+.boundary-voice-head strong{font-size:15px}.boundary-voice-head button{border:0;padding:5px}
+.boundary-voice-primary{background:var(--accent)!important;color:#fff!important;font-weight:600!important;min-height:38px}
+.boundary-voice-actions{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.boundary-voice-actions button{display:grid;justify-items:center;gap:3px;padding:9px;min-height:50px}
+.boundary-voice-actions button[aria-pressed=true]{color:#16885e;border-color:#16885e;background:#16885e12}
+.boundary-voice-actions button:last-child{color:#d75050}
+.boundary-voice-channel{display:flex;align-items:center;gap:5px}.boundary-voice-channel span{flex:1;font-size:11px}
+.boundary-voice-roster{display:grid;gap:4px}
+.boundary-voice-person{display:flex;align-items:center;gap:7px;border-bottom:1px solid var(--border-strong);padding:7px 0;min-width:0}
+.boundary-voice-avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#64748b25;font-size:9px;font-weight:700;flex-shrink:0}
+.boundary-voice-name{min-width:0;flex:1}.boundary-voice-name strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.boundary-voice-person>button{padding:6px;border:0}.boundary-voice-person>button[aria-pressed=true]{color:#d75050}
+.boundary-voice-person details{position:relative}.boundary-voice-person summary{list-style:none;padding:4px 7px;font-size:17px}
+.boundary-voice-options{position:absolute;z-index:3;right:0;top:100%;min-width:150px;border:1px solid var(--border-strong);border-radius:9px;padding:7px;background:var(--surface);box-shadow:0 8px 20px #0003;display:grid;gap:5px}
+.boundary-voice-options label,.boundary-voice-settings label{display:grid;gap:5px}
+.boundary-voice-options input{width:100%}
+.boundary-voice-invite{display:flex;flex-wrap:wrap;gap:5px;padding:8px;background:#16885e12;border-radius:8px}
+.boundary-voice-invite strong{flex-basis:100%}
+.boundary-voice-ptt{display:flex;align-items:center;gap:7px}
+.boundary-voice-settings{display:grid;gap:8px}.boundary-voice-settings select{width:100%;color:inherit;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px;padding:6px}
+.boundary-voice-error{color:#d75050!important;font-size:11px}
+.boundary-voice-notice{position:absolute;right:0;top:100%;z-index:96;min-width:130px;background:var(--surface);border:1px solid var(--border-strong);border-radius:8px;padding:7px}
+@media(max-width:1199px){.boundary-voice-panel{position:fixed;top:60px;right:12px;width:320px}.boundary-voice-trigger{min-height:36px}.boundary-voice-label{display:none}}
