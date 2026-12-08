@@ -322,7 +322,7 @@ io = new Server(httpServer, {
 });
 
 await coordinator.init(io);
-const voiceGateway = registerVoiceGateway(io, { engine, coordinator, cache, restoreRoom });
+const voiceGateway = registerVoiceGateway(io, { engine, coordinator, cache, restoreRoom, recordBytes: bytes => resourceMonitor.recordWsBytes(0, bytes) });
 registerSocketGateway(io, engine, restoreRoom, coordinator, (bytes) => resourceMonitor.recordWsBytes(0, bytes));
 resourceMonitor.start(60_000);
 
@@ -355,8 +355,8 @@ const shutdown = async () => {
     new Promise(resolve => setTimeout(resolve, 8000))
   ]);
   if (dirty.size || pendingEvents.length) console.error("Shutdown with unsaved state:", {rooms:dirty.size,events:pendingEvents.length});
+  await Promise.race([voiceGateway.close(), new Promise(resolve => setTimeout(resolve, 8000))]);
   io.disconnectSockets(true);
-  await voiceGateway.close();
   await coordinator.close();
   await cache.close();
   httpServer.close(() => process.exit(0));
