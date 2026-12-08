@@ -5,7 +5,7 @@ import { Server } from "socket.io";
 import { io as connect, type Socket } from "socket.io-client";
 import { registerVoiceGateway } from "../src/voice/gateway.js";
 import { audioDescription, CloudflareVoiceProvider, type VoiceProvider, type MediaRef, type Description } from "../src/voice/provider.js";
-import { issueParticipantCredential, issueRoomAccessToken } from "../src/infra/participantSession.js";
+import { issueParticipantCredential, issueRoomAccessToken, getParticipantTokenId } from "../src/infra/participantSession.js";
 
 const offer: Description = {type:"offer",sdp:"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"};
 const answer: Description = {...offer,type:"answer"};
@@ -51,12 +51,12 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
   for(const [room,teams] of [["TEST01",["CSK","MI","RCB"]],["TEST02",["KKR"]],["PRIVATE1",["DC"]]] as const){
     rooms.set(room,teams.map(team=>{const raw=issueParticipantCredential(room);creds.set(team,raw);return{id:raw,name:team,teamCode:team};}));
   }
-  let seq=0,iceCalls=0;const ended:MediaRef[]=[];
+  let seq=0,iceCalls=0,failClose=false;const ended:MediaRef[]=[];
   const provider:VoiceProvider={
     async ice(){iceCalls++;return[];},
     async publish(){return{ref:{sessionId:"p"+(++seq),mid:"0",trackName:"microphone"},description:answer};},
     async subscribe(){return{ref:{sessionId:"s"+(++seq),mid:"0",trackName:"microphone"},description:offer};},
-    async answer(){},async close(ref){ended.push(ref);},
+    async answer(){},async close(ref){if(failClose)throw new Error("injected provider outage");ended.push(ref);},
   };
   let revoke:(id:string)=>void=()=>undefined;
   const gateway=registerVoiceGateway(io,{
@@ -125,5 +125,16 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
   assert.equal((await rpc(host,"init")).channel,"room");
   assert.ok(ended.length>=4);
   assert.ok(gateway.stats().members>=3);
-  void revoke;
+  // A failed close must not silently move a live microphone into another channel.
+  const finalPub=await rpc(host,"publish",{description:offer,mid:"0"});
+  assert.equal((await rpc(host,"publish-ready",{publicationId:finalPub.publicationId})).ok,true);
+  failClose=true;
+  const hostGone=new Promise<void>(resolve=>host.once("disconnect",()=>resolve()));
+  await rpc(host,"channel",{channel:"team"}).catch(()=>undefined);
+  await hostGone;
+  assert.ok(gateway.stats().pendingCleanup>=1);
+  failClose=false;
+  const thirdGone=new Promise<void>(resolve=>third.once("disconnect",()=>resolve()));
+  revoke(getParticipantTokenId(creds.get("RCB")));
+  await thirdGone;
 });
