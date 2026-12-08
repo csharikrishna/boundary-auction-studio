@@ -7,7 +7,7 @@ type Invite = { id: string; name: string; team: string };
 export type VoiceState = { status: "off"|"connecting"|"connected"|"reconnecting"; channel: string; members: VoiceMember[]; self: string;
   mic: boolean; speaker: boolean; deafened: boolean; ptt: boolean; muted: string[]; volumes: Record<string, number>; speaking: string[];
   invite: Invite|null; error: string; playbackBlocked: boolean; diagnostics: string; busy: boolean };
-type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement; publicationId: string };
+type Peer = { audio: HTMLAudioElement; publicationId: string; mid: string };
 const initial = (): VoiceState => ({status:"off",channel:"room",members:[],self:"",mic:false,speaker:true,deafened:false,ptt:false,muted:[],volumes:{},speaking:[],invite:null,error:"",playbackBlocked:false,diagnostics:"",busy:false});
 const description = (pc: RTCPeerConnection) => ({ type: pc.localDescription!.type, sdp: pc.localDescription!.sdp });
 async function gather(pc: RTCPeerConnection) {
@@ -36,6 +36,10 @@ export class VoiceClient {
   private socket: Socket|null = null;
   private config: RTCConfiguration = {};
   private peers = new Map<string, Peer>();
+  private receiver: RTCPeerConnection|null = null;
+  private receiverAttempt = 0;
+  private retryReceiverAt = 0;
+  private syncTimer: ReturnType<typeof setTimeout>|null = null;
   private pub: RTCPeerConnection|null = null;
   private capture: MediaStream|null = null;
   private generation = 0;
@@ -47,7 +51,7 @@ export class VoiceClient {
   private input = "";
   private holding = false;
   private statsRunning = false;
-  private retryAt = new Map<string, number>();
+
   constructor(private room: string, private credential: string, private changed: (state: VoiceState)=>void) {}
   private update(patch: Partial<VoiceState>) { this.state = {...this.state,...patch}; this.changed(this.state); }
   private run<T>(fn: ()=>Promise<T>): Promise<T> {
@@ -99,7 +103,9 @@ export class VoiceClient {
     socket.io.on("reconnect_failed",()=>{if(this.socket===socket)this.leave(false);});
     socket.on("voice:roster",(data:{channel:string;members:VoiceMember[]})=>{
       if(this.socket!==socket||!Array.isArray(data.members))return;
-      this.update({channel:data.channel,members:data.members});this.scheduleSync();
+      this.update({channel:data.channel,members:data.members});
+      for(const [id,peer] of this.peers){const member=data.members.find(m=>m.id===id);if(!member?.publishing||member.publicationId!==peer.publicationId)peer.audio.muted=true;}
+      this.scheduleSync();
     });
     socket.on("voice:channel",(channel:string)=>{
       if(this.socket!==socket)return;
@@ -110,7 +116,7 @@ export class VoiceClient {
     socket.on("voice:notice",(message:string)=>{this.update({error:message});});
     socket.on("voice:invite",(invite:Invite)=>{this.update({invite});});
     socket.connect();
-    this.timer=setInterval(()=>{this.scheduleSync();void this.sampleStats();},2000);
+    this.timer=setInterval(()=>{if(this.retryReceiverAt && Date.now()>=this.retryReceiverAt)this.scheduleSync();if(!document.hidden)void this.sampleStats();},2000);
   }
   private stopMic() {
     this.holding=false; this.capture?.getTracks().forEach(track=>track.stop()); this.capture=null;
@@ -118,11 +124,17 @@ export class VoiceClient {
   }
   private closePeer(id:string) {
     const peer=this.peers.get(id); if(!peer)return;
-    this.peers.delete(id);peer.audio.pause();peer.audio.srcObject=null;peer.audio.remove();peer.pc.close();
+    this.peers.delete(id);peer.audio.pause();peer.audio.srcObject=null;peer.audio.remove();
+  }
+  private closeReceiver() {
+    this.receiverAttempt++;
+    for(const id of [...this.peers.keys()])this.closePeer(id);
+    const pc=this.receiver;this.receiver=null;pc?.close();
   }
   private resetMedia() {
-    this.generation++;this.stopMic();for(const id of [...this.peers.keys()])this.closePeer(id);
-    this.retryAt.clear();this.update({speaking:[],playbackBlocked:false});
+    this.generation++;this.stopMic();this.closeReceiver();
+    if(this.syncTimer)clearTimeout(this.syncTimer);this.syncTimer=null;
+    this.retryReceiverAt=0;this.update({speaking:[],playbackBlocked:false});
   }
   dispose() { this.changed=()=>undefined; this.leave(); }
   leave(clearError=true) {
@@ -184,67 +196,109 @@ export class VoiceClient {
   async unlockAudio(){let failed=false;for(const p of this.peers.values())try{await p.audio.play();}catch{failed=true;}this.update({playbackBlocked:failed});}
   command(action:string,fields:Record<string,unknown>={}){return this.run(()=>this.rpc(action,fields)).catch(e=>this.error(e));}
   dismissInvite(decline=false){const invite=this.state.invite;this.update({invite:null});if(decline&&invite)void this.command("decline",{id:invite.id});}
+  private desiredTracks(){
+    return new Map(this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&m.publicationId&&!this.isMuted(m.id)).map(m=>[m.id,m.publicationId] as const):[]);
+  }
+  private needsSync(){
+    const desired=this.desiredTracks();
+    return desired.size!==this.peers.size || [...desired].some(([id,pub])=>this.peers.get(id)?.publicationId!==pub);
+  }
   private scheduleSync(){
-    if(this.syncPending||this.state.status!=="connected")return;
+    if(this.syncTimer||this.syncPending||this.state.status!=="connected"||!this.needsSync())return;
+    const delay=Math.max(100,this.retryReceiverAt-Date.now());
+    this.syncTimer=setTimeout(()=>{this.syncTimer=null;this.syncReceiver();},delay);
+  }
+  private async recoverReceiver(generation:number, attempt:number, error:unknown){
+    if(generation!==this.generation||attempt!==this.receiverAttempt)return;
+    this.closeReceiver();this.retryReceiverAt=Date.now()+5000;this.error(error);
+    try{await this.rpc("receive-reset");}
+    catch{if(generation===this.generation)this.leave(false);}
+  }
+  private syncReceiver(){
+    if(this.syncPending||this.state.status!=="connected"||!this.needsSync())return;
     this.syncPending=true;
+    const generation=this.generation;
     void this.run(async()=>{
-      const liveIds=new Set(this.state.members.map(m=>m.id));
-      if(Object.keys(this.state.volumes).some(id=>!liveIds.has(id)))this.update({volumes:Object.fromEntries(Object.entries(this.state.volumes).filter(([id])=>liveIds.has(id)))});
-      for(const id of this.retryAt.keys())if(!liveIds.has(id))this.retryAt.delete(id);
-      const desired=new Map(this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&m.publicationId&&!this.isMuted(m.id)).map(m=>[m.id,m.publicationId] as const):[]);
-      for(const id of [...this.peers.keys()])if(!desired.has(id)||desired.get(id)!==this.peers.get(id)?.publicationId){
-        this.closePeer(id);await this.rpc("unsubscribe",{target:id});
-        return; // Yield to user commands between media mutations.
+      const desired=this.desiredTracks();
+      if(!this.needsSync())return;
+      this.retryReceiverAt=0;
+      // Stop playback immediately; the server closes removed mids in a batch.
+      for(const [id,peer] of this.peers)if(desired.get(id)!==peer.publicationId)peer.audio.muted=true;
+      if(!desired.size){
+        this.closeReceiver();
+        try{await this.rpc("receive-reset");}catch(e){this.error(e);this.leave(false);}
+        return;
       }
-      for(const [id,publicationId] of desired){
-        if(this.peers.has(id)||!this.state.speaker||this.isMuted(id)||(this.retryAt.get(id)||0)>Date.now())continue;
-        const generation=this.generation;
-        const pc=new RTCPeerConnection(this.config),audio=document.createElement("audio");
-        audio.autoplay=true;audio.muted=!this.state.speaker||this.isMuted(id);audio.volume=this.state.volumes[id]??1;audio.style.display="none";document.body.appendChild(audio);
-        const peer={pc,audio,publicationId};this.peers.set(id,peer);
-        pc.ontrack=event=>{audio.srcObject=new MediaStream([event.track]);void audio.play().catch(()=>this.update({playbackBlocked:true}));};
-        try{
-          const result=await this.rpc("subscribe",{target:id,publicationId});
-          if(result.publicationId!==publicationId||generation!==this.generation)throw new Error("Voice channel changed.");
-          await pc.setRemoteDescription(result.description);await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
-          if(generation!==this.generation)throw new Error("Voice channel changed.");
-          await this.rpc("answer",{target:id,description:description(pc)});
-          this.retryAt.delete(id);
-          // Connection checks are per peer. Do not block the shared signaling queue
-          // while ICE/DTLS is establishing an independent receiving session.
-          void waitConnected(pc).catch(e=>{
-            if(generation!==this.generation||this.peers.get(id)!==peer)return;
-            this.closePeer(id);this.retryAt.set(id,Date.now()+15000);this.error(e);
-            void this.run(()=>this.rpc("unsubscribe",{target:id})).catch(()=>undefined);
-          });
-          if(this.output)await (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(this.output);
-          pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.peers.get(id)===peer){this.closePeer(id);this.retryAt.set(id,Date.now()+15000);void this.run(()=>this.rpc("unsubscribe",{target:id})).catch(()=>undefined);}};
-        }catch(e){if(this.peers.get(id)===peer)this.closePeer(id);if(generation===this.generation){this.retryAt.set(id,Date.now()+15000);await this.rpc("unsubscribe",{target:id}).catch(()=>undefined);this.error(e);}}
-        return; // At most one subscription operation per queue turn.
+      if(!this.receiver){
+        const pc=new RTCPeerConnection(this.config);this.receiver=pc;
+        const attempt=++this.receiverAttempt;
+        pc.ontrack=event=>{
+          if(this.receiver!==pc||attempt!==this.receiverAttempt)return;
+          const peer=[...this.peers.values()].find(p=>p.mid===event.transceiver.mid);
+          if(!peer)return; // Unknown tracks never play.
+          peer.audio.srcObject=new MediaStream([event.track]);
+          void peer.audio.play().catch(()=>this.update({playbackBlocked:true}));
+        };
+        pc.onconnectionstatechange=()=>{
+          if(pc.connectionState==="failed"&&this.receiver===pc){
+            for(const p of this.peers.values())p.audio.muted=true;
+            void this.run(()=>this.recoverReceiver(generation,attempt,new Error("Audio connection lost."))).catch(()=>undefined).finally(()=>this.scheduleSync());
+          }
+        };
       }
-    }).catch(()=>undefined).finally(()=>{this.syncPending=false;
-      if(this.state.status==="connected"){
-        const desired=this.state.speaker?this.state.members.filter(m=>m.id!==this.state.self&&m.publishing&&!this.isMuted(m.id)):[];
-        const needed=desired.some(m=>!this.peers.has(m.id)&&(this.retryAt.get(m.id)||0)<=Date.now());
-        const obsolete=[...this.peers].some(([id,peer])=>!desired.some(m=>m.id===id&&m.publicationId===peer.publicationId));
-        if(needed||obsolete)window.setTimeout(()=>this.scheduleSync(),150);
-      }
-    });
+      const pc=this.receiver,attempt=this.receiverAttempt;
+      try{
+        const result=await this.rpc("receive-update",{desired:[...desired].map(([target,publicationId])=>({target,publicationId}))});
+        if(generation!==this.generation||attempt!==this.receiverAttempt)return;
+        if(result.resetRequired){
+          this.closeReceiver();await this.rpc("receive-reset");return;
+        }
+        const tracks=result.tracks as Array<{target:string;mid:string;publicationId:string}>;
+        if(!Array.isArray(tracks)||tracks.length!==desired.size||new Set(tracks.map(t=>t.mid)).size!==tracks.length||new Set(tracks.map(t=>t.target)).size!==tracks.length||tracks.some(t=>desired.get(t.target)!==t.publicationId))throw new Error("Invalid audio allocation.");
+        for(const [id,peer] of this.peers)if(!tracks.some(t=>t.target===id&&t.mid===peer.mid&&t.publicationId===peer.publicationId))this.closePeer(id);
+        for(const t of tracks){
+          if(this.peers.has(t.target))continue;
+          const audio=document.createElement("audio");audio.autoplay=true;audio.muted=true;audio.volume=this.state.volumes[t.target]??1;audio.style.display="none";document.body.appendChild(audio);
+          this.peers.set(t.target,{audio,mid:t.mid,publicationId:t.publicationId});
+          if(this.output)void (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(this.output)?.catch(e=>this.error(e));
+        }
+        if(result.description){
+          if(!result.negotiationId)throw new Error("Missing negotiation identifier.");
+          await pc.setRemoteDescription(result.description);
+          await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
+          if(generation!==this.generation||attempt!==this.receiverAttempt)return;
+          await this.rpc("receive-answer",{negotiationId:result.negotiationId,description:description(pc)});
+        }
+        if(generation!==this.generation||attempt!==this.receiverAttempt)return;
+        // Reuse inactive transceivers when the SFU does not need another offer.
+        for(const [id,peer] of this.peers){
+          const transceiver=pc.getTransceivers().find(t=>t.mid===peer.mid);
+          if(transceiver?.receiver.track&&!peer.audio.srcObject){peer.audio.srcObject=new MediaStream([transceiver.receiver.track]);void peer.audio.play().catch(()=>this.update({playbackBlocked:true}));}
+          peer.audio.muted=this.desiredTracks().get(id)!==peer.publicationId;
+        }
+        void waitConnected(pc).catch(e=>{
+          if(generation!==this.generation||attempt!==this.receiverAttempt)return;
+          void this.run(()=>this.recoverReceiver(generation,attempt,e)).catch(()=>undefined).finally(()=>this.scheduleSync());
+        });
+      }catch(e){await this.recoverReceiver(generation,attempt,e);}
+    }).catch(()=>undefined).finally(()=>{this.syncPending=false;this.scheduleSync();});
   }
   private async sampleStats(){
     if(this.statsRunning||this.state.status!=="connected")return;
     this.statsRunning=true;const speaking:string[]=[];let rtt=0;
     try{
-      for(const [id,{pc}] of this.peers){
-        const stats=await pc.getStats();stats.forEach(report=>{
-          if(report.type==="inbound-rtp"&&report.kind==="audio"&&Number(report.audioLevel)>.025)speaking.push(id);
+      if(this.receiver){
+        const stats=await this.receiver.getStats();
+        const byMid=new Map([...this.peers].map(([id,peer])=>[peer.mid,id]));
+        stats.forEach(report=>{
+          if(report.type==="inbound-rtp"&&report.kind==="audio"&&Number(report.audioLevel)>.025){const id=byMid.get(String(report.mid));if(id)speaking.push(id);}
           if(report.type==="candidate-pair"&&report.state==="succeeded"&&Number.isFinite(report.currentRoundTripTime))rtt=Math.max(rtt,report.currentRoundTripTime*1000);
         });
       }
       if(this.pub&&this.state.mic){
         const stats=await this.pub.getStats();stats.forEach(report=>{if(report.type==="media-source"&&report.kind==="audio"&&Number(report.audioLevel)>.025)speaking.push(this.state.self);});
       }
-      if(this.state.status==="connected")this.update({speaking,diagnostics:rtt?"Media RTT "+Math.round(rtt)+" ms":"Media connection"});
+      if(this.state.status==="connected"){const diagnostics=rtt?"Media RTT "+Math.round(rtt)+" ms":"Media connection";speaking.sort();if(diagnostics!==this.state.diagnostics||speaking.join(",")!==this.state.speaking.join(","))this.update({speaking,diagnostics});}
     }catch{/* Browser stats availability varies. */}finally{this.statsRunning=false;}
   }
 }
