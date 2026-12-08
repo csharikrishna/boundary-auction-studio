@@ -129,7 +129,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                 <strong>{formatMoney(auction.currentBidLakh)}</strong>
                 {leadingMeta ? (
                   <span className="leading-team-badge" style={{ background: leadingMeta.color }}>
-                    {leadingMeta.shortName} ({leadingMeta.code})
+                    {leadingMeta.code}{ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}
                   </span>
                 ) : (
                   <span className="no-bid-tag hero-wait">Awaiting opening paddle</span>
@@ -235,8 +235,8 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
         )}
 
         {isHost && (
-          <div className="host-bar">
-            <span>AUCTIONEER CONTROLS</span>
+          <details className="host-bar mobile-host-details">
+            <summary>Auctioneer controls</summary>
             <div className="host-bar-btns">
               {room.status === "active" && (
                 <>
@@ -291,18 +291,19 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                 type="button"
                 className="host-btn danger"
                 disabled={busy}
-                onClick={() => void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId))}
+                onClick={() => { if (window.confirm("End this auction and finalize the franchise rankings?")) void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId)); }}
               >
                 <Flag size={12} /> End Auction &amp; Rank
               </button>
             </div>
-          </div>
+          </details>
         )}
       </section>
 
       <FranchiseRing
         teams={room.teams}
         highestTeamCode={auction.highestTeamCode}
+        activityCodes={room.events.filter(e=>e.teamCode&&(e.type==="BID_PLACED"||e.type==="PLAYER_SOLD")).map(e=>e.teamCode!)}
         myTeamCode={myTeam?.code}
         onSelectTeam={(code) => setInsightTeamCode(code)}
       />

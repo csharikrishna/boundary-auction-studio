@@ -293,10 +293,11 @@ export function registerSocketGateway(
       }, ack);
     });
 
-    socket.on("trade:buy", (payload: { roomId?: string; listingId?: string; buyerTeamCode?: string; participantId?: string }, ack?: SocketAck) => {
+    socket.on("trade:buy", (payload: { roomId?: string; listingId?: string; buyerTeamCode?: string; participantId?: string; expectedPriceLakh?:number; expectedRevision?:string }, ack?: SocketAck) => {
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.buyTradeListingDirect(boundRoomId, {
+          expectedPriceLakh:payload?.expectedPriceLakh,expectedRevision:payload?.expectedRevision,
           listingId: String(payload?.listingId || ""),
           buyerTeamCode: String(payload?.buyerTeamCode || ""),
           participantId: actorPid,
@@ -329,13 +330,15 @@ export function registerSocketGateway(
       listingId?: string;
       offerId?: string;
       actorTeamCode?: string;
-      action?: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
+      action?: "accept" | "counter" | "reject" | "withdraw" | "accept_counter" | "confirm" | "cancel_agreement";
+      expectedPriceLakh?:number;expectedRevision?:string;
       counterPriceLakh?: number;
       participantId?: string;
     }, ack?: SocketAck) => {
       const actorPid = boundParticipantId;
       runWsAction(() => {
         engine.respondToTradeOffer(boundRoomId, {
+          expectedPriceLakh:payload?.expectedPriceLakh,expectedRevision:payload?.expectedRevision,
           listingId: String(payload?.listingId || ""),
           offerId: String(payload?.offerId || ""),
           actorTeamCode: String(payload?.actorTeamCode || ""),
@@ -356,7 +359,7 @@ export function registerSocketGateway(
       if (event !== "room:join" && payload?.roomId && String(payload.roomId).trim().toUpperCase() !== boundRoomId) {
         return reject("Socket is bound to another room.");
       }
-      if (event === "trade:respond" && !["accept", "counter", "reject", "withdraw", "accept_counter"].includes(payload?.action)) {
+      if (event === "trade:respond" && !["accept", "counter", "reject", "withdraw", "accept_counter","confirm","cancel_agreement"].includes(payload?.action)) {
         return reject("Invalid trade action.");
       }
       next();

@@ -135,7 +135,19 @@ async function edgeRequest<T>(path: string): Promise<T> {
   return request<T>(path);
 }
 
+export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{player:string;from:string;to:string;priceLakh:number;at:string}>};
+let pendingCreate: {body:string;key:string;expiresAt:number}|undefined;
 export const api = {
+  archive: (id:string)=>request<ArchiveResult>(`/api/rooms/${encodeURIComponent(id)}/archive`),
+  saveLineup: (id:string,code:string,playerIds:string[])=>request<RoomState>(`/api/rooms/${encodeURIComponent(id)}/teams/${encodeURIComponent(code)}/playing-xi`,{method:"PUT",body:JSON.stringify({playerIds})}),
+  exportArchive: async(id:string,format:"pdf"|"xlsx")=>{
+    const key=id.toUpperCase(), headers:Record<string,string>={};
+    const pid=localStorage.getItem("boundary-pid-"+key),access=sessionStorage.getItem("boundary-access-"+key);
+    if(pid)headers["x-participant-id"]=pid;if(access)headers["x-room-access"]=access;
+    const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",signal:AbortSignal.timeout(20000)});
+    if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Export failed.");}
+    const url=URL.createObjectURL(await response.blob());const link=document.createElement("a");link.href=url;link.download=`Boundary-${key}.${format}`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },
   health: () => request<{ ok: boolean; service: string; status: string }>("/health"),
   summary: () => edgeRequest<DashboardSummary>("/api/dashboard"),
   playerImageStatus: () => edgeRequest<PlayerImageStatus>("/api/player-images/status"),
@@ -199,10 +211,10 @@ export const api = {
   room: (roomId: string) => request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}`),
   roomPool: (
     roomId: string,
-    params: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
+    params: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
   ) =>
     request<RoomPoolResponse>(
-      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
+      `/api/rooms/${encodeURIComponent(roomId)}/pool?status=${encodeURIComponent(params.status || "pending")}&category=${encodeURIComponent(params.category || "all")}&q=${encodeURIComponent(params.q || "")}&sortBy=${encodeURIComponent(params.sortBy || "order")}&limit=${Math.min(24, params.limit || 24)}&offset=${Math.max(0, params.offset || 0)}`,
     ),
   createRoom: async (payload: {
     creator?: {managerName:string;teamCode:string};
@@ -221,7 +233,14 @@ export const api = {
     webhookUrl?: string;
     extraTeams?: CustomTeamConfig[];
   }) => {
-    const state = await request<RoomState>("/api/rooms", { method: "POST", body: JSON.stringify(payload) });
+    const body=JSON.stringify(payload);
+    if(!pendingCreate||pendingCreate.body!==body||pendingCreate.expiresAt<=Date.now()){
+      const key=typeof crypto!=="undefined"&&typeof crypto.randomUUID==="function"?crypto.randomUUID():`${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
+      pendingCreate={body,key,expiresAt:Date.now()+55000};
+    }
+    const attempt=pendingCreate;
+    const state=await request<RoomState>("/api/rooms",{method:"POST",headers:{"x-idempotency-key":attempt.key},body});
+    if(pendingCreate===attempt)pendingCreate=undefined;
     if (typeof window !== "undefined") {
       if (state.participantCredential) window.localStorage.setItem("boundary-pid-" + state.roomId, state.participantCredential);
       if (state.roomAccessToken) window.sessionStorage.setItem("boundary-access-" + state.roomId, state.roomAccessToken);
@@ -290,7 +309,7 @@ export const api = {
   buyTradeListing: (
     roomId: string,
     listingId: string,
-    payload: { buyerTeamCode: string; participantId?: string },
+    payload: { buyerTeamCode: string; participantId?: string; expectedPriceLakh?:number; expectedRevision?:string },
   ) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/transfers/${encodeURIComponent(listingId)}/buy`, {
       method: "POST",
@@ -311,7 +330,8 @@ export const api = {
     offerId: string,
     payload: {
       actorTeamCode: string;
-      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
+      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter" | "confirm" | "cancel_agreement";
+      expectedPriceLakh?:number;expectedRevision?:string;
       counterPriceLakh?: number;
       participantId?: string;
     },

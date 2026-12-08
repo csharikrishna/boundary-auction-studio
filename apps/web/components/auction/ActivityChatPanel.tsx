@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Download, Gavel, MessageSquare, Send, Share2 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { QUICK_CHEERS, formatRelativeAgo } from "../../lib/squadUtils";
@@ -15,25 +15,40 @@ interface ActivityChatPanelProps {
 export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelProps) {
   const { room, feedItems, teamLookup, myParticipant, chatText, setChatText, sendChat, shareWhatsApp } = ctrl;
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
-  const chronologicalFeed = feedItems.slice(0, 75).reverse();
-  const latestItemKey = chronologicalFeed.length ? chronologicalFeed[chronologicalFeed.length - 1].id : "";
-
-  useEffect(() => {
-    const el = feedScrollRef.current;
-    if (!el) return;
-    const raf = window.requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight;
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [chronologicalFeed.length, latestItemKey]);
-
+  const [filter, setFilter] = useState<"all" | "auction" | "chat">("all");
+  const [awayFromLive, setAwayFromLive] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const pinnedRef = useRef(true);
+  const liveFeed=feedItems.filter(item=>filter==="all"||(filter==="chat"?item.kind==="chat":item.kind==="event")).slice(0,75).reverse();
+  const [frozen,setFrozen]=useState<typeof liveFeed|null>(null);
+  const seenRef=useRef(new Set<string>());
+  const chronologicalFeed=frozen??liveFeed;
+  const latestItemKey=liveFeed.at(-1)?.id??"";
+  const jump=()=>{pinnedRef.current=true;setFrozen(null);setAwayFromLive(false);setUnreadCount(0);};
+  useLayoutEffect(()=>{
+    const el=feedScrollRef.current;
+    if(!el)return;
+    const keys=new Set(liveFeed.map(item=>item.id));
+    if(!pinnedRef.current){
+      const count=liveFeed.filter(item=>!seenRef.current.has(item.id)).length;
+      if(count)setUnreadCount(n=>n+count);
+    }else{
+      el.scrollTop=el.scrollHeight;
+      setUnreadCount(0);
+    }
+    seenRef.current=keys;
+  },[latestItemKey,liveFeed.length,filter,frozen]);
   if (!room) return null;
 
   const content = (
     <>
-      <div className="feed-scroll" ref={feedScrollRef}>
+      <div className="feed-filter-bar" aria-label="Activity filters">
+        {(["all","auction","chat"] as const).map((key) => <button key={key} type="button" aria-pressed={filter===key} onClick={() => { jump();setFilter(key); }}>{key==="all"?"All":key==="auction"?"Auction":"Chat"}</button>)}
+        {awayFromLive && <button type="button" onClick={()=>jump()}>{unreadCount > 0 ? `Jump to live (${unreadCount}) ↓` : "Jump to live ↓"}</button>}
+      </div>
+      <div className="feed-scroll" ref={feedScrollRef} onScroll={()=>{const el=feedScrollRef.current;if(!el)return;const near=el.scrollHeight-el.scrollTop-el.clientHeight<48;if(near){if(!pinnedRef.current)jump();}else if(pinnedRef.current){pinnedRef.current=false;setFrozen(liveFeed);setAwayFromLive(true);}}}>
         {chronologicalFeed.length === 0 ? (
-          <div className="feed-empty">Activity and live manager chat will appear here.</div>
+          <div className="feed-empty">{filter === "all" ? "Activity and live manager chat will appear here." : filter === "chat" ? "No chat messages yet." : "No auction activity yet."}</div>
         ) : (
           chronologicalFeed.map((item) => {
             if (item.kind === "chat") {
@@ -78,7 +93,7 @@ export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelP
                         {ev.playerName} → {formatMoney(ev.priceLakh || 0)}
                       </strong>
                       <small>
-                        {meta.fullName} {meta.cheer}
+                        {meta.fullName}{soldTeam?.ownerName?` (${soldTeam.ownerName})`:""} {meta.cheer}
                       </small>
                     </div>
                     <span className="sold-pill">SOLD</span>
@@ -102,7 +117,7 @@ export function ActivityChatPanel({ ctrl, variant = "card" }: ActivityChatPanelP
                 <span className="feed-event-icon">
                   <Gavel size={12} />
                 </span>
-                <span className="feed-event-text">{ev.message}</span>
+                <span className="feed-event-text">{ev.teamCode&&ev.managerName&&<strong>{ev.teamCode} ({ev.managerName}) · </strong>}{ev.message}</span>
                 <time className="feed-event-time">{formatRelativeAgo(ev.at)}</time>
               </div>
             );

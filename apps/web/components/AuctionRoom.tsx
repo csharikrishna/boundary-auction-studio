@@ -1,20 +1,29 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useAuctionRoom } from "../hooks/useAuctionRoom";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { ArenaModals } from "./auction/ArenaModals";
-import { DesktopArenaView } from "./auction/DesktopArenaView";
-import { MobileArenaView } from "./auction/MobileArenaView";
+import { ArchivedRoomView } from "./archive/ArchivedRoomView";
+
+const DesktopArenaView = dynamic(
+  () => import("./auction/DesktopArenaView").then((m) => m.DesktopArenaView),
+  { ssr: false },
+);
+const MobileArenaView = dynamic(
+  () => import("./auction/MobileArenaView").then((m) => m.MobileArenaView),
+  { ssr: false },
+);
 
 export default function AuctionRoom({ roomId }: { roomId: string }) {
   const ctrl = useAuctionRoom(roomId);
-  const { matches: isDesktop, mounted } = useMediaQuery("(min-width: 1024px)");
+  const { matches: isDesktop, mounted } = useMediaQuery("(min-width: 1200px)");
 
   if (ctrl.loading || !mounted) {
     return (
       <main className="arena-shell arena-center" data-theme={ctrl.theme}>
-        <div className="arena-loading-card">Loading Auction War Room {ctrl.normalizedRoomId}...</div>
+        <div className="arena-loading-card"><div role="status" aria-live="polite">Opening auction room {ctrl.normalizedRoomId}…</div></div>
       </main>
     );
   }
@@ -49,6 +58,10 @@ export default function AuctionRoom({ roomId }: { roomId: string }) {
     );
   }
 
+  if (ctrl.loadError && !ctrl.room) {
+    return <main className="arena-shell arena-center" data-theme={ctrl.theme}><div className="arena-empty-card"><h2>Could not connect to the room</h2><p role="alert">{ctrl.loadError}</p><button type="button" className="primary-cta" onClick={() => void ctrl.fetchRoomSnapshot()}>Retry connection</button><Link href="/" className="secondary-button">Back to Lobby</Link></div></main>;
+  }
+
   if (ctrl.notFound || !ctrl.room) {
     return (
       <main className="arena-shell arena-center" data-theme={ctrl.theme}>
@@ -68,6 +81,7 @@ export default function AuctionRoom({ roomId }: { roomId: string }) {
     );
   }
 
+  if(ctrl.room.status==="complete")return <ArchivedRoomView roomId={ctrl.normalizedRoomId}/>;
   return (
     <>
       {isDesktop ? <DesktopArenaView ctrl={ctrl} /> : <MobileArenaView ctrl={ctrl} />}

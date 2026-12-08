@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — Final production release
+
+- **Completed Archives, Playing XI & Secure Exports (`/archive`):** Added persistent Playing XI batting-order lineups, read-only finalized room archives (7–30 day configurable retention), PostgreSQL migration `004_auction_archive.sql` with tombstone room codes & tuning indexes, zero-dependency PDF/XLSX export workers, and portrait-rich Squad Sheet PNG downloads from both live rooms and final results.
+- **Bilateral Two-Party Trading:** Enforced version-bound agreements requiring independent buyer + seller confirmations via an accessible confirmation modal before settlement, preserving original auction prices and complete historical trade records.
+- **Live Auction Analytics:** Added real-time observed auction intelligence (franchise spend vs. net trade flow, top buys, role spend, contested players, sale trends, and base-price markup) separated from post-auction transfer adjustments.
+- **Performance, Coordination & Audio UX:** Optimized room creation (`x-idempotency-key`, skipped remote DB lookup for random room codes), parallelized startup/recovery reads, stabilized chat scroll pinning with unread counts, prioritized active mobile franchises, and fixed Web Audio autoplay gesture unlock across desktop and mobile.
+
 ## 0.2.1 — Player image enrichment
 
 - Added a resumable online player-photo discovery worker for all 466 canonical player records.

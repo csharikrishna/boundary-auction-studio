@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ManifestPlayerRecord } from "../media/imageManifest.js";
 import type { Player, Purchase } from "../types.js";
 
@@ -13,6 +14,11 @@ export interface RoomAuditEventRow<T = unknown> {
 
 export interface SupabaseStore {
   enabled: boolean;
+  reserveRoomCode?(id: string): Promise<boolean>;
+  loadArchive?<T>(id: string): Promise<{snapshot_json:T;completed_at:string;expires_at:string}|null>;
+  cleanupArchives?(): Promise<string[]>;
+  isRoomExpired?(id:string):Promise<boolean>;
+  loadLatestCheckpoint?<T>(id:string):Promise<T|null>;
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
   loadRoomSnapshot<T>(roomId: string): Promise<T | null>;
   appendRoomEvent(entry: {
@@ -111,9 +117,29 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
   return {
     enabled: true,
     health,
+    async reserveRoomCode(id) {
+      const res=await checkedFetch(restRoot+'/rpc/reserve_auction_room_code',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:id})});
+      return (await res.json()) === true;
+    },
+    async loadArchive<T>(id: string) {
+      const res=await checkedFetch(restRoot+`/auction_rooms?room_id=eq.${encodeURIComponent(id)}&status=eq.complete&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=snapshot_json,completed_at,expires_at&limit=1`,{headers:headers()});
+      return ((await res.json()) as Array<{snapshot_json:T;completed_at:string;expires_at:string}>)[0] || null;
+    },
+    async isRoomExpired(id) {
+      const res=await checkedFetch(restRoot+'/rpc/is_auction_room_expired',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:id})});
+      return (await res.json())===true;
+    },
+    async loadLatestCheckpoint<T>(id:string) {
+      const res=await checkedFetch(restRoot+`/auction_room_events?room_id=eq.${encodeURIComponent(id)}&snapshot_json=not.is.null&select=snapshot_json&order=version.desc,id.desc&limit=1`,{headers:headers()});
+      return ((await res.json()) as Array<{snapshot_json:T}>)[0]?.snapshot_json||null;
+    },
+    async cleanupArchives() {
+      const res=await checkedFetch(restRoot+'/rpc/cleanup_auction_archives',{method:'POST',headers:headers(),body:'{}'});
+      return (await res.json()) as string[];
+    },
     async saveRoomSnapshot(roomId, snapshot, status) {
       const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
-        method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot })
+        method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: Math.max(7,Math.min(30,Number(process.env.AUCTION_ARCHIVE_RETENTION_DAYS)||14)) })
       });
       await response.body?.cancel();
     },
@@ -121,7 +147,7 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     async loadRoomSnapshot<T>(roomId: string): Promise<T | null> {
       try {
         const res = await checkedFetch(
-          `${restRoot}/auction_rooms?room_id=eq.${encodeURIComponent(roomId)}&select=snapshot_json&limit=1`,
+          `${restRoot}/auction_rooms?room_id=eq.${encodeURIComponent(roomId)}&or=(expires_at.is.null,expires_at.gt.${encodeURIComponent(new Date().toISOString())})&select=snapshot_json&limit=1`,
           {
             method: "GET",
             headers: headers(),
@@ -136,10 +162,11 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     },
 
     async appendRoomEvent(entry) {
-      const res = await checkedFetch(`${restRoot}/auction_room_events`, {
+      const res = await checkedFetch(`${restRoot}/auction_room_events?on_conflict=event_key`, {
         method: "POST",
-        headers: headers("return=minimal"),
+        headers: headers("resolution=ignore-duplicates,return=minimal"),
         body: JSON.stringify({
+          event_key: createHash("sha256").update(JSON.stringify([entry.roomId,entry.version,entry.eventType,entry.actorSeat,entry.payload])).digest("hex"),
           room_id: entry.roomId,
           version: entry.version,
           event_type: entry.eventType,

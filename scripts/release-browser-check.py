@@ -1,0 +1,150 @@
+"""Disposable local UI smoke test; never targets the public deployment."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+import re
+root="http://localhost:3000"
+out=Path("release-browser")
+with sync_playwright() as p:
+    browser=p.chromium.launch()
+    context=browser.new_context(viewport={"width":1440,"height":900},accept_downloads=True)
+    page=context.new_page()
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    page.goto(root,wait_until="domcontentloaded")
+    expect(page.locator("#manager-name")).to_be_visible(timeout=20000)
+    page.locator("#manager-name").fill("Release QA")
+    page.get_by_role("button",name=re.compile("CREATE AUCTION ROOM",re.I)).click()
+    page.wait_for_url(re.compile("/room/[A-Z0-9-]+"),timeout=20000)
+    expect(page.get_by_role("button",name=re.compile("START AUCTION",re.I))).to_be_visible(timeout=20000)
+    room=page.url.split("/")[-1]
+    token=page.evaluate("(room)=>localStorage.getItem('boundary-pid-'+room)",room)
+    assert token
+    page.screenshot(path=str(out/"waiting-desktop.png"))
+    api="http://localhost:4000/api/rooms/"+room
+    headers={"x-participant-id":token}
+    initial=context.request.get(api,headers=headers).json()
+    host=next(t for t in initial["teams"] if t["ownerParticipantId"]==initial["viewerSeatId"])
+    rivals={}
+    for team in initial["teams"]:
+        if team["code"]==host["code"]: continue
+        joined=context.request.post(api+"/join",data={"managerName":"QA "+team["code"],"teamCode":team["code"]})
+        assert joined.ok,joined.text()
+        rivals[team["code"]]=joined.json()["participantCredential"]
+    assert len(rivals)==9
+    spectator=browser.new_context(viewport={"width":1440,"height":900})
+    watcher=spectator.new_page()
+    watcher.goto(page.url,wait_until="domcontentloaded")
+    expect(watcher.get_by_role("heading",name=re.compile("Spectator mode",re.I))).to_be_visible(timeout=20000)
+    page.get_by_role("button",name=re.compile("START AUCTION",re.I)).click()
+    expect(page.get_by_role("button",name=re.compile("Raise Paddle",re.I)).first).to_be_visible(timeout=20000)
+    page.screenshot(path=str(out/"arena-desktop.png"))
+    expect(watcher.locator(".orbital-arena-card")).to_be_visible(timeout=20000)
+    for width,height in [(1280,720),(1440,900),(1920,1080)]:
+        watcher.set_viewport_size({"width":width,"height":height})
+        watcher.wait_for_timeout(200)
+        assert watcher.evaluate("document.documentElement.scrollHeight <= innerHeight + 3"),f"Spectator vertical overflow at {width}x{height}"
+        assert watcher.locator(".desk-footer-bar").evaluate("(el)=>el.getBoundingClientRect().bottom <= innerHeight+1")
+        watcher.screenshot(path=str(out/f"spectator-{width}x{height}.png"))
+    watcher.close()
+    spectator.close()
+    page.get_by_role("button",name="Analytics",exact=True).click()
+    expect(page.get_by_role("heading",name="Auction analytics",exact=True)).to_be_visible()
+    page.screenshot(path=str(out/"analytics-empty.png"))
+    page.get_by_role("button",name="Live Auction",exact=True).click()
+    # Fill the docked chat, scroll away, and ensure subsequent activity never yanks it back.
+    for i in range(24):
+        msg=context.request.post(api+"/chat",headers=headers,data={"message":f"Playtest message {i:02d}"})
+        assert msg.ok,msg.text()
+    feed=page.locator(".feed-scroll")
+    expect(feed.get_by_text("Playtest message 23",exact=True)).to_be_visible(timeout=20000)
+    feed.evaluate("(el)=>{el.scrollTop=0;el.dispatchEvent(new Event('scroll'))}")
+    expect(page.get_by_role("button",name=re.compile("Jump to live"))).to_be_visible()
+    prior=feed.evaluate("(el)=>el.scrollTop")
+    msg=context.request.post(api+"/chat",headers=headers,data={"message":"Unread check"})
+    assert msg.ok,msg.text()
+    expect(page.get_by_role("button",name=re.compile(r"Jump to live \([1-9]"))).to_be_visible(timeout=10000)
+    assert abs(feed.evaluate("(el)=>el.scrollTop")-prior)<4
+    page.get_by_role("button",name=re.compile("Jump to live")).click()
+    expect(feed.get_by_text("Unread check",exact=True)).to_be_visible()
+    assert feed.evaluate("(el)=>el.scrollHeight-el.scrollTop-el.clientHeight<50")
+    # Acquire one player at the live price, then use two real browser identities for a bilateral trade.
+    now=context.request.get(api,headers=headers).json()
+    if now["status"]=="ready":
+        now=context.request.post(api+"/next",headers=headers,data={}).json()
+    timer=context.request.patch(api+"/settings",headers=headers,data={"bidTimerSeconds":5})
+    assert timer.ok,timer.text()
+    now=context.request.get(api,headers=headers).json()
+    lot=now["currentAuction"]
+    bid=context.request.post(api+"/bid",headers=headers,data={"teamCode":host["code"],"playerId":lot["player"]["id"],"amountLakh":lot["nextBidLakh"]})
+    assert bid.ok,bid.text()
+    player_id=lot["player"]["id"]
+    page.wait_for_timeout(6200)
+    sold=context.request.get(api,headers=headers).json()
+    seller=next(t for t in sold["teams"] if t["code"]==host["code"])
+    player=next(p for p in seller["squad"] if p["playerId"]==player_id)
+    buyer_code,buyer_token=next(iter(rivals.items()))
+    listed=context.request.post(api+"/transfers",headers=headers,data={"sellerTeamCode":host["code"],"playerId":player_id,"askingPriceLakh":475})
+    assert listed.ok,listed.text()
+    buyer_context=browser.new_context(viewport={"width":1440,"height":900})
+    buyer_context.add_init_script(f"localStorage.setItem('boundary-pid-{room}',{buyer_token!r})")
+    buyer=buyer_context.new_page()
+    buyer.goto(page.url,wait_until="domcontentloaded")
+    buyer.get_by_role("button",name=re.compile("^Trades")).first.click(timeout=20000)
+    buyer.get_by_role("button",name=re.compile("Request trade")).click(timeout=20000)
+    page.get_by_role("button",name=re.compile("^Trades")).first.click()
+    expect(page.get_by_role("button",name=re.compile("Confirm final trade"))).to_be_visible(timeout=20000)
+    expect(buyer.get_by_role("button",name=re.compile("Confirm final trade"))).to_be_visible(timeout=20000)
+    page.screenshot(path=str(out/"trade-confirmation-seller.png"))
+    buyer.screenshot(path=str(out/"trade-confirmation-buyer.png"))
+    buyer.get_by_role("button",name=re.compile("Confirm final trade")).click()
+    buyer.get_by_role("dialog").get_by_role("button",name=re.compile("Confirm Final Trade")).click()
+    expect(buyer.get_by_role("button",name="Your confirmation recorded")).to_be_visible(timeout=20000)
+    pending=context.request.get(api,headers=headers).json()
+    assert any(p["playerId"]==player_id for p in next(t for t in pending["teams"] if t["code"]==host["code"])["squad"])
+    assert not any(p["playerId"]==player_id for p in next(t for t in pending["teams"] if t["code"]==buyer_code)["squad"])
+    page.get_by_role("button",name=re.compile("Confirm final trade")).click()
+    page.get_by_role("dialog").get_by_role("button",name=re.compile("Confirm Final Trade")).click()
+    expect(page.get_by_text(re.compile("Completed ·"))).to_be_visible(timeout=20000)
+    settled=context.request.get(api,headers=headers).json()
+    purchase=next(p for p in next(t for t in settled["teams"] if t["code"]==buyer_code)["squad"] if p["playerId"]==player_id)
+    assert purchase["priceLakh"]==475 and purchase["auctionPriceLakh"]==player["priceLakh"]
+    page.get_by_role("button",name="Analytics",exact=True).click()
+    expect(page.get_by_role("heading",name="Auction analytics",exact=True)).to_be_visible()
+    expect(page.locator(".analytics-kpis").get_by_text(player["playerName"],exact=True)).to_be_visible()
+    page.screenshot(path=str(out/"analytics-after-trade.png"))
+    buyer_context.close()
+    page.get_by_role("button",name="Live Auction",exact=True).click()
+    current=context.request.get(api,headers=headers).json()
+    if current["status"]=="ready":
+        assert context.request.post(api+"/next",headers=headers,data={}).ok
+
+    # Freeze via the real server to keep the current lot stable during responsive checks.
+    headers={"x-participant-id":token}
+    api="http://localhost:4000/api/rooms/"+room
+    state=context.request.post(api+"/pause",headers=headers,data={})
+    assert state.ok, state.text()
+    for width in [360,390,768,1024,1280,1440,1920]:
+        page.set_viewport_size({"width":width,"height":900})
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"),f"Horizontal overflow at {width}"
+        page.screenshot(path=str(out/f"arena-{width}.png"))
+    end=context.request.post(api+"/end",headers=headers,data={})
+    assert end.ok,end.text()
+    expect(page.get_by_role("heading",name=re.compile("Completed auction"))).to_be_visible(timeout=20000)
+    expect(page.get_by_role("button",name="Download Excel")).to_be_visible(timeout=20000)
+    with page.expect_download(timeout=20000) as d:
+        page.get_by_role("button",name="Download Excel").click()
+    d.value.save_as(str(out/"auction.xlsx"))
+    with page.expect_download(timeout=20000) as d:
+        page.get_by_role("button",name="Download PDF").click()
+    d.value.save_as(str(out/"auction.pdf"))
+    page.reload(wait_until="domcontentloaded")
+    expect(page.get_by_role("heading",name="Final standings")).to_be_visible(timeout=20000)
+    page.screenshot(path=str(out/"archive-desktop.png"))
+    page.set_viewport_size({"width":390,"height":844})
+    page.screenshot(path=str(out/"archive-mobile.png"))
+    page.goto(root+"/archive")
+    expect(page.get_by_role("link",name=re.compile(room))).to_be_visible(timeout=20000)
+    assert not errors,errors
+    print("Browser room creation, responsive layout, final results, downloads and reload passed.")
+    browser.close()

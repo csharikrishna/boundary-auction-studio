@@ -1,7 +1,5 @@
 "use client";
 
-"use client";
-
 import { useState, type CSSProperties } from "react";
 import { Check, Copy, Link2, Play, Plus, Share2, UserX } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
@@ -54,13 +52,12 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   return (
     <>
       {!myParticipant && room.status !== "complete" && (
-        <section className="arena-card join-gate-card">
+        <section className={`arena-card join-gate-card ${!hasOpenTeam&&room.status!=="waiting"?"spectator-compact":""}`}>
           {!hasOpenTeam ? (
             <div className="join-gate-head">
-              <h2>Spectator Watch Mode · Room {room.roomId}</h2>
+              <h2>Spectator mode · Room {room.roomId}</h2>
               <p>
-                All {room.teams.length} franchise tables are currently claimed. Enjoy the live broadcast, inspect
-                squads, and track bidding below.
+                Watch live bidding and inspect squads. No manager controls.
               </p>
             </div>
           ) : (
@@ -124,6 +121,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
               </span>
               <h2>Invite friends &amp; lock in franchise tables</h2>
               <div className="waiting-meta-pills">
+                <span className="waiting-meta-pill"><strong>{room.teams.filter(t=>Boolean(t.ownerParticipantId)).length}/{room.teams.length}</strong> managers joined</span>
                 <span className="waiting-meta-pill">
                   Purse <strong>{formatMoney(room.settings.startingPurseLakh)}</strong>
                 </span>
@@ -231,7 +229,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
             </div>
           )}
 
-          <div className="waiting-teams-grid">
+          <div className="waiting-teams-grid waiting-franchise-cards">
             {room.teams.map((team) => {
               const meta = getTeamMeta(team.code, team);
               const owner = (room.participants || []).find((p) => p.id === team.ownerParticipantId);
@@ -247,7 +245,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                       {meta.shortName} ({team.code})
                     </strong>
                     <small className={owner ? "status-claimed" : team.isAiControlled ? "status-ai" : "status-open"}>
-                      {owner ? `${owner.name}${owner.isHost ? " · HOST" : ""}` : team.isAiControlled ? "AI Rival" : "Open Slot"}
+                      {owner ? `${owner.name}${owner.isHost ? " · HOST" : ""}${owner.connected ? " · Connected" : " · Reconnecting"}` : team.isAiControlled ? "AI Rival" : "Open Slot"}
                     </small>
                   </div>
                   {isHost && owner && !owner.isHost && (

@@ -6,6 +6,8 @@ export interface CacheClient {
   mode: "redis" | "memory";
   isConnected(): boolean;
   getJson<T>(key: string): Promise<T | null>;
+  getSharedJson?<T>(key:string):Promise<T|null>;
+  commitRoomSnapshot?(key:string,lockKey:string,owner:string,value:unknown,ttl:number):Promise<boolean>;
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
   del(key: string): Promise<void>;
   consumeRateLimit(key: string, max: number, windowMs: number): Promise<boolean>;
@@ -163,6 +165,13 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
   return {
     mode: "redis",
     isConnected: () => ready && client.status === "ready",
+    async getSharedJson<T>(key:string){if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");const raw=await client.get(key);return raw?JSON.parse(raw) as T:null;},
+    async commitRoomSnapshot(key,lockKey,owner,value,ttl){
+      if(!ready||client.status!=="ready")return false;
+      const payload=JSON.stringify(value);
+      const result=await client.eval("if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; local old=redis.call('GET',KEYS[1]); if old then local o=cjson.decode(old).state; local n=cjson.decode(ARGV[2]).state; if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return 0 end end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
+      if(Number(result)!==1)return false;memSet(key,value,ttl);return true;
+    },
     async getJson<T>(key: string) {
       if (ready && client.status === "ready") {
         try {
@@ -185,7 +194,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       if (ready && client.status === "ready") {
         try {
           const payload = JSON.stringify(value);
-          if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
+          if(key.startsWith("boundary:room:")){
+            await client.eval("local old=redis.call('GET',KEYS[1]); if old then local o=cjson.decode(old).state; local n=cjson.decode(ARGV[1]).state; if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return 0 end end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
+          }else if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
           else await client.set(key, payload);
         } catch { /* keep auction loop non-blocking */ }
       }
@@ -216,7 +227,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           return res === "OK";
         } catch { /* fall back to local lock */ }
       }
-      return localAcquire(key, ownerToken, ttlMs, false);
+      // Redis-configured instances must never fall back to independent local writer locks.
+      return false;
     },
     async releaseLock(key, ownerToken) {
       localRelease(key, ownerToken);
@@ -239,7 +251,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           return Number(ok) === 1;
         } catch { /* fall back to local lease */ }
       }
-      return localAcquire(key, ownerToken, ttlMs, true);
+      return false;
     },
     async publish(channel, payload) {
       if (ready && client.status === "ready") {

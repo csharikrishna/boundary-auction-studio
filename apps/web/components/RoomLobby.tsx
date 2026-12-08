@@ -24,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { rememberCreatedRoom } from "../lib/roomBootstrap";
 import { EXPANSION_TEAM_PRESETS, IPL_TEAMS } from "../lib/teams";
 import type { CustomTeamConfig } from "../lib/types";
 import { AppleScrollWheel, InteractiveStepper } from "./ScrollWheelPicker";
@@ -67,6 +68,7 @@ export default function RoomLobby() {
   const [webhookUrl, setWebhookUrl] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const creatingRef = useRef(false);
   const [error, setError] = useState("");
   const joinInputRef = useRef<HTMLInputElement | null>(null);
   const themeReadyRef = useRef(false);
@@ -147,6 +149,7 @@ export default function RoomLobby() {
 
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (creatingRef.current) return;
     const cleanName = managerName.trim();
     if (cleanName.length < 2) {
       setError("Enter your manager name (at least 2 characters).");
@@ -156,6 +159,7 @@ export default function RoomLobby() {
       setError("Private rooms require a passcode of at least 4 characters.");
       return;
     }
+    creatingRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -177,9 +181,11 @@ export default function RoomLobby() {
         extraTeams,
         creator: {managerName:cleanName,teamCode},
       });
+      rememberCreatedRoom(room);
       router.push(`/room/${room.roomId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create auction room.");
+      creatingRef.current = false;
       setBusy(false);
     }
   };
@@ -536,10 +542,7 @@ export default function RoomLobby() {
                   <button
                     type="button"
                     className={`subopt-pill ${isPrivate ? "active" : ""}`}
-                    onClick={() => {
-                      setIsPrivate((v) => !v);
-                      if (!isPrivate) setShowAdvanced(true);
-                    }}
+                    onClick={() => setIsPrivate((v) => !v)}
                   >
                     <Lock size={12} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }} />
                     {isPrivate ? "Private Passcode On" : "Private Room"}
@@ -554,7 +557,7 @@ export default function RoomLobby() {
                 </button>
               </div>
 
-              {showAdvanced && (
+              {(isPrivate || showAdvanced) && (
                 <div className="lobby-advanced-grid">
                   {isPrivate && (
                     <div className="lobby-field">
@@ -569,37 +572,41 @@ export default function RoomLobby() {
                       />
                     </div>
                   )}
-                  <div className="lobby-field">
-                    <label htmlFor="custom-room-code">CUSTOM ROOM CODE (OPTIONAL)</label>
-                    <input
-                      id="custom-room-code"
-                      type="text"
-                      maxLength={16}
-                      value={customRoomId}
-                      onChange={(e) => setCustomRoomId(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))}
-                      placeholder="Auto-generated if blank"
-                    />
-                  </div>
-                  <div className="lobby-field">
-                    <label htmlFor="webhook-url">DISCORD OR SLACK WEBHOOK (OPTIONAL)</label>
-                    <input
-                      id="webhook-url"
-                      type="url"
-                      maxLength={300}
-                      value={webhookUrl}
-                      onChange={(e) => setWebhookUrl(e.target.value)}
-                      placeholder="https://discord.com/api/webhooks/..."
-                    />
-                  </div>
+                  {showAdvanced && (
+                    <>
+                      <div className="lobby-field">
+                        <label htmlFor="custom-room-code">CUSTOM ROOM CODE (OPTIONAL)</label>
+                        <input
+                          id="custom-room-code"
+                          type="text"
+                          maxLength={16}
+                          value={customRoomId}
+                          onChange={(e) => setCustomRoomId(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))}
+                          placeholder="Auto-generated if blank"
+                        />
+                      </div>
+                      <div className="lobby-field">
+                        <label htmlFor="webhook-url">DISCORD OR SLACK WEBHOOK (OPTIONAL)</label>
+                        <input
+                          id="webhook-url"
+                          type="url"
+                          maxLength={300}
+                          value={webhookUrl}
+                          onChange={(e) => setWebhookUrl(e.target.value)}
+                          placeholder="https://discord.com/api/webhooks/..."
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </section>
 
             {error && <div className="lobby-error" role="alert">{error}</div>}
 
-            <button type="submit" className="lobby-cta-primary" disabled={busy}>
+            <button type="submit" className="lobby-cta-primary" disabled={busy} aria-busy={busy}>
               <Gavel size={17} className="cta-gavel-gold" />
-              <span>{busy ? "CREATING AUCTION ROOM..." : `CREATE AUCTION ROOM (${allTeams.length} TEAMS)`}</span>
+              <span>{busy ? "CREATING ROOM · KEEP THIS PAGE OPEN" : `CREATE AUCTION ROOM (${allTeams.length} TEAMS)`}</span>
               <ArrowRight size={16} />
               <span className="cta-gold-stripes" aria-hidden="true" />
             </button>
@@ -637,6 +644,7 @@ export default function RoomLobby() {
                   </button>
                 </div>
                 <div className="join-card-links">
+                  <Link href="/archive" className="join-link-btn">My auctions</Link>
                   <button type="button" className="join-link-btn" onClick={handlePasteRoomLink}>
                     <Link2 size={12} />
                     <span>Or paste a room link</span>

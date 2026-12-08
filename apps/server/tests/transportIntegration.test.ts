@@ -33,6 +33,7 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   const a = await post("/api/rooms",{roomId:"ROOM-A",creator:{managerName:"Host",teamCode:"CSK"}});
   const b = await post("/api/rooms",{roomId:"ROOM-B"});
   assert.equal(a.status,201); assert.equal(b.status,201);
+  assert.match(a.headers.get("server-timing") || "", /rate;dur=\d+(\.\d+)?, recovery;dur=\d+(\.\d+)?, mutation;dur=\d+(\.\d+)?, total;dur=\d+(\.\d+)?/);
   const denied = await post("/api/rooms/ROOM-A/start",{},"forged-browser-id");
   assert.equal(denied.status,401);
   const upload = new FormData(); upload.append("file",new Blob(["invalid"]), "invalid.xlsx");

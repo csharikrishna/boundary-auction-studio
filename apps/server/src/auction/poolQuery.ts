@@ -24,10 +24,10 @@ export function computeRoomStats(
   const totalSpentLakh = state.teams.reduce((sum, team) => sum + team.spentLakh, 0);
   const totalRemainingPurseLakh = state.teams.reduce((sum, team) => sum + team.purseLakh, 0);
   let topSale: RoomStats["topSale"] = null;
+  const traded=new Set((state.transfers??[]).filter(t=>t.status==="sold").map(t=>t.playerId));
   for (const p of purchases) {
-    if (!topSale || p.priceLakh > topSale.priceLakh) {
-      topSale = { playerName: p.playerName, teamCode: p.teamCode, priceLakh: p.priceLakh };
-    }
+    const price=p.auctionPriceLakh??(!traded.has(p.playerId)?p.priceLakh:undefined);
+    if(price!==undefined&&(!topSale||price>topSale.priceLakh))topSale={playerName:p.playerName,teamCode:p.auctionTeamCode??p.teamCode,priceLakh:price};
   }
   const processedCount = purchases.length + unsoldList.length;
   return {
@@ -42,99 +42,136 @@ export function computeRoomStats(
   };
 }
 
-/** Filters and paginates a room's master player queue with live sold/unsold/active badges. */
+/** Filters, sorts, and paginates a room's master player queue in a single linear pass. */
 export function queryRoomPool(
   state: RoomState,
   queue: Player[],
   purchases: Purchase[],
   unsoldIndices: number[],
-  opts: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
+  opts: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
 ): RoomPoolResponse {
   const unsoldSet = new Set(unsoldIndices);
   const purchaseByIdx = new Map<number, Purchase>();
   for (const p of purchases) purchaseByIdx.set(p.playerIndex, p);
 
-  const enriched: RoomPoolItem[] = queue.map((playerWithImage, idx) => {
-    const bought = purchaseByIdx.get(playerWithImage.auctionIndex);
-    if (bought) {
-      return { ...playerWithImage, poolStatus: "sold", soldToTeamCode: bought.teamCode, soldPriceLakh: bought.priceLakh };
-    }
-    if (unsoldSet.has(playerWithImage.auctionIndex)) {
-      return { ...playerWithImage, poolStatus: "unsold", soldToTeamCode: null, soldPriceLakh: null };
-    }
-    if (idx === state.currentPlayerIndex && state.currentAuction?.status === "active") {
-      return { ...playerWithImage, poolStatus: "active", soldToTeamCode: null, soldPriceLakh: null };
-    }
-    return { ...playerWithImage, poolStatus: "pending", soldToTeamCode: null, soldPriceLakh: null };
-  });
-
   const status = String(opts.status || "pending").toLowerCase();
   const category = String(opts.category || "all").toLowerCase();
   const query = String(opts.q || "").trim().toLowerCase();
+  const sortBy = String(opts.sortBy || "order").toLowerCase();
+  const activeAuction = state.currentAuction?.status === "active";
 
-  const matchesStatus = (item: RoomPoolItem) => {
-    if (status === "pending") return item.poolStatus === "pending" || item.poolStatus === "active";
-    if (status === "sold") return item.poolStatus === "sold";
-    if (status === "unsold") return item.poolStatus === "unsold";
-    return true;
-  };
+  let pendingCount = 0;
+  let soldCount = 0;
+  let unsoldCount = 0;
+  let batsmen = 0;
+  let bowlers = 0;
+  let allRounders = 0;
+  let wicketkeepers = 0;
+  let spin = 0;
+  let pace = 0;
 
-  const statusScoped = enriched.filter(
-    (item) =>
-      matchesStatus(item) &&
-      (!query ||
-        item.name.toLowerCase().includes(query) ||
-        item.set.toLowerCase().includes(query) ||
-        item.country.toLowerCase().includes(query) ||
-        (item.specialization || "").toLowerCase().includes(query)),
-  );
+  const matched: Array<{ player: Player; poolStatus: RoomPoolItem["poolStatus"]; bought?: Purchase }> = [];
 
-  const counts = {
-    pending: enriched.filter((i) => i.poolStatus === "pending" || i.poolStatus === "active").length,
-    sold: enriched.filter((i) => i.poolStatus === "sold").length,
-    unsold: enriched.filter((i) => i.poolStatus === "unsold").length,
-    all: enriched.length,
-    batsmen: statusScoped.filter((i) => matchesPoolCategory(i, "batsman")).length,
-    bowlers: statusScoped.filter((i) => matchesPoolCategory(i, "bowler")).length,
-    allRounders: statusScoped.filter((i) => matchesPoolCategory(i, "all-rounder")).length,
-    wicketkeepers: statusScoped.filter((i) => matchesPoolCategory(i, "wicket-keeper")).length,
-    spin: statusScoped.filter((i) => matchesPoolCategory(i, "spin")).length,
-    pace: statusScoped.filter((i) => matchesPoolCategory(i, "pace")).length,
-  };
+  for (let idx = 0; idx < queue.length; idx += 1) {
+    const player = queue[idx];
+    const bought = purchaseByIdx.get(player.auctionIndex);
+    const poolStatus: RoomPoolItem["poolStatus"] = bought
+      ? "sold"
+      : unsoldSet.has(player.auctionIndex)
+        ? "unsold"
+        : idx === state.currentPlayerIndex && activeAuction
+          ? "active"
+          : "pending";
 
-  const finalList =
-    category === "all" ? statusScoped : statusScoped.filter((item) => matchesPoolCategory(item, category));
+    if (poolStatus === "sold") soldCount += 1;
+    else if (poolStatus === "unsold") unsoldCount += 1;
+    else pendingCount += 1;
+
+    const statusMatches =
+      status === "pending"
+        ? poolStatus === "pending" || poolStatus === "active"
+        : status === "sold"
+          ? poolStatus === "sold"
+          : status === "unsold"
+            ? poolStatus === "unsold"
+            : true;
+
+    if (!statusMatches) continue;
+    if (
+      query &&
+      !player.name.toLowerCase().includes(query) &&
+      !player.set.toLowerCase().includes(query) &&
+      !player.country.toLowerCase().includes(query) &&
+      !(player.specialization || "").toLowerCase().includes(query)
+    ) {
+      continue;
+    }
+
+    const catTarget = player as RoomPoolItem;
+    if (matchesPoolCategory(catTarget, "batsman")) batsmen += 1;
+    if (matchesPoolCategory(catTarget, "bowler")) bowlers += 1;
+    if (matchesPoolCategory(catTarget, "all-rounder")) allRounders += 1;
+    if (matchesPoolCategory(catTarget, "wicket-keeper")) wicketkeepers += 1;
+    if (matchesPoolCategory(catTarget, "spin")) spin += 1;
+    if (matchesPoolCategory(catTarget, "pace")) pace += 1;
+
+    if (category === "all" || matchesPoolCategory(catTarget, category)) {
+      matched.push({ player, poolStatus, bought });
+    }
+  }
+
+  if (sortBy === "base-desc") {
+    matched.sort((a, b) => b.player.basePrice - a.player.basePrice || a.player.auctionIndex - b.player.auctionIndex);
+  } else if (sortBy === "base-asc") {
+    matched.sort((a, b) => a.player.basePrice - b.player.basePrice || a.player.auctionIndex - b.player.auctionIndex);
+  } else if (sortBy === "name") {
+    matched.sort((a, b) => a.player.name.localeCompare(b.player.name));
+  } else if (sortBy === "matches") {
+    matched.sort((a, b) => (b.player.stats?.matches ?? 0) - (a.player.stats?.matches ?? 0) || a.player.auctionIndex - b.player.auctionIndex);
+  }
+
   const offset = Math.max(0, Number(opts.offset || 0));
   const limit = Math.min(24, Math.max(1, Number(opts.limit || 24)));
 
-  // Project minimal display fields so DevTools / Network inspection cannot dump raw CSV columns
-  const stripForPoolList = (item: RoomPoolItem): RoomPoolItem => ({
-    id: item.id,
-    auctionIndex: item.auctionIndex,
-    name: item.name,
-    role: item.role,
-    country: item.country,
-    isCapped: item.isCapped,
-    isOverseas: item.isOverseas,
-    set: item.set,
-    basePrice: item.basePrice,
-    auctionStatus: item.auctionStatus,
-    specialization: item.specialization,
-    bowlingCategory: item.bowlingCategory,
-    battingStyle: item.battingStyle,
-    bowlingStyle: item.bowlingStyle,
-    stats: item.stats?.matches !== undefined ? { matches: item.stats.matches } : undefined,
-    primaryImage: item.primaryImage || null,
-    poolStatus: item.poolStatus,
-    soldToTeamCode: item.soldToTeamCode,
-    soldPriceLakh: item.soldPriceLakh,
-  });
+  // Project minimal display fields only for the paginated slice
+  const items: RoomPoolItem[] = matched.slice(offset, offset + limit).map(({ player, poolStatus, bought }) => ({
+    id: player.id,
+    auctionIndex: player.auctionIndex,
+    name: player.name,
+    role: player.role,
+    country: player.country,
+    isCapped: player.isCapped,
+    isOverseas: player.isOverseas,
+    set: player.set,
+    basePrice: player.basePrice,
+    auctionStatus: player.auctionStatus,
+    specialization: player.specialization,
+    bowlingCategory: player.bowlingCategory,
+    battingStyle: player.battingStyle,
+    bowlingStyle: player.bowlingStyle,
+    stats: player.stats?.matches !== undefined ? { matches: player.stats.matches } : undefined,
+    primaryImage: player.primaryImage || null,
+    poolStatus,
+    soldToTeamCode: bought ? bought.teamCode : null,
+    soldPriceLakh: bought ? bought.priceLakh : null,
+  }));
 
   return {
     roomId: state.roomId,
-    total: finalList.length,
-    counts,
-    items: finalList.slice(offset, offset + limit).map(stripForPoolList),
+    total: matched.length,
+    counts: {
+      pending: pendingCount,
+      sold: soldCount,
+      unsold: unsoldCount,
+      all: queue.length,
+      batsmen,
+      bowlers,
+      allRounders,
+      wicketkeepers,
+      spin,
+      pace,
+    },
+    items,
   };
 }
 

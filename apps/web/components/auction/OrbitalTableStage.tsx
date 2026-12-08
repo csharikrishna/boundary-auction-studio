@@ -68,7 +68,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
               } as CSSProperties
             }
             onClick={() => setInspectedTeamCode(team.code)}
-            title={`${meta.fullName} (${team.code}) — Click to inspect squad`}
+            title={`${meta.fullName} (${team.code}) · ${team.ownerName||"Unclaimed"} — Click to inspect squad`}
           >
             <span className="orbital-desk-chairs" aria-hidden="true">
               <i />
@@ -87,6 +87,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
                     <span className="orbital-pod-badge">YOU</span>
                   ) : null}
                 </div>
+                {team.ownerName&&<span className="orbital-pod-owner">{team.ownerName}</span>}
                 <span className="orbital-pod-purse">
                   {seat.density === "normal" ? formatMoney(team.purseLakh) : formatCompactMoney(team.purseLakh)}
                 </span>
@@ -172,7 +173,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
               {leadingMeta ? (
                 <span className="orbital-leader-chip" style={{ borderColor: leadingMeta.color }}>
                   <TeamLogo code={leadingMeta.code} size="xs" rounded="circle" />
-                  {leadingMeta.code}
+                  {leadingMeta.code}{ctrl.teamLookup.get(leadingMeta.code)?.ownerName?` (${ctrl.teamLookup.get(leadingMeta.code)?.ownerName})`:""}
                 </span>
               ) : (
                 <span className="orbital-leader-chip none">Open Floor</span>

@@ -67,11 +67,22 @@ test("team can list a player open, edit asking price, and another team can buy o
   );
 
   // MI buys outright at ₹3.75 Cr
-  const soldState = engine.buyTradeListingDirect("STARTER", {
+  const current=edited.transfers![0];
+  assert.throws(()=>engine.buyTradeListingDirect("STARTER",{listingId:listing.id,buyerTeamCode:"MI",participantId:"p-mi",expectedPriceLakh:450,expectedRevision:listing.revision??listing.updatedAt}),/changed/);
+  const pending = engine.buyTradeListingDirect("STARTER", {
     listingId: listing.id,
     buyerTeamCode: "MI",
-    participantId: "p-mi",
+    participantId: "p-mi",expectedPriceLakh:375,expectedRevision:current.revision??current.updatedAt,
   });
+  const agreement=pending.transfers![0].agreement!;
+  assert.equal(agreement.sellerSeat,"");assert.equal(agreement.buyerSeat,"");
+  assert.throws(()=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:"MI",participantId:"p-mi",action:"confirm",expectedPriceLakh:200}),/Agreement changed/);
+  assert.equal(pending.teams.find(t=>t.code==="MI")!.squad.length,0);
+  const confirm=(code:string,pid:string)=>engine.respondToTradeOffer("STARTER",{listingId:listing.id,offerId:agreement.id,actorTeamCode:code,participantId:pid,action:"confirm",expectedPriceLakh:375});
+  assert.equal(confirm("MI","p-mi").transfers![0].status,"open");
+  assert.equal(confirm("MI","p-mi").transfers![0].status,"open");
+  const soldState=confirm("CSK","p-csk");
+  assert.throws(()=>confirm("CSK","p-csk"),/no longer open/);
   const cskAfter = soldState.teams.find((t) => t.code === "CSK")!;
   const miAfter = soldState.teams.find((t) => t.code === "MI")!;
 
@@ -79,6 +90,9 @@ test("team can list a player open, edit asking price, and another team can buy o
   assert.equal(miAfter.squad.length, 1);
   assert.equal(miAfter.squad[0].playerId, player.playerId);
   assert.equal(miAfter.squad[0].priceLakh, 375);
+  assert.equal(miAfter.squad[0].auctionPriceLakh,player.priceLakh);
+  assert.equal(miAfter.squad[0].auctionTeamCode,"CSK");
+  assert.equal(soldState.stats?.topSale?.priceLakh,player.priceLakh);
 
   // Smooth Cash Flow check: CSK paid 200, sold for 375 => 12175 Cr (+175L profit); MI paid 375 => 11625 Cr
   assert.equal(cskAfter.purseLakh, 12175);
@@ -136,19 +150,24 @@ test("buyers can propose and edit negotiated offers, and seller can counter-offe
     actorTeamCode: "RCB",
     action: "counter",
     counterPriceLakh: 525,
+    expectedRevision:offer2.transfers![0].offers[0].revision??offer2.transfers![0].offers[0].updatedAt,
     participantId: "p-rcb",
   });
   assert.equal(countered.transfers![0].offers[0].status, "countered");
   assert.equal(countered.transfers![0].offers[0].counterPriceLakh, 525);
 
   // GT accepts RCB's counter at 525L
-  const settled = engine.respondToTradeOffer("STARTER", {
+  const proposed = engine.respondToTradeOffer("STARTER", {
     listingId,
     offerId,
     actorTeamCode: "GT",
-    action: "accept_counter",
+    action: "accept_counter",expectedPriceLakh:525,expectedRevision:countered.transfers![0].offers[0].revision??countered.transfers![0].offers[0].updatedAt,
     participantId: "p-gt",
   });
+  const a=proposed.transfers![0].agreement!;
+  assert.equal(proposed.transfers![0].status,"open");
+  engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"GT",action:"confirm",expectedPriceLakh:525,participantId:"p-gt"});
+  const settled=engine.respondToTradeOffer("STARTER",{listingId,offerId:a.id,actorTeamCode:"RCB",action:"confirm",expectedPriceLakh:525,participantId:"p-rcb"});
   assert.equal(settled.transfers![0].status, "sold");
   assert.equal(settled.transfers![0].soldToTeamCode, "GT");
   assert.equal(settled.transfers![0].soldPriceLakh, 525);
@@ -187,7 +206,7 @@ test("trade validation enforces overseas cap, purse limits, and listing withdraw
     () =>
       engine.buyTradeListingDirect("STARTER", {
         listingId,
-        buyerTeamCode: "DC",
+        buyerTeamCode: "DC",expectedPriceLakh:900,expectedRevision:listed.transfers![0].revision??listed.transfers![0].updatedAt,
         participantId: "p-dc",
       }),
     /overseas player limit/,

@@ -26,23 +26,29 @@ dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) }
 const env = loadServerEnv();
 if (env.nodeEnv === "production" && !env.importAdminKey) throw new Error("IMPORT_ADMIN_KEY is required in production.");
 const repository = new DataRepository();
-const snapshot = await repository.load();
 const playerImageManifestPath = fileURLToPath(new URL("../../../data/player-images/index.json", import.meta.url));
 const webPublicRoot = fileURLToPath(new URL("../../../apps/web/public", import.meta.url));
 
-let latestImageMap: Map<string, CompactPlayerImage> = await getCompactImageMap(playerImageManifestPath);
+const [snapshot, initialImages, cache] = await Promise.all([
+  repository.load(),
+  getCompactImageMap(playerImageManifestPath),
+  createCacheClient(env.redisUrl),
+]);
+let latestImageMap: Map<string, CompactPlayerImage> = initialImages;
 const resolvePrimary = (playerId: string, playerName?: string) =>
   latestImageMap.get(playerId) || resolveCachedPlayerImage(playerId, playerName) || null;
 
-const cache = await createCacheClient(env.redisUrl);
 const supabase = createSupabaseStore(env.supabaseUrl, env.supabaseServiceKey);
 if (supabase.enabled) {
-  for (const player of await supabase.loadPlayers()) {
+  const [players, storedManifest, imageOverrides] = await Promise.all([
+    supabase.loadPlayers(), loadImageManifest(playerImageManifestPath), supabase.loadImageOverrides(),
+  ]);
+  for (const player of players) {
     const idx = snapshot.players.findIndex(p => p.id === player.id);
     if (idx < 0) snapshot.players.push(player); else snapshot.players[idx] = player;
   }
-  const manifest = structuredClone(await loadImageManifest(playerImageManifestPath));
-  for (const { record_json: record, assets_json: assets } of await supabase.loadImageOverrides()) {
+  const manifest = structuredClone(storedManifest);
+  for (const { record_json: record, assets_json: assets } of imageOverrides) {
     if (!/^[a-z0-9-]{1,100}$/i.test(record.playerId)) continue;
     for (const [url, encoded] of Object.entries(assets || {})) {
       if (!url.startsWith("/player-images/" + record.playerId + "/") || !/^custom-[a-f0-9]{10}\.webp$/.test(path.basename(url)) || encoded.length > 1_000_000) continue;
@@ -85,7 +91,7 @@ async function flushRoom(roomId: string): Promise<void> {
 }
 engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
   if (!snap) return;
-  void cache.setJson("boundary:room:" + roomId, snap, 6 * 3600);
+  void cache.setJson("boundary:room:" + roomId, snap, snap.state.status==="complete"?1200:6 * 3600);
   if (supabase.enabled) {
     dirty.set(roomId, snap);
     if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
@@ -95,6 +101,7 @@ engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null) => {
 const pendingEvents: EngineAuditEvent[] = [];
 let eventFlushInFlight: Promise<void> | null = null;
 let failedEventWrites = 0;
+let nextEventRetryAt=0;
 
 async function flushEvents(): Promise<void> {
   if (eventFlushInFlight || !supabase.enabled || !pendingEvents.length) return eventFlushInFlight ?? undefined;
@@ -105,8 +112,10 @@ async function flushEvents(): Promise<void> {
         await supabase.appendRoomEvent(next);
         pendingEvents.shift();
         failedEventWrites = 0;
+        nextEventRetryAt=0;
       } catch {
         failedEventWrites += 1;
+        nextEventRetryAt=Date.now()+Math.min(30000,500*2**Math.min(failedEventWrites,6))+Math.floor(Math.random()*250);
         console.error("Audit event log write failed for room:", next.roomId);
         break;
       }
@@ -115,12 +124,18 @@ async function flushEvents(): Promise<void> {
   return eventFlushInFlight;
 }
 
+let cleanupRunning=false;
+const cleanupInterval=setInterval(async()=>{
+  if(process.env.ENABLE_ARCHIVE_CLEANUP!=="true"||!supabase.cleanupArchives||cleanupRunning)return;
+  cleanupRunning=true;
+  try { for(const id of await supabase.cleanupArchives()){ await cache.del("boundary:room:"+id); engine.evictRoom(id); } } catch { console.error("Archive cleanup failed"); } finally {cleanupRunning=false;}
+},60000).unref();
 const persistenceInterval = setInterval(() => {
   for (const roomId of dirty.keys()) {
     if (inFlight.size >= 4) break;
     if (Date.now() - (lastPersistError.get(roomId) || 0) >= 5000) void flushRoom(roomId);
   }
-  if (pendingEvents.length) void flushEvents();
+  if (pendingEvents.length && Date.now()>=nextEventRetryAt) void flushEvents();
 }, 750).unref();
 
 const restoreInFlight = new Map<string, Promise<void>>();
@@ -133,29 +148,41 @@ async function restoreRoom(roomId: string): Promise<void> {
   if (inflight) return inflight;
 
   const task = (async () => {
-    const fromRedis = dirty.get(id) ?? await cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id);
-    let fromSupabase: PersistedRoomSnapshot | null = null;
-    try { fromSupabase = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id); }
-    catch (error) { if (!fromRedis) throw error; console.error("Using cached room while database is unavailable:", id); }
+    // Independent reads: preserve newest-version selection and existing recovery
+    // semantics, but do not make the DB wait for a cache round-trip.
+    const [redisRead, dbRead] = await Promise.allSettled([
+      dirty.has(id) ? Promise.resolve(dirty.get(id)!) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
+      supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id),
+    ]);
+    if (redisRead.status === "rejected") throw redisRead.reason;
+    const fromRedis = dirty.get(id) ?? redisRead.value;
+    const fromSupabase = dbRead.status === "fulfilled" ? dbRead.value : null;
+    if (dbRead.status === "rejected") {
+      if (!fromRedis) throw dbRead.reason;
+      console.error("Using cached room while database is unavailable:", id);
+    }
+    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; await cache.del("boundary:room:"+id); return; }
+    if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.del("boundary:room:"+id);return;}
     const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
     if (latest) {
       engine.hydrateRoomSnapshot(latest);
       if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
     }
-    if (supabase.enabled) {
-      try {
-        const baseVer = engine.getRoomVersion(id);
-        const trailing = await supabase.loadRoomEvents<PersistedRoomSnapshot>(id, baseVer, 200);
-        if (trailing.length && !engine.hasRoom(id)) {
-          const firstWithSnap = trailing.find((e) => e.snapshot_json?.state);
-          if (firstWithSnap?.snapshot_json) engine.hydrateRoomSnapshot(firstWithSnap.snapshot_json);
+    if(supabase.enabled && latest?.state.status!=="complete"){
+      if(!engine.hasRoom(id)){
+        const checkpoint=await supabase.loadLatestCheckpoint?.<PersistedRoomSnapshot>(id);
+        if(checkpoint)engine.hydrateRoomSnapshot(checkpoint);
+      }
+      if(engine.hasRoom(id)){
+        // Read from the current version, not the first 200 events in room history.
+        let count=0;
+        for(let page=0;page<10;page++){
+          const prior=engine.getRoomVersion(id),events=await supabase.loadRoomEvents<PersistedRoomSnapshot>(id,prior,200);
+          if(!events.length)break;
+          if(engine.replayRecoveryEvents(id,events))count+=events.length;
+          if(events.length<200||engine.getRoomVersion(id)<=prior)break;
         }
-        if (trailing.length && engine.hasRoom(id) && engine.replayRecoveryEvents(id, trailing)) {
-          const repaired = engine.exportRoomSnapshot(id);
-          if (repaired) dirty.set(id, repaired);
-        }
-      } catch (err) {
-        console.warn("Could not replay trailing audit events for", id, err instanceof Error ? err.message : err);
+        if(count){const repaired=engine.exportRoomSnapshot(id);if(repaired)dirty.set(id,repaired);}
       }
     }
   })().finally(() => {
@@ -169,10 +196,12 @@ const coordinator = new RoomCoordinator({
   engine,
   cache,
   supabase,
+  canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
   onAuditEvent: (event) => {
     if (!supabase.enabled) return;
-    if (pendingEvents.length < 2000) pendingEvents.push(event);
-    if (!eventFlushInFlight && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
+    // Do not silently discard accepted events. Coordinator admission limits new work below.
+    pendingEvents.push(event);
+    if (!eventFlushInFlight && Date.now()>=nextEventRetryAt && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
       void flushEvents();
     }
   },
@@ -193,7 +222,7 @@ app.use((_req, res, next) => {
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access"] }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key"] }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",
@@ -235,6 +264,7 @@ registerRoomRoutes(app, {
   resolvePrimary,
   restoreRoom,
   coordinator,
+  flushRoom,
   persistenceStatus: () => ({
     pending: dirty.size,
     failed: lastPersistError.size,
@@ -271,18 +301,24 @@ app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
 
 const tickInterval = setInterval(() => void coordinator.runTickCycle(), 250).unref();
 
+let shuttingDown=false;
 const shutdown = async () => {
+  if(shuttingDown)return;
+  shuttingDown=true;
+  coordinator.beginDrain();
   clearInterval(tickInterval);
   clearInterval(persistenceInterval);
+  clearInterval(cleanupInterval);
   await Promise.race([
     (async () => {
+      await coordinator.waitForMutations();
       await Promise.allSettled(inFlight.values());
       await Promise.allSettled([...dirty.keys()].map(flushRoom));
       await flushEvents();
     })(),
     new Promise(resolve => setTimeout(resolve, 8000))
   ]);
-  if (dirty.size) console.error("Shutdown with unsaved rooms:", dirty.size);
+  if (dirty.size || pendingEvents.length) console.error("Shutdown with unsaved state:", {rooms:dirty.size,events:pendingEvents.length});
   io.disconnectSockets(true);
   await coordinator.close();
   await cache.close();

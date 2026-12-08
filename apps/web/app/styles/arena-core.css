@@ -554,3 +554,7 @@
   }
 }
 
+
+@media (min-width: 769px) and (max-width: 1199px) {
+  .arena-container.with-mobile-dock { padding-bottom: calc(94px + env(safe-area-inset-bottom)); }
+}

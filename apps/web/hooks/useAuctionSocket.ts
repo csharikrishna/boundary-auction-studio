@@ -10,6 +10,7 @@ type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null };
 interface UseAuctionSocketArgs {
   normalizedRoomId: string;
   participantId: string;
+  enabled: boolean;
   applyRoomState: (state: RoomState, reset?: boolean) => void;
   onViewerSeatId?: (seatId: string) => void;
   onSessionRevoked?: (message: string) => void;
@@ -20,6 +21,7 @@ interface UseAuctionSocketArgs {
 export function useAuctionSocket({
   normalizedRoomId,
   participantId,
+  enabled,
   applyRoomState,
   onViewerSeatId,
   onSessionRevoked,
@@ -48,6 +50,7 @@ export function useAuctionSocket({
   );
 
   useEffect(() => {
+    if (!enabled) return;
     const socket = io(resolveSocketUrl(), {
       transports: ["websocket", "polling"],
       reconnectionAttempts: 20,
@@ -114,6 +117,7 @@ export function useAuctionSocket({
             deadlineAt: delta.deadlineAt,
           },
           events: nextEvents,
+          auctionBidCounts:delta.auctionBidCounts??prev.auctionBidCounts,
           stats: prev.stats ? { ...prev.stats, totalBids: delta.totalBids } : prev.stats,
         };
       });
@@ -140,11 +144,11 @@ export function useAuctionSocket({
       socketRef.current = null;
       setConnected(false);
     };
-  }, [normalizedRoomId, readAccessToken, setRoom]);
+  }, [enabled, normalizedRoomId, readAccessToken, setRoom]);
 
   useEffect(() => {
     const socket = socketRef.current;
-    if (!socket || !socket.connected) return;
+    if (!enabled || !socket || !socket.connected) return;
     socket.emit(
       "room:join",
       { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() },
@@ -153,7 +157,7 @@ export function useAuctionSocket({
         if (ack?.viewerSeatId) onViewerSeatIdRef.current?.(ack.viewerSeatId);
       },
     );
-  }, [normalizedRoomId, participantId, readAccessToken]);
+  }, [enabled, normalizedRoomId, participantId, readAccessToken]);
 
   const emitWsOrRest = useCallback(
     async (eventName: string, payload: Record<string, unknown>, restFallback: () => Promise<RoomState>) => {
@@ -173,7 +177,7 @@ export function useAuctionSocket({
         } catch (err) {
           if (err instanceof Error && err.message === "ws-timeout") {
             showToast("Action confirmation lost. Refreshing room; check the result before retrying.");
-            socket.emit("room:join", { roomId: normalizedRoomId, participantId });
+            socket.emit("room:join", { roomId: normalizedRoomId, participantId, roomAccessToken: readAccessToken() });
           } else showToast(err instanceof Error ? err.message : "Action failed.");
           return;
         } finally {
@@ -190,7 +194,7 @@ export function useAuctionSocket({
         setBusy(false);
       }
     },
-    [applyRoomState, showToast, normalizedRoomId, participantId, connected],
+    [applyRoomState, showToast, normalizedRoomId, participantId, connected, readAccessToken],
   );
 
   const sendChatWsOrRest = useCallback(

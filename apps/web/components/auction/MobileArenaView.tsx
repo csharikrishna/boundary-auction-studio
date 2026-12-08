@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeftRight, Award, Gavel, Globe, Layers, List, MessageSquare, Settings as SettingsIcon, Share2, SlidersHorizontal, TrendingUp, Trophy, Users, Wallet } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { formatMoney } from "../../lib/teams";
+import { AuctionAnalyticsPanel } from "./AuctionAnalyticsPanel";
 import { ActivityChatPanel } from "./ActivityChatPanel";
 import { MobileStageCard } from "./MobileStageCard";
 import { PoolBrowserPanel } from "./PoolBrowserPanel";
@@ -75,7 +76,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                 document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
               }}
             >
-              <Award size={12} /> Squads
+              <Award size={12} /> Teams
             </button>
           </div>
         )}
@@ -207,21 +208,21 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                 className={`arena-tab ${activeTab === "squads" ? "active" : ""}`}
                 onClick={() => setActiveTab("squads")}
               >
-                <Award size={14} /> Squads
+                <Award size={14} /> Squads &amp; Teams
               </button>
               <button
                 type="button"
-                className={`arena-tab ${activeTab === "teams" ? "active" : ""}`}
-                onClick={() => setActiveTab("teams")}
+                className={`arena-tab ${activeTab === "analytics" ? "active" : ""}`}
+                onClick={() => setActiveTab("analytics")}
               >
-                <Users size={14} /> Opponents
+                <TrendingUp size={14} /> Analytics
               </button>
               <button
                 type="button"
                 className={`arena-tab ${activeTab === "settings" ? "active" : ""}`}
                 onClick={() => setActiveTab("settings")}
               >
-                <SettingsIcon size={14} /> Settings
+                <SettingsIcon size={14} /> Rules
               </button>
             </nav>
 
@@ -231,6 +232,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
             {activeTab === "trades" && <TradeDeskPanel ctrl={ctrl} />}
             {activeTab === "squads" && <SquadsPanel ctrl={ctrl} />}
             {activeTab === "teams" && <TeamsOverviewPanel ctrl={ctrl} />}
+            {activeTab === "analytics" && <AuctionAnalyticsPanel ctrl={ctrl}/>}
             {activeTab === "settings" && <SettingsPanel ctrl={ctrl} />}
           </div>
         </div>

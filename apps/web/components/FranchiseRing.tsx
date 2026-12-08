@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useRef, type CSSProperties } from "react";
+import { memo, useRef, useState, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { formatMoney, getTeamMeta } from "../lib/teams";
 import type { Franchise } from "../lib/types";
@@ -8,15 +8,22 @@ import type { Franchise } from "../lib/types";
 const FranchiseRing = memo(function FranchiseRing({
   teams,
   highestTeamCode,
+  activityCodes=[],
   myTeamCode,
   onSelectTeam,
 }: {
   teams: Franchise[];
   highestTeamCode: string | null | undefined;
+  activityCodes?:string[];
   myTeamCode: string | null | undefined;
   onSelectTeam?: (teamCode: string) => void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const [heldOrder,setHeldOrder]=useState<string[]|null>(null);
+  const ranked=[...new Set([...activityCodes,...teams.map(t=>t.code)])];
+  const order=heldOrder??ranked;
+  const ordered=[...teams].sort((a,b)=>order.indexOf(a.code)-order.indexOf(b.code));
+  const release=()=>setHeldOrder(null);
 
   const nudgeScroll = (dir: -1 | 1) => {
     const el = scrollerRef.current;
@@ -29,7 +36,7 @@ const FranchiseRing = memo(function FranchiseRing({
       <div className="war-room-ring-head">
         <div>
           <span>Franchise Tables ({teams.length})</span>
-          <small>Tap any table for deep team insight</small>
+          <small>Recently active first · tap a team for details</small>
         </div>
         <div className="war-ring-nav">
           <button type="button" className="ring-nav-btn" onClick={() => nudgeScroll(-1)} aria-label="Scroll teams left">
@@ -41,8 +48,8 @@ const FranchiseRing = memo(function FranchiseRing({
         </div>
       </div>
 
-      <div ref={scrollerRef} className="war-room-pods">
-        {teams.map((team) => {
+      <div ref={scrollerRef} className="war-room-pods" onPointerDown={()=>setHeldOrder(ranked)} onPointerUp={release} onPointerCancel={release} onFocusCapture={()=>setHeldOrder(ranked)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))release();}} onScroll={()=>{if(scrollerRef.current&&scrollerRef.current.scrollLeft>8)setHeldOrder(prev=>prev??ranked);else release();}}>
+        {ordered.map((team) => {
           const meta = getTeamMeta(team.code, team);
           const isLeading = highestTeamCode === team.code;
           const isMine = myTeamCode === team.code;

@@ -46,6 +46,8 @@ export type TeamSummary = {
 };
 
 export type Purchase = {
+  auctionPriceLakh?: number;
+  auctionTeamCode?: string;
   playerIndex: number;
   playerId: string;
   playerName: string;
@@ -76,6 +78,7 @@ export type Franchise = {
   spentLakh: number;
   tradeNetLakh?: number;
   squad: Purchase[];
+  playingXI?: string[];
   maxSquadSize: number;
   maxOverseasPlayers: number;
   ownerName?: string | null;
@@ -84,6 +87,7 @@ export type Franchise = {
 };
 
 export type TransferOffer = {
+  revision?: string;
   id: string;
   buyerTeamCode: string;
   buyerTeamName: string;
@@ -96,7 +100,12 @@ export type TransferOffer = {
   updatedAt: string;
 };
 
+export type TradeAgreement = { id:string; buyerTeamCode:string; priceLakh:number; offerId?:string; sellerConfirmed:boolean; buyerConfirmed:boolean; sellerSeat:string; buyerSeat:string; createdAt:string };
+
 export type TransferListing = {
+  revision?: string;
+  auctionPriceLakh?: number;
+  agreement?: TradeAgreement;
   id: string;
   playerId: string;
   playerIndex: number;
@@ -155,6 +164,7 @@ export type ChatMessage = {
 };
 
 export type AuctionEvent = {
+  managerName?:string;
   id: string;
   type: string;
   message: string;
@@ -244,6 +254,7 @@ export type RoomPoolResponse = {
 };
 
 export type BidTickDelta = {
+  auctionBidCounts?:Record<string,number>;
   roomId: string;
   version: number;
   serverNow: number;
@@ -257,6 +268,7 @@ export type BidTickDelta = {
 };
 
 export type RoomState = {
+  auctionBidCounts?:Record<string,number>;
   roomId: string;
   status: "waiting" | "active" | "ready" | "complete";
   version?: number;

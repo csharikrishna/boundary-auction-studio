@@ -9,32 +9,55 @@ import { downloadSquadCardPng } from "../../lib/squadCard";
 import { formatMoney, getTeamMeta } from "../../lib/teams";
 import { BidTimerControl } from "../BidTimerControl";
 import { PlayerAvatar } from "./PlayerAvatar";
+import { PlayingXIBuilder } from "./PlayingXIBuilder";
 
 export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const { room, myTeam, squadFilter, setSquadFilter, expandedTeams, setExpandedTeams, shareWhatsApp, openSellPlayerInTradeDesk } = ctrl;
+  const [viewMode, setViewMode] = useState<"rosters" | "xi" | "overview">("rosters");
   if (!room) return null;
 
   return (
     <section className="squads-accordion">
-      <div className="squads-filter-row">
+      <div className="squads-filter-row" style={{ flexWrap: "wrap", gap: 8 }}>
         {(
           [
-            ["all", `All Franchises (${room.teams.length})`],
-            ["mine", myTeam ? `My Squad (${myTeam.code})` : "My Squad"],
-            ["opponents", "Opponents Only"],
+            ["overview", "Team Overview"],
+            ["rosters", "Squad Rosters"],
+            ["xi", "Playing XI Builder"],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([mode, label]) => (
           <button
-            key={key}
+            key={mode}
             type="button"
-            disabled={key === "mine" && !myTeam}
-            className={`pool-pill ${squadFilter === key ? "active" : ""}`}
-            onClick={() => setSquadFilter(key)}
+            className={`pool-pill ${viewMode === mode ? "active" : ""}`}
+            onClick={() => setViewMode(mode)}
           >
             {label}
           </button>
         ))}
+        {viewMode === "rosters" &&
+          (
+            [
+              ["all", `All Franchises (${room.teams.length})`],
+              ["mine", myTeam ? `My Squad (${myTeam.code})` : "My Squad"],
+              ["opponents", "Opponents Only"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              disabled={key === "mine" && !myTeam}
+              className={`pool-pill ${squadFilter === key ? "active" : ""}`}
+              onClick={() => setSquadFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
       </div>
+      {viewMode === "overview" ? <TeamsOverviewPanel ctrl={ctrl}/> : viewMode === "xi" ? (
+        <PlayingXIBuilder teams={room.teams} defaultTeamCode={myTeam?.code || ctrl.inspectedTeamCode} canEdit={room.status!=="complete"?myTeam?.code:undefined} onSave={async(code,ids)=>{ctrl.applyRoomState(await api.saveLineup(room.roomId,code,ids));}} />
+      ) : (
+        <>
       {room.teams
         .filter((team) => {
           if (squadFilter === "mine") return team.code === myTeam?.code;
@@ -155,6 +178,8 @@ export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             </article>
           );
         })}
+        </>
+      )}
     </section>
   );
 }
@@ -243,7 +268,8 @@ export function SettingsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
   return (
     <section className="arena-card settings-panel">
-      <h3>Room Settings · {room.roomId}</h3>
+      <h3>Rules & room settings · {room.roomId}</h3>
+      <p>Trades require a locked price and explicit confirmation from both managers. Purchases, purse limits, squad capacity and overseas eligibility are checked again on settlement. Auction bids follow the configured increment and timer.</p>
       <div className="settings-rows">
         <div>
           <span>Franchise Count</span>

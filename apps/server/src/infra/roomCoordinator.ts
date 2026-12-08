@@ -22,6 +22,9 @@ export type CoordinatorFanoutMessage = {
  */
 export class RoomCoordinator {
   readonly instanceId: string;
+  private draining=false;
+  beginDrain(): void { this.draining=true; }
+  async waitForMutations(): Promise<void> { await Promise.allSettled([...this.localChains.values()]); }
   private localChains = new Map<string, Promise<unknown>>();
   private revokedTokens = new Set<string>();
   private tickLeasesUntil = new Map<string, number>();
@@ -35,6 +38,7 @@ export class RoomCoordinator {
       cache: CacheClient;
       supabase: SupabaseStore;
       instanceId?: string;
+      canMutate?:()=>boolean;
       onAuditEvent?: (event: EngineAuditEvent) => void;
     },
   ) {
@@ -102,8 +106,8 @@ export class RoomCoordinator {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return;
     this.revokedTokens.add(tokenId);
-    const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
-    await this.deps.cache.markRevoked(tokenId, 7 * 24 * 3600);
+    const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+    await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
     if (this.deps.supabase.enabled) {
       await this.deps.supabase.revokeSession({
         tokenId,
@@ -137,10 +141,17 @@ export class RoomCoordinator {
   }
 
   /** Serializes a room mutation locally and across instances via Redis lock + version barrier. */
-  async withRoomMutation<T>(roomId: string, fn: () => Promise<T> | T): Promise<T> {
+  async withRoomMutation<T>(
+    roomId: string,
+    fn: () => Promise<T> | T,
+    opts?: { skipPreRead?: boolean },
+  ): Promise<T> {
+    if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+    if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
+    if(this.draining) throw new Error("Server is restarting; retry shortly.");
     const id = roomId.trim().toUpperCase();
     const prev = this.localChains.get(id) || Promise.resolve();
-    const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn));
+    const task = prev.catch(() => undefined).then(() => this.runLockedMutation(id, fn, opts));
     this.localChains.set(id, task);
     try {
       return await task;
@@ -149,7 +160,11 @@ export class RoomCoordinator {
     }
   }
 
-  private async runLockedMutation<T>(id: string, fn: () => Promise<T> | T): Promise<T> {
+  private async runLockedMutation<T>(
+    id: string,
+    fn: () => Promise<T> | T,
+    opts?: { skipPreRead?: boolean },
+  ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
     let acquired = false;
@@ -157,7 +172,7 @@ export class RoomCoordinator {
     let delayMs = 15;
 
     while (Date.now() < deadline) {
-      if (await this.deps.cache.acquireLock(lockKey, lockToken, 3500)) {
+      if (await this.deps.cache.acquireLock(lockKey, lockToken, 30000)) {
         acquired = true;
         break;
       }
@@ -169,14 +184,22 @@ export class RoomCoordinator {
     }
 
     try {
-      const sharedSnap = await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
-      if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
-        this.deps.engine.replaceRoomSnapshot(sharedSnap);
+      if (!opts?.skipPreRead) {
+        const sharedSnap = this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(`boundary:room:${id}`) : await this.deps.cache.getJson<PersistedRoomSnapshot>(`boundary:room:${id}`);
+        if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
+          this.deps.engine.replaceRoomSnapshot(sharedSnap);
+        }
       }
-      const result = await fn();
-      const updated = this.deps.engine.exportRoomSnapshot(id);
+      const before=this.deps.engine.getRoomVersion(id);
+      const result=await fn();
+      const changed=this.deps.engine.getRoomVersion(id)!==before;
+      const updated=changed?this.deps.engine.exportRoomSnapshot(id):null;
       if (updated) {
-        await this.deps.cache.setJson(`boundary:room:${id}`, updated, 6 * 3600);
+        // Finalization must reach durable storage before reporting success.
+        if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
+        const ttl=updated.state.status==="complete"?1200:6*3600;
+        if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,updated,ttl))throw new Error("Shared state confirmation failed; refresh before retrying.");}
+        else await this.deps.cache.setJson(`boundary:room:${id}`,updated,ttl);
       }
       return result;
     } finally {
@@ -186,14 +209,16 @@ export class RoomCoordinator {
 
   /** Runs periodic ticks across rooms while enforcing single-owner Redis tick leases. */
   async runTickCycle(now = Date.now()): Promise<void> {
+    if(this.draining || (this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())) return;
     const ids = this.deps.engine.listRoomIds();
     for (const id of ids) {
-      if (this.tickBusyRooms.has(id)) continue;
+      if (this.tickBusyRooms.has(id)||!this.deps.engine.needsTick(id,now)) continue;
       const state = this.deps.engine.getRoomVersion(id);
       if (!state) continue;
       const cachedLeaseUntil = this.tickLeasesUntil.get(id) || 0;
       if (now < cachedLeaseUntil) {
-        this.deps.engine.tickRoom(id, now);
+        this.tickBusyRooms.add(id);
+        void this.withRoomMutation(id,()=>this.deps.engine.tickRoom(id,now)).catch(()=>undefined).finally(()=>this.tickBusyRooms.delete(id));
         continue;
       }
       this.tickBusyRooms.add(id);
@@ -209,7 +234,7 @@ export class RoomCoordinator {
               }
             }
             this.tickLeasesUntil.set(id, Date.now() + 3000);
-            this.deps.engine.tickRoom(id, Date.now());
+            await this.withRoomMutation(id,()=>this.deps.engine.tickRoom(id,Date.now())).catch(()=>undefined);
           } else {
             this.tickLeasesUntil.delete(id);
           }

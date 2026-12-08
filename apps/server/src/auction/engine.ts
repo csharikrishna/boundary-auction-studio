@@ -68,6 +68,7 @@ export class AuctionEngine extends EventEmitter {
   private aiNextActionAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
   private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
+  private lastPoolDigest = new Map<string, string>();
   private lastActivityAt = new Map<string, number>();
   private lastDisconnectAt = new Map<string, number>();
   private lastSweepAt = 0;
@@ -105,11 +106,11 @@ export class AuctionEngine extends EventEmitter {
     }
 
     const normalizedSettings: RoomSettings = {
-      bidTimerSeconds: settings.bidTimerSeconds,
-      startingPurseLakh: settings.startingPurseLakh,
-      bidIncrementLakh: settings.bidIncrementLakh,
-      maxSquadSize: settings.maxSquadSize,
-      maxOverseasPlayers: settings.maxOverseasPlayers,
+      bidTimerSeconds: Math.max(5, Math.min(60, Number(settings.bidTimerSeconds) || 20)),
+      startingPurseLakh: Math.max(1000, Number(settings.startingPurseLakh) || 12000),
+      bidIncrementLakh: Math.max(5, Number(settings.bidIncrementLakh) || 25),
+      maxSquadSize: Math.max(11, Number(settings.maxSquadSize) || 25),
+      maxOverseasPlayers: Math.max(1, Number(settings.maxOverseasPlayers) || 8),
       auctionMode: settings.auctionMode || "mega",
       bidIncrementMode: settings.bidIncrementMode || "fixed",
       autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,
@@ -178,6 +179,7 @@ export class AuctionEngine extends EventEmitter {
       events: [],
       chat: [],
       transfers: [],
+      auctionBidCounts:{},
       queueLength: queue.length,
     };
 
@@ -295,7 +297,7 @@ export class AuctionEngine extends EventEmitter {
       purchases: structuredClone(this.purchases.get(id) || []),
       unsoldIndices: [...(this.unsold.get(id) || [])],
       totalBids: this.totalBidsByRoom.get(id) || 0,
-      queue: structuredClone(this.queues.get(id) || []),
+      queue: [...(this.queues.get(id) || [])],
       aiValuation: this.aiValuations.get(id),
       ...(passcodeHash ? { passcodeHash } : {}),
     };
@@ -375,6 +377,7 @@ export class AuctionEngine extends EventEmitter {
         if (playerId === latestState.currentAuction.player.id && amountLakh > 0 && teamCode) {
           latestState.currentAuction.currentBidLakh = amountLakh;
           latestState.currentAuction.highestTeamCode = teamCode;
+          if(latestState.auctionBidCounts)latestState.auctionBidCounts[teamCode]=(latestState.auctionBidCounts[teamCode]||0)+1;
           latestState.currentAuction.bidCount = Number(p.bidCount || latestState.currentAuction.bidCount + 1);
           latestState.currentAuction.nextBidLakh = Number(p.nextBidLakh || computeNextBidLakh(latestState.currentAuction, latestState.settings));
           latestState.currentAuction.deadlineAt = Math.max(Date.now() + 4000, Number(p.deadlineAt || 0));
@@ -419,6 +422,7 @@ export class AuctionEngine extends EventEmitter {
     const copy = structuredClone(state);
     copy.serverNow = Date.now();
     delete copy.settings.webhookUrl;
+    for(const listing of copy.transfers??[]){if(listing.agreement){listing.agreement.sellerSeat="";listing.agreement.buyerSeat="";}}
     copy.stats = this.buildRoomStats(state);
     if (copy.hostParticipantId) {
       copy.hostParticipantId = this.getSeatId(copy.hostParticipantId);
@@ -464,8 +468,7 @@ export class AuctionEngine extends EventEmitter {
         playerId,
       );
       if (changed) {
-        this.invalidatePoolCache(roomId);
-        this.publish(roomId);
+        this.publish(roomId, true);
       }
     }
   }
@@ -482,8 +485,7 @@ export class AuctionEngine extends EventEmitter {
         this.resolveImage,
       );
       if (changed) {
-        this.invalidatePoolCache(roomId);
-        this.publish(roomId);
+        this.publish(roomId, true);
       }
     }
   }
@@ -550,7 +552,7 @@ export class AuctionEngine extends EventEmitter {
     if (state.status !== "waiting" && previousSeat && previousSeat.teamCode !== teamCode) {
       throw new Error("Cannot switch franchises after the auction starts.");
     }
-    if (state.status === "complete" && !previousSeat) throw new Error("Auction has completed.");
+    if (state.status === "complete") throw new Error("Auction has completed.");
     const targetTeam = state.teams.find((item) => item.code === teamCode);
     if (!targetTeam) throw new Error("Select a valid IPL franchise.");
 
@@ -675,6 +677,7 @@ export class AuctionEngine extends EventEmitter {
 
   setParticipantConnection(roomId: string, participantId: string, connected: boolean): void {
     const state = this.rooms.get(roomId.toUpperCase());
+    if (state?.status==="complete") return;
     if (!state || !state.participants) return;
     const participant = state.participants.find((item) => item.id === participantId);
     if (!participant || participant.connected === connected) return;
@@ -705,6 +708,7 @@ export class AuctionEngine extends EventEmitter {
   postChat(roomId: string, participantId: string, message: string): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
+    if(state.status==="complete")throw new Error("Completed auction is read-only.");
     const text = message.trim();
     if (!text || text.length > 280) throw new Error("Chat message must be 1–280 characters.");
 
@@ -817,6 +821,20 @@ export class AuctionEngine extends EventEmitter {
     return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
+  setPlayingXI(roomId: string, teamCode: string, playerIds: string[], actor: string): RoomState {
+    const state=this.requireRoom(roomId);
+    if (state.status==="complete") throw new Error("Completed auction is read-only.");
+    const team=state.teams.find(t=>t.code===teamCode.toUpperCase());
+    if (!actor || !team || team.ownerParticipantId!==actor) throw new Error("Only the franchise manager can save its lineup.");
+    if (playerIds.length>11 || new Set(playerIds).size!==playerIds.length) throw new Error("Invalid lineup size or duplicate player.");
+    const selected=playerIds.map(id=>team.squad.find(p=>p.playerId===id));
+    if (selected.some(p=>!p) || selected.filter(p=>p?.isOverseas).length>Math.min(4,team.maxOverseasPlayers)) throw new Error("Invalid squad membership or overseas limit.");
+    team.playingXI=[...playerIds];
+    this.publish(state.roomId);
+    this.emitAudit(state.roomId,"LINEUP_SAVED",this.getSeatId(actor),{teamCode:team.code,playerIds},true);
+    return this.getState(state.roomId,actor);
+  }
+
   endAuction(roomId: string, participantId: AuctionActor): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -833,6 +851,7 @@ export class AuctionEngine extends EventEmitter {
     for (const listing of state.transfers || []) {
       if (listing.status === "open") {
         listing.status = "cancelled";
+        delete listing.agreement;
         listing.updatedAt = new Date().toISOString();
         for (const offer of listing.offers) {
           if (offer.status === "pending" || offer.status === "countered") {
@@ -914,6 +933,7 @@ export class AuctionEngine extends EventEmitter {
     auction.currentBidLakh = nextBid;
     auction.highestTeamCode = team.code;
     auction.bidCount += 1;
+    if(state.auctionBidCounts)state.auctionBidCounts[team.code]=(state.auctionBidCounts[team.code]||0)+1;
     this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
     auction.nextBidLakh = computeNextBidLakh(auction, state.settings);
     auction.deadlineAt = Date.now() + state.settings.bidTimerSeconds * 1000;
@@ -967,6 +987,10 @@ export class AuctionEngine extends EventEmitter {
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
 
+  needsTick(roomId:string,now=Date.now()):boolean {
+    const s=this.rooms.get(roomId.toUpperCase());
+    return Boolean(s&&((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||s.settings.aiBotsEnabled))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)));
+  }
   tickRoom(roomId: string, now = Date.now()): void {
     const state = this.rooms.get(roomId.toUpperCase());
     if (!state) return;
@@ -1052,7 +1076,7 @@ export class AuctionEngine extends EventEmitter {
 
   buyTradeListingDirect(
     roomId: string,
-    payload: { listingId: string; buyerTeamCode: string; participantId: AuctionActor },
+    payload: { listingId: string; buyerTeamCode: string; participantId: AuctionActor; expectedPriceLakh?:number; expectedRevision?:string },
   ): RoomState {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -1088,7 +1112,9 @@ export class AuctionEngine extends EventEmitter {
       listingId: string;
       offerId: string;
       actorTeamCode: string;
-      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter";
+      action: "accept" | "counter" | "reject" | "withdraw" | "accept_counter" | "confirm" | "cancel_agreement";
+      expectedPriceLakh?:number;
+      expectedRevision?:string;
       counterPriceLakh?: number;
       participantId: AuctionActor;
     },
@@ -1104,17 +1130,18 @@ export class AuctionEngine extends EventEmitter {
 
   getPool(
     roomId: string,
-    opts: { status?: string; category?: string; q?: string; limit?: number; offset?: number } = {},
+    opts: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
   ): RoomPoolResponse {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const status = String(opts.status || "pending").toLowerCase();
     const category = String(opts.category || "all").toLowerCase();
     const query = String(opts.q || "").trim().toLowerCase().slice(0, 100);
+    const sortBy = String(opts.sortBy || "order").toLowerCase();
     const offset = Math.max(0, Math.min(10000, Math.trunc(Number(opts.offset) || 0)));
     const limit = Math.min(24, Math.max(1, Math.trunc(Number(opts.limit) || 24)));
     const version = state.poolVersion || 1;
-    const cacheKey = `${id}:${status}:${category}:${query}:${offset}:${limit}`;
+    const cacheKey = `${id}:${status}:${category}:${query}:${sortBy}:${offset}:${limit}`;
     const cached = this.poolResponseCache.get(cacheKey);
     if (cached && cached.version === version) return cached.data;
 
@@ -1123,7 +1150,7 @@ export class AuctionEngine extends EventEmitter {
       this.queues.get(id) || [],
       this.purchases.get(id) || [],
       this.unsold.get(id) || [],
-      { ...opts, q: query, offset, limit },
+      { ...opts, q: query, sortBy, offset, limit },
     );
     if (this.poolResponseCache.size >= 120) {
       const first = this.poolResponseCache.keys().next().value;
@@ -1225,6 +1252,8 @@ export class AuctionEngine extends EventEmitter {
         managerLabel: team.ownerName || undefined,
         role: p.role,
         priceLakh,
+        auctionPriceLakh:priceLakh,
+        auctionTeamCode:team.code,
         priceCrore: priceLakh / 100,
         basePriceLakh: p.basePrice,
         basePriceCrore: p.basePrice / 100,
@@ -1325,7 +1354,7 @@ export class AuctionEngine extends EventEmitter {
     extra: Partial<Pick<AuctionEvent, "teamCode" | "playerName" | "priceLakh">> = {},
   ): void {
     const state = this.requireRoom(roomId);
-    state.events.unshift({ id: randomUUID(), type, message, ...extra, at: new Date().toISOString() });
+    state.events.unshift({ id: randomUUID(), type, message, ...extra, managerName:extra.teamCode?state.teams.find(t=>t.code===extra.teamCode)?.ownerName??undefined:undefined, at: new Date().toISOString() });
     state.events = state.events.slice(0, 40);
   }
 
@@ -1377,18 +1406,23 @@ export class AuctionEngine extends EventEmitter {
       deadlineAt: auction.deadlineAt,
       totalBids: this.totalBidsByRoom.get(state.roomId) || 0,
       topEvent: state.events[0],
+      auctionBidCounts:state.auctionBidCounts?{...state.auctionBidCounts}:undefined,
     };
     this.touchRoom(state.roomId);
     this.emit("bidTick", state.roomId, delta);
     this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId));
   }
 
-  private publish(roomId: string): void {
+  private publish(roomId: string, forcePoolBump = false): void {
     const state = this.requireRoom(roomId);
     this.touchRoom(state.roomId);
     state.version = (state.version || 0) + 1;
-    state.poolVersion = (state.poolVersion || 1) + 1;
-    this.invalidatePoolCache(state.roomId);
+    const poolDigest = `${this.purchases.get(state.roomId)?.length || 0}:${this.unsold.get(state.roomId)?.length || 0}:${state.currentPlayerIndex}:${state.currentAuction?.status || ""}:${state.status}`;
+    if (forcePoolBump || this.lastPoolDigest.get(state.roomId) !== poolDigest) {
+      this.lastPoolDigest.set(state.roomId, poolDigest);
+      state.poolVersion = (state.poolVersion || 1) + 1;
+      this.invalidatePoolCache(state.roomId);
+    }
     if (this.pendingPublishRooms.has(state.roomId)) return;
     this.pendingPublishRooms.add(state.roomId);
     queueMicrotask(() => {

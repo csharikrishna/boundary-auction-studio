@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -22,9 +23,16 @@ import {
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
 import { BidTimerControl } from "../BidTimerControl";
-import ImageReviewPanel from "../ImageReviewPanel";
-import { PlayerDossierModal } from "./PlayerDossierModal";
-import { TeamInsightModal } from "./TeamInsightModal";
+
+const ImageReviewPanel = dynamic(() => import("../ImageReviewPanel"), { ssr: false });
+const PlayerDossierModal = dynamic(
+  () => import("./PlayerDossierModal").then((m) => m.PlayerDossierModal),
+  { ssr: false },
+);
+const TeamInsightModal = dynamic(
+  () => import("./TeamInsightModal").then((m) => m.TeamInsightModal),
+  { ssr: false },
+);
 
 export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
   const {
@@ -166,6 +174,7 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
                   className="host-btn danger"
                   disabled={busy}
                   onClick={() => {
+                    if (!window.confirm("End this auction and finalize the franchise rankings?")) return;
                     setControlsOpen(false);
                     void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId));
                   }}

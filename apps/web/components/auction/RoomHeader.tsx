@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
+import { subscribeAudioState, unlockAuctionAudio } from "../../lib/sound";
 import { formatMoney } from "../../lib/teams";
 
 interface RoomHeaderProps {
@@ -63,6 +65,17 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
     emitWsOrRest,
     normalizedRoomId,
   } = ctrl;
+
+  const [audioReady, setAudioReady] = useState(true);
+  useEffect(() => subscribeAudioState(setAudioReady), []);
+  const handleSoundToggle = () => {
+    if (!muted && !audioReady) {
+      unlockAuctionAudio();
+      return;
+    }
+    if (muted) unlockAuctionAudio();
+    setMuted((m) => !m);
+  };
 
   if (!room) return null;
 
@@ -109,14 +122,14 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
                 className={`desk-nav-pill ${desktopSection === "squads" ? "active" : ""}`}
                 onClick={() => setDesktopSection("squads")}
               >
-                <Award size={14} /> Squads
+                <Award size={14} /> Squads &amp; Teams
               </button>
               <button
                 type="button"
-                className={`desk-nav-pill ${desktopSection === "teams" ? "active" : ""}`}
-                onClick={() => setDesktopSection("teams")}
+                className={`desk-nav-pill ${desktopSection === "analytics" ? "active" : ""}`}
+                onClick={() => setDesktopSection("analytics")}
               >
-                <Users size={14} /> Teams ({room.teams.length})
+                <TrendingUp size={14} /> Analytics
               </button>
               {room.status === "complete" ? (
                 <button
@@ -176,7 +189,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
                   className="host-btn danger"
                   style={{ height: 30, padding: "0 9px" }}
                   disabled={busy}
-                  onClick={() => void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId))}
+                  onClick={() => { if (window.confirm("End this auction and finalize the franchise rankings?")) void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId)); }}
                   title="End auction and compute final rankings"
                 >
                   <Flag size={12} /> End
@@ -215,9 +228,10 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
             <button
               type="button"
               className="desk-icon-btn"
-              onClick={() => setMuted((m) => !m)}
-              title={muted ? "Unmute sound" : "Mute sound"}
-              aria-label="Toggle sound"
+              onClick={handleSoundToggle}
+              title={muted ? "Unmute sound" : audioReady ? "Mute sound" : "Tap to enable browser audio"}
+              aria-label={muted ? "Unmute sound" : audioReady ? "Toggle sound" : "Enable browser audio"}
+              style={!muted && !audioReady ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
             >
               {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
@@ -363,9 +377,10 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
           <button
             type="button"
             className="forest-icon-btn"
-            onClick={() => setMuted((m) => !m)}
-            title={muted ? "Unmute sound" : "Mute sound"}
-            aria-label={muted ? "Unmute sound" : "Mute sound"}
+            onClick={handleSoundToggle}
+            title={muted ? "Unmute sound" : audioReady ? "Mute sound" : "Tap to enable browser audio"}
+            aria-label={muted ? "Unmute sound" : audioReady ? "Mute sound" : "Enable browser audio"}
+            style={!muted && !audioReady ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
           >
             {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
           </button>
