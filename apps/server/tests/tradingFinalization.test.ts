@@ -139,3 +139,121 @@ test("mixed repeated swaps and cash transfers preserve every ledger and financia
  assert.equal(e.getState(room).swaps?.filter(s=>s.status==="accepted").length,75);
  assert.equal(e.getState(room).transfers?.filter(t=>t.status==="sold").length,30);
 });
+
+test("15-manager concurrent mixed cash trades, swaps, simultaneous bidding, and large history preserve all invariants", async () => {
+ const bigRoom = "BIG15";
+ const e = new AuctionEngine(data);
+ e.createRoom(bigRoom, {
+  startingPurseLakh: 12000,
+  bidTimerSeconds: 15,
+  bidIncrementLakh: 20,
+  maxSquadSize: 25,
+  maxOverseasPlayers: 8,
+  auctionMode: "quick",
+  extraTeams: [
+   { code: "KTK", name: "Kochi" }, { code: "PWI", name: "Pune" },
+   { code: "RPS", name: "Rising Pune" }, { code: "GL", name: "Gujarat Lions" }, { code: "DCH", name: "Deccan" },
+  ],
+ });
+ const codes = e.getState(bigRoom).teams.map((t) => t.code);
+ assert.equal(codes.length, 15);
+ for (const code of codes) {
+  e.joinRoom(bigRoom, { teamCode: code, participantId: `p-${code}`, managerName: `Mgr ${code}` });
+ }
+ e.start(bigRoom, SYSTEM_ACTOR);
+
+ // Give each of the 15 teams 2 signed players
+ for (let round = 0; round < 2; round++) {
+  for (const code of codes) {
+   if (e.getState(bigRoom).status === "ready") e.next(bigRoom, SYSTEM_ACTOR);
+   e.bid(bigRoom, code, SYSTEM_ACTOR);
+   e.tickRoom(bigRoom, e.getState(bigRoom).currentAuction!.deadlineAt + 1);
+  }
+ }
+ if (e.getState(bigRoom).status === "ready") e.next(bigRoom, SYSTEM_ACTOR);
+ // Active leading bid on CSK reserves CSK funds during trading
+ e.bid(bigRoom, "CSK", SYSTEM_ACTOR);
+ const activeBid = e.getState(bigRoom).currentAuction!;
+ assert.equal(activeBid.highestTeamCode, "CSK");
+
+ const cache = await createCacheClient("");
+ const coordinator = new RoomCoordinator({ engine: e, cache, supabase: createSupabaseStore("", "") });
+ const initialPurseTotal = e.getState(bigRoom).teams.reduce((n, t) => n + t.purseLakh, 0);
+
+ try {
+  // Verify live-bid reservation prevents CSK from over-spending via cash trade or swap
+  const miPlayer = e.getState(bigRoom).teams.find((t) => t.code === "MI")!.squad[0];
+  const overBudgetPrice = e.getState(bigRoom).teams.find((t) => t.code === "CSK")!.purseLakh - activeBid.currentBidLakh + 20;
+  const overList = e.listPlayerForTrade(bigRoom, { sellerTeamCode: "MI", playerId: miPlayer.playerId, askingPriceLakh: Math.min(50000, overBudgetPrice), participantId: "p-MI" }).transfers![0];
+  assert.throws(() => e.buyTradeListingDirect(bigRoom, { listingId: overList.id, buyerTeamCode: "CSK", expectedPriceLakh: overList.askingPriceLakh, expectedRevision: overList.revision, participantId: "p-CSK" }), /reserving the live bid/);
+  e.cancelTradeListing(bigRoom, { listingId: overList.id, sellerTeamCode: "MI", expectedRevision: overList.revision, participantId: "p-MI" });
+
+  // Unauthorized actor & cross-room rejections
+  assert.throws(() => e.proposeSwap(bigRoom, { fromTeamCode: "MI", fromPlayerId: miPlayer.playerId, toTeamCode: "RCB", toPlayerId: e.getState(bigRoom).teams.find((t) => t.code === "RCB")!.squad[0].playerId, cashDeltaLakh: 0, reviewedTerms: true, participantId: "p-RR" }), /manager/);
+  assert.throws(() => e.listPlayerForTrade("STARTER", { sellerTeamCode: "MI", playerId: miPlayer.playerId, askingPriceLakh: 200, participantId: "p-MI" }));
+
+  // Concurrent mixed trades & swaps across 14 non-bidding teams + large history
+  const tasks: Promise<unknown>[] = [];
+  for (let idx = 1; idx < codes.length; idx += 2) {
+   if (idx + 1 >= codes.length) break;
+   const aCode = codes[idx];
+   const bCode = codes[idx + 1];
+   tasks.push(
+    coordinator.withTradeMutation(bigRoom, () => {
+     const aPlayer = e.getState(bigRoom).teams.find((t) => t.code === aCode)!.squad[0];
+     const bPlayer = e.getState(bigRoom).teams.find((t) => t.code === bCode)!.squad[0];
+     const sw = e.proposeSwap(bigRoom, {
+      fromTeamCode: aCode,
+      fromPlayerId: aPlayer.playerId,
+      toTeamCode: bCode,
+      toPlayerId: bPlayer.playerId,
+      cashDeltaLakh: idx % 4 === 1 ? 100 : -100,
+      reviewedTerms: true,
+      participantId: `p-${aCode}`,
+     }).swaps![0];
+     return e.respondToSwap(bigRoom, {
+      swapId: sw.id,
+      actorTeamCode: bCode,
+      action: "accept",
+      expectedRevision: sw.revision,
+      participantId: `p-${bCode}`,
+     });
+    }),
+   );
+  }
+  const results = await Promise.allSettled(tasks);
+  assert.ok(results.every((r) => r.status === "fulfilled"));
+
+  // Build large history (60 negotiated/cancelled/completed entries)
+  for (let i = 0; i < 60; i++) {
+   const nonBidding = e.getState(bigRoom).teams.filter((t) => t.code !== "CSK");
+   const sellerTeam = nonBidding.find((t) => t.squad.length > 0)!;
+   const buyerTeam = nonBidding.find((t) => t.code !== sellerTeam.code && t.squad.length < t.maxSquadSize)!;
+   const sellerCode = sellerTeam.code;
+   const buyerCode = buyerTeam.code;
+   const sellerPlayer = sellerTeam.squad.find((p) => !p.isOverseas) ?? sellerTeam.squad[0];
+   const listed = e.listPlayerForTrade(bigRoom, { sellerTeamCode: sellerCode, playerId: sellerPlayer.playerId, askingPriceLakh: 250, allowNegotiation: true, participantId: `p-${sellerCode}` }).transfers![0];
+   if (i % 2 === 0) {
+    const offered = e.submitTradeOffer(bigRoom, { listingId: listed.id, buyerTeamCode: buyerCode, offerPriceLakh: 220, expectedRevision: listed.revision, participantId: `p-${buyerCode}` }).transfers![0];
+    const offer = offered.offers[0];
+    const agreed = e.respondToTradeOffer(bigRoom, { listingId: listed.id, offerId: offer.id, actorTeamCode: sellerCode, action: "accept", expectedPriceLakh: 220, expectedRevision: offer.revision, participantId: `p-${sellerCode}` }).transfers![0].agreement!;
+    e.respondToTradeOffer(bigRoom, { listingId: listed.id, offerId: agreed.id, actorTeamCode: buyerCode, action: "confirm", expectedPriceLakh: 220, expectedRevision: agreed.id, participantId: `p-${buyerCode}` });
+    e.respondToTradeOffer(bigRoom, { listingId: listed.id, offerId: agreed.id, actorTeamCode: sellerCode, action: "confirm", expectedPriceLakh: 220, expectedRevision: agreed.id, participantId: `p-${sellerCode}` });
+   } else {
+    e.cancelTradeListing(bigRoom, { listingId: listed.id, sellerTeamCode: sellerCode, expectedRevision: listed.revision, participantId: `p-${sellerCode}` });
+   }
+  }
+
+  const finalSnap = e.exportRoomSnapshot(bigRoom)!;
+  assert.equal(finalSnap.state.teams.reduce((n, t) => n + t.purseLakh, 0), initialPurseTotal);
+  assert.equal(finalSnap.state.teams.reduce((n, t) => n + (t.tradeNetLakh ?? 0), 0), 0);
+  const allSquadPlayers = finalSnap.state.teams.flatMap((t) => t.squad);
+  assert.equal(new Set(allSquadPlayers.map((p) => p.playerId)).size, allSquadPlayers.length);
+  assert.equal(finalSnap.purchases.length, allSquadPlayers.length);
+  assert.ok((finalSnap.state.transfers?.length ?? 0) >= 60);
+  assert.ok((finalSnap.state.swaps?.length ?? 0) >= 7);
+ } finally {
+  await coordinator.close();
+  await cache.close();
+ }
+});

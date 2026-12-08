@@ -12,6 +12,9 @@ begin
  insert into public.auction_purchases(room_id,player_id,player_name,team_code,price_lakh,bid_count,payload_json)
  select p_room_id,p->>'playerId',p->>'playerName',p->>'teamCode',(p->>'priceLakh')::integer,(p->>'bidCount')::integer,p from jsonb_array_elements(coalesce(p_snapshot->'purchases','[]'::jsonb)) p
  on conflict(room_id,player_id) do update set player_name=excluded.player_name,team_code=excluded.team_code,price_lakh=excluded.price_lakh,bid_count=excluded.bid_count,payload_json=excluded.payload_json;
+ if p_status='complete' then
+   delete from public.auction_room_events where room_id=p_room_id and event_type<>'AUCTION_COMPLETED';
+ end if;
 end; $$;
 revoke all on function public.save_auction_snapshot(text,text,jsonb,integer) from public,anon,authenticated;
 grant execute on function public.save_auction_snapshot(text,text,jsonb,integer) to service_role;

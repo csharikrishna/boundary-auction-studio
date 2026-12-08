@@ -89,8 +89,7 @@ if(!room)return null;
   };
 
 
-return <>      {true && (
-        <>
+return <>
           {myTeam && isTradeWindow && (
             <form className="arena-card trade-composer-card" onSubmit={handleProposeSwap}>
               <div className="trade-composer-head">
@@ -293,8 +292,6 @@ return <>      {true && (
             )}
           </div>
           {pendingSwaps.filter(s=>!mineOnly||s.fromTeamCode===myTeam?.code||s.toTeamCode===myTeam?.code).length>limit&&<button type="button" className="secondary-button" onClick={()=>setLimit(n=>n+24)}>Show more proposals</button>}
-        </>
-      )}
 
       {draftReview&&myTeam&&(()=>{
         const impact=swapImpact(room,draftReview.fromTeamCode,draftReview.toTeamCode,draftReview.fromPlayerId,draftReview.toPlayerId,draftReview.cashDeltaLakh??0);
