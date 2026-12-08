@@ -39,6 +39,9 @@ test("Cloudflare adapter scopes requests, supplies short-lived TURN credentials 
   assert.ok(calls.slice(1).every(c=>c.authorization==="Bearer sfu-secret"&&c.url.startsWith("https://rtc.live.cloudflare.com/v1/apps/app/")));
   assert.equal(calls.find(c=>c.body?.tracks?.[0]?.location==="remote")?.body.tracks[0].sessionId,pub.ref.sessionId);
   assert.equal(calls.at(-1)?.body.force,true);
+  await provider.revokeIce(await provider.ice(true));
+  assert.ok(calls.at(-1)?.url.endsWith("/credentials/temporary/revoke"));
+  assert.equal(calls.at(-1)?.authorization,"Bearer turn-secret");
 });
 
 test("voice socket lifecycle: room authorization, spectator restriction, private calls, host moderation and cleanup",async(t)=>{
@@ -88,7 +91,10 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
   assert.equal((await rpc(spectator,"publish",{description:offer,mid:"0"})).ok,false);
   assert.equal((await rpc(peer,"moderate",{target:host.id,mode:"mute"})).ok,false);
   const published=roster(peer,d=>d.members.some((m:any)=>m.id===host.id&&m.publishing));
-  assert.equal((await rpc(host,"publish",{description:offer,mid:"0"})).ok,true);
+  const pendingPub=await rpc(host,"publish",{description:offer,mid:"0"});
+  assert.equal(pendingPub.ok,true);
+  assert.equal((await rpc(peer,"subscribe",{target:host.id,publicationId:pendingPub.publicationId})).ok,false);
+  assert.equal((await rpc(host,"publish-ready",{publicationId:pendingPub.publicationId})).ok,true);
   const publicationId=(await published).members.find((m:any)=>m.id===host.id).publicationId;
   assert.equal((await rpc(outsider,"subscribe",{target:host.id,publicationId})).ok,false);
   assert.equal((await rpc(peer,"subscribe",{target:host.id,publicationId:"stale"})).ok,false);
@@ -103,7 +109,8 @@ test("voice socket lifecycle: room authorization, spectator restriction, private
   assert.equal((await rpc(peer,"accept",{id:invite.id})).ok,true);
   const privateRoster=await rpc(host,"init");assert.equal(privateRoster.members.length,2);assert.ok(privateRoster.channel.startsWith("private:"));
   const pubPrivate=roster(peer,d=>d.members.some((m:any)=>m.id===host.id&&m.publishing));
-  await rpc(host,"publish",{description:offer,mid:"0"});
+  const privatePub=await rpc(host,"publish",{description:offer,mid:"0"});
+  assert.equal((await rpc(host,"publish-ready",{publicationId:privatePub.publicationId})).ok,true);
   const privId=(await pubPrivate).members.find((m:any)=>m.id===host.id).publicationId;
   assert.equal((await rpc(third,"subscribe",{target:host.id,publicationId:privId})).ok,false);
   await rpc(host,"moderate",{target:peer.id,mode:"mute"});
