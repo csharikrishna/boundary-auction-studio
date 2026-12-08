@@ -1,0 +1,85 @@
+import type {
+  BidTickDelta,
+  ChatMessage,
+  LotStateDelta,
+  Player,
+  PresenceDelta,
+  Purchase,
+  RoomState,
+} from "../types.js";
+
+export const IDLE_ROOM_TTL_MS = 10 * 60 * 1000;
+export const EMPTY_AI_PAUSE_MS = 30 * 1000;
+export const MAX_ACTIVE_ROOMS = 250;
+
+export interface PersistedRoomSnapshot {
+  state: RoomState;
+  purchases: Purchase[];
+  unsoldIndices: number[];
+  totalBids: number;
+  queue?: Player[];
+  aiValuation?: number;
+  passcodeHash?: string;
+}
+
+export interface EngineAuditEvent {
+  roomId: string;
+  version: number;
+  eventType: string;
+  actorSeat: string | null;
+  payload: Record<string, unknown>;
+  snapshot?: PersistedRoomSnapshot;
+}
+
+export interface PreparedBid<T> {
+  result: T;
+  beforeVersion: number;
+  snapshot: PersistedRoomSnapshot;
+  state: RoomState;
+  delta: BidTickDelta;
+  events: EngineAuditEvent[];
+  aiNextActionAt: number | undefined;
+}
+
+export interface PreparedGeneral<T> {
+  roomId: string;
+  result: T;
+  beforeVersion: number;
+  snapshot: PersistedRoomSnapshot | null;
+  stagedState?: RoomState;
+  stagedPurchases?: Purchase[];
+  stagedUnsold?: number[];
+  stagedTotalBids?: number;
+  stagedQueue?: Player[];
+  stagedAiValuation?: number;
+  stagedAiNextActionAt?: number;
+  stagedLastActivityAt?: number;
+  stagedLastDisconnectAt?: number;
+  stagedRoomCreatedAt?: number;
+  stagedPasscodeHash?: string;
+  stagedPoolDigest?: string;
+  events: EngineAuditEvent[];
+  chats: Array<{ roomId: string; msg: ChatMessage }>;
+  purchases: Array<{ roomId: string; purchase: Purchase }>;
+  webhooks: Array<{ event: string; summary: string; data: Record<string, unknown>; url: string }>;
+  bidDelta?: BidTickDelta;
+  lotDeltas: LotStateDelta[];
+  presenceDeltas: PresenceDelta[];
+  shouldPublish: boolean;
+  broadcastUpdate: boolean;
+  createdPersist?: PersistedRoomSnapshot | null;
+}
+
+export interface StagedGeneralBuffer {
+  roomId: string;
+  events: EngineAuditEvent[];
+  chats: Array<{ roomId: string; msg: ChatMessage }>;
+  purchases: Array<{ roomId: string; purchase: Purchase }>;
+  webhooks: Array<{ event: string; summary: string; data: Record<string, unknown>; url: string }>;
+  bidDelta?: BidTickDelta;
+  lotDeltas: LotStateDelta[];
+  presenceDeltas: PresenceDelta[];
+  shouldPublish: boolean;
+  broadcastUpdate: boolean;
+  createdPersist?: PersistedRoomSnapshot | null;
+}
