@@ -224,6 +224,7 @@ let io: Server;
 const resourceMonitor = new ResourceMonitor(
   () => ({ activeRooms: engine.listRoomIds().length, activeSockets: io?.engine?.clientsCount || 0 }),
   Boolean(env.cdnBaseUrl),
+  () => supabase.outboundBodyBytes?.() ?? 0,
 );
 app.use(resourceMonitor.middleware());
 app.use((_req, res, next) => {
