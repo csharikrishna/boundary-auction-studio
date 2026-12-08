@@ -67,6 +67,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
     emitWsOrRest,
     normalizedRoomId,
     spectatorCount,
+    handleRevokeParticipant,
   } = ctrl;
 
   const [audioReady, setAudioReady] = useState(false);
@@ -160,10 +161,23 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
                     {p.isHost && <span className="roster-tag host">Host</span>}
                     {p.isYou && <span className="roster-tag you">You</span>}
                   </div>
-                  <span className={`roster-presence ${p.connected ? "online" : "away"}`}>
-                    <i />
-                    {p.connected ? "Online" : "Away"}
-                  </span>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <span className={`roster-presence ${p.connected ? "online" : "away"}`}>
+                      <i />
+                      {p.connected ? "Online" : "Away"}
+                    </span>
+                    {isHost && !p.isYou && !p.connected && (
+                      <button
+                        type="button"
+                        className="roster-free-btn"
+                        disabled={busy}
+                        onClick={() => void handleRevokeParticipant(p.id, p.name)}
+                        title={`Release ${p.teamCode} so another player can take over`}
+                      >
+                        Free Seat
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

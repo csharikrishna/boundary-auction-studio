@@ -183,7 +183,15 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                         <TeamLogo code={team.code} team={team} size="sm" rounded="square" />
                         <div className="team-pick-copy">
                           <strong>{team.code}</strong>
-                          <small>{taken ? team.ownerName : isLiveVisitor ? `${formatMoney(displayPurseLakh)} · Open` : meta.shortName}</small>
+                          <small>
+                            {taken
+                              ? team.ownerName
+                              : isLiveVisitor
+                                ? team.spentLakh > 0 || team.squad.length > 0
+                                  ? `${formatMoney(displayPurseLakh)} · ${team.squad.length} pl`
+                                  : `${formatMoney(displayPurseLakh)} · Open`
+                                : meta.shortName}
+                          </small>
                         </div>
                       </button>
                     );

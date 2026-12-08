@@ -116,19 +116,12 @@ export function revokeRoomParticipant(
     if (team.ownerParticipantId === target.id) {
       invalidateTeamTrades(state, team.code);
       team.ownerParticipantId = null;
-      if (state.status === "waiting") {
-        team.ownerName = null;
-        team.isAiControlled = Boolean(state.settings.aiBotsEnabled);
-      }
+      team.ownerName = null;
+      team.isAiControlled = Boolean(state.settings.aiBotsEnabled);
     }
   }
 
-  if (state.status === "waiting") {
-    participants.splice(targetIndex, 1);
-  } else {
-    target.connected = false;
-    target.isHost = false;
-  }
+  participants.splice(targetIndex, 1);
 
   const systemMessages: string[] = [];
   if (wasHost) {
