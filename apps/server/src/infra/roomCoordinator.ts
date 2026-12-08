@@ -214,7 +214,10 @@ export class RoomCoordinator {
       if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
       // Shared recovery barrier: a different node must not overwrite a committed trade
       // if its original worker crashed before advancing the Redis snapshot.
-      const pending=await this.deps.cache.getPendingTrade?.<PersistedRoomSnapshot>(id);
+      const sharedRead = !opts?.skipPreRead && this.deps.cache.readRoomForMutation
+        ? await this.deps.cache.readRoomForMutation<PersistedRoomSnapshot>(id, this.deps.engine.getRoomVersion(id))
+        : undefined;
+      const pending = sharedRead ? sharedRead.pending : await this.deps.cache.getPendingTrade?.<PersistedRoomSnapshot>(id);
       if(pending){
         const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
         if(!isDeepStrictEqual(stored,pending))throw new Error("Trade outcome is uncertain. Room requires storage recovery before further mutations.");
@@ -228,7 +231,7 @@ export class RoomCoordinator {
       if (!opts?.skipPreRead) {
         const key=`boundary:room:${id}`;
         const localVersion=this.deps.engine.getRoomVersion(id);
-        const sharedSnap=this.deps.cache.getRoomSnapshotIfNewer
+        const sharedSnap=sharedRead && !pending ? sharedRead.snapshot : this.deps.cache.getRoomSnapshotIfNewer
           ? await this.deps.cache.getRoomSnapshotIfNewer<PersistedRoomSnapshot>(key,localVersion)
           : this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(key) : await this.deps.cache.getJson<PersistedRoomSnapshot>(key);
         if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
