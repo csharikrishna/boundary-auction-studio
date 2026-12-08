@@ -29,7 +29,27 @@ export interface CacheClient {
 
 /** Creates a Redis-backed JSON cache when REDIS_URL is configured, degrading safely to an in-memory TTL store. */
 export async function createCacheClient(redisUrl: string): Promise<CacheClient> {
-  const memoryFallback = new Map<string, { raw: string; expiresAt: number }>();
+  const memoryFallback = new Map<string, { raw: string; expiresAt: number; bytes: number }>();
+  // Redis-backed fallback copies are disposable; memory-only room snapshots are not.
+  const configuredBudget = Number(process.env.LOCAL_CACHE_MAX_BYTES ?? 32 * 1024 * 1024);
+  const cacheBudget = Number.isSafeInteger(configuredBudget) && configuredBudget > 0
+    ? Math.min(configuredBudget, 96 * 1024 * 1024) : 32 * 1024 * 1024;
+  let disposableBytes = 0;
+  let disposableCount = 0;
+  const protectedRoom = (key: string) => !redisUrl && key.startsWith("boundary:room:");
+  const memDelete = (key: string) => {
+    const entry = memoryFallback.get(key);
+    if (!entry) return;
+    if (!protectedRoom(key)) { disposableBytes -= entry.bytes; disposableCount--; }
+    memoryFallback.delete(key);
+  };
+  const sweepExpired = () => {
+    const now = Date.now();
+    for (const [key, entry] of memoryFallback) if (entry.expiresAt && entry.expiresAt <= now) memDelete(key);
+    for (const [key, value] of localLocks) if (value.until <= now) localLocks.delete(key);
+    for (const [key, value] of windows) if (value.until <= now) windows.delete(key);
+    for (const [key, expiry] of localRevoked) if (expiry <= now) localRevoked.delete(key);
+  };
   const windows = new Map<string, {count:number; until:number}>();
   const localLocks = new Map<string, { owner: string; until: number }>();
   const pendingTrades=new Map<string,string>();
@@ -85,26 +105,36 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     const entry = memoryFallback.get(key);
     if (!entry) return null;
     if (entry.expiresAt > 0 && Date.now() > entry.expiresAt) {
-      memoryFallback.delete(key);
+      memDelete(key);
       return null;
     }
     try {
-      return JSON.parse(entry.raw) as T;
+      const value = JSON.parse(entry.raw) as T;
+      memoryFallback.delete(key);
+      memoryFallback.set(key, entry);
+      return value;
     } catch {
       return null;
     }
   };
 
   const memSetRaw = (key: string, raw: string, ttlSeconds = 300) => {
-    if (!memoryFallback.has(key) && memoryFallback.size >= 500) {
-      const oldestKey = memoryFallback.keys().next().value;
-      if (oldestKey) memoryFallback.delete(oldestKey);
+    memDelete(key);
+    // Approximate JS string storage conservatively, including per-entry overhead.
+    const bytes = 2 * (key.length + raw.length) + 128;
+    if (!protectedRoom(key)) {
+      if (bytes > cacheBudget) return;
+      if (disposableBytes + bytes > cacheBudget || disposableCount >= 500) sweepExpired();
+      for (const oldestKey of memoryFallback.keys()) {
+        if (disposableBytes + bytes <= cacheBudget && disposableCount < 500) break;
+        if (!protectedRoom(oldestKey)) memDelete(oldestKey);
+      }
+      disposableBytes += bytes;
+      disposableCount++;
     }
-    memoryFallback.set(key, {
-      raw,
-      expiresAt: ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : 0,
-    });
+    memoryFallback.set(key, { raw, bytes, expiresAt: ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : 0 });
   };
+  const sweepTimer = setInterval(sweepExpired, 60_000).unref();
 
   const memSet=(key:string,value:unknown,ttlSeconds=300)=>memSetRaw(key,JSON.stringify(value),ttlSeconds);
 
@@ -122,7 +152,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         memSet(key, value, ttlSeconds);
       },
       async del(key: string) {
-        memoryFallback.delete(key);
+        memDelete(key);
       },
       async consumeRateLimit(key,max,windowMs) { return localLimit(key,max,windowMs); },
       async acquireLock(key, ownerToken, ttlMs) { return localAcquire(key, ownerToken, ttlMs, false); },
@@ -139,7 +169,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         return true;
       },
       async close() {
+        clearInterval(sweepTimer);
         memoryFallback.clear();
+        disposableBytes = 0;
+        disposableCount = 0;
         windows.clear();
         localLocks.clear();
         pendingTrades.clear();
@@ -216,10 +249,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       if (ready && client.status === "ready") {
         try {
           const raw = await client.get(key);
-          if (raw) {
-            const remote = JSON.parse(raw) as T;
-            return remote;
-          }
+          if (raw !== null) return JSON.parse(raw) as T;
+          // A confirmed Redis miss must not resurrect a deleted shared room.
+          memDelete(key);
+          return null;
         } catch { /* fall back to local memory cache */ }
       }
       return memGet<T>(key);
@@ -239,7 +272,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       }
     },
     async del(key: string) {
-      memoryFallback.delete(key);
+      memDelete(key);
       if (ready && client.status === "ready") {
         try {
           await client.del(key);
@@ -350,7 +383,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       }
     },
     async close() {
-      memoryFallback.clear();
+      clearInterval(sweepTimer);
+        memoryFallback.clear();
+        disposableBytes = 0;
+        disposableCount = 0;
       windows.clear();
       localLocks.clear();
       localRevoked.clear();
