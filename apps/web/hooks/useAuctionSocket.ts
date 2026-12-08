@@ -249,6 +249,10 @@ export function useAuctionSocket({
         return { ...prev, chat: [...existing, msg].slice(-60) };
       });
     });
+    socket.on("room:spectators", (payload: { roomId?: string; spectatorCount?: number }) => {
+      if (payload?.roomId !== normalizedRoomId || typeof payload.spectatorCount !== "number") return;
+      setRoom((prev) => (prev && prev.roomId === normalizedRoomId ? { ...prev, spectatorCount: payload.spectatorCount } : prev));
+    });
     socket.on("room:error", (err: { message?: string; revoked?: boolean }) => {
       if (err?.revoked) {
         onSessionRevokedRef.current?.(err.message || "Your session was revoked.");

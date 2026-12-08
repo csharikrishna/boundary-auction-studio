@@ -361,6 +361,7 @@ export type RoomState = {
   teams: Franchise[];
   participants?: RoomParticipant[];
   hostParticipantId?: string | null;
+  spectatorCount?: number;
   viewerSeatId?: string | null;
   /** Returned only to the joining client; never broadcast. */
   participantCredential?: string;

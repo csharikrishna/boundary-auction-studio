@@ -73,6 +73,24 @@ export function registerSocketGateway(
   });
 
   const presence = new Map<string, Set<string>>();
+  const spectators = new Map<string, Set<string>>();
+  const emitSpectators = (roomId: string) => {
+    io.to(roomId).emit("room:spectators", { roomId, spectatorCount: spectators.get(roomId)?.size || 0 });
+  };
+  const trackSpectator = (roomId: string, socketId: string) => {
+    const set = spectators.get(roomId) || new Set<string>();
+    if (!set.has(socketId)) {
+      set.add(socketId);
+      spectators.set(roomId, set);
+      emitSpectators(roomId);
+    }
+  };
+  const untrackSpectator = (roomId: string, socketId: string) => {
+    const set = spectators.get(roomId);
+    if (!set?.delete(socketId)) return;
+    if (!set.size) spectators.delete(roomId);
+    emitSpectators(roomId);
+  };
   const participantWindows = new Map<string,{count:number;until:number}>();
   function allowParticipant(key:string):boolean {
     const now=Date.now();let entry=participantWindows.get(key);
@@ -114,6 +132,8 @@ export function registerSocketGateway(
           presence.delete(key);
           setPresence(boundRoomId,boundParticipantId,false);
         }
+      } else {
+        untrackSpectator(boundRoomId, socket.id);
       }
       void socket.leave(boundRoomId);
       boundRoomId = "";
@@ -166,13 +186,16 @@ export function registerSocketGateway(
         await socket.join(roomId);
         if (generation !== joinGeneration || !socket.connected) return;
         if (participantId) {
+          untrackSpectator(state.roomId, socket.id);
           const key = presenceKey(roomId, participantId);
           const sockets = presence.get(key) || new Set<string>();
           sockets.add(socket.id);
           presence.set(key, sockets);
           setPresence(roomId,participantId,true);
+        } else {
+          trackSpectator(state.roomId, socket.id);
         }
-        socket.emit("room:state", engine.getState(state.roomId, participantId || undefined));
+        socket.emit("room:state", { ...engine.getState(state.roomId, participantId || undefined), spectatorCount: spectators.get(state.roomId)?.size || 0 });
         ack?.({ ok: true, viewerSeatId: engine.getSeatId(participantId) });
       } catch (error) {
         const msg = getErrorMessage(error);

@@ -657,7 +657,7 @@ export function useAuctionRoom(roomId: string) {
     fetchRoomSnapshot, loadRoomPool, openFullPool, myParticipant, myTeam, isHost, teamLookup,
     shareUrl, copyText, shareWhatsApp, handleJoinTeam, handleSignOutSession, handleRevokeParticipant, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
     handleBid, sendChat, auction, nextBidLakh, incrementLabel, myOverseas, maxSafeBidLakh,
-    liveStats, showMobileDock, isLeadingBid, bidBlockReason, claimedCount, leadingTeamObj,
+    liveStats, showMobileDock, isLeadingBid, bidBlockReason, claimedCount, spectatorCount: room?.spectatorCount ?? 0, leadingTeamObj,
     leadingMeta, myMeta, feedItems, activePlayer, nextUpPlayer, nextUpImg, managerInitials,
   };
 }

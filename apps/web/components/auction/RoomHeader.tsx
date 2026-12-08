@@ -8,6 +8,7 @@ import {
   Award,
   Check,
   Copy,
+  Eye,
   Flag,
   Layers,
   List,
@@ -25,6 +26,7 @@ import {
   Volume2,
   VolumeX,
   Wallet,
+  X,
 } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
@@ -64,9 +66,11 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
     busy,
     emitWsOrRest,
     normalizedRoomId,
+    spectatorCount,
   } = ctrl;
 
   const [audioReady, setAudioReady] = useState(false);
+  const [rosterOpen, setRosterOpen] = useState(false);
   useEffect(() => subscribeAudioState(setAudioReady), []);
   const handleSoundToggle = () => {
     if (!muted && !audioReady) {
@@ -78,6 +82,122 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
   };
 
   if (!room) return null;
+
+  const teamByCode = new Map(room.teams.map((t) => [t.code, t]));
+  const realPlayers = (room.participants || []).length
+    ? (room.participants || []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        teamCode: p.teamCode,
+        color: teamByCode.get(p.teamCode)?.color || "#38bdf8",
+        connected: p.connected,
+        isHost: room.hostParticipantId === p.id,
+        isYou: myParticipant?.id === p.id,
+      }))
+    : room.teams
+        .filter((t) => Boolean(t.ownerParticipantId))
+        .map((t) => ({
+          id: t.ownerParticipantId || t.code,
+          name: t.ownerName || t.code,
+          teamCode: t.code,
+          color: t.color,
+          connected: true,
+          isHost: room.hostParticipantId === t.ownerParticipantId,
+          isYou: myParticipant?.teamCode === t.code,
+        }));
+  const onlineHumans = realPlayers.filter((p) => p.connected).length;
+  const openTeams = room.teams.filter((t) => !t.ownerParticipantId);
+
+  const rosterModal = rosterOpen ? (
+    <div
+      className="live-entry-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="room-roster-title"
+      onClick={() => setRosterOpen(false)}
+    >
+      <div className="roster-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="roster-modal-head">
+          <div>
+            <span className="spectator-live-pill">ROOM {room.roomId}</span>
+            <h2 id="room-roster-title">Live Room Roster</h2>
+          </div>
+          <button type="button" className="roster-close-btn" onClick={() => setRosterOpen(false)} aria-label="Close roster">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="roster-kpi-row">
+          <div className="roster-kpi">
+            <span>Playing</span>
+            <strong>{claimedCount} / {room.teams.length}</strong>
+          </div>
+          <div className="roster-kpi">
+            <span>Real Players</span>
+            <strong>{realPlayers.length}</strong>
+            <small>{onlineHumans} online</small>
+          </div>
+          <div className="roster-kpi">
+            <span>Spectators</span>
+            <strong>{spectatorCount}</strong>
+            <small>watching</small>
+          </div>
+        </div>
+
+        <div className="roster-section">
+          <h3>Real Human Managers ({realPlayers.length})</h3>
+          {realPlayers.length === 0 ? (
+            <p className="roster-empty">No human managers have claimed a franchise yet.</p>
+          ) : (
+            <ul className="roster-list">
+              {realPlayers.map((p) => (
+                <li key={p.id} className="roster-row">
+                  <div className="roster-player-id">
+                    <span className="roster-team-badge" style={{ background: p.color }}>
+                      {p.teamCode}
+                    </span>
+                    <span className="roster-player-name">{p.name}</span>
+                    {p.isHost && <span className="roster-tag host">Host</span>}
+                    {p.isYou && <span className="roster-tag you">You</span>}
+                  </div>
+                  <span className={`roster-presence ${p.connected ? "online" : "away"}`}>
+                    <i />
+                    {p.connected ? "Online" : "Away"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="roster-section">
+          <h3>
+            <Eye size={13} /> Spectators ({spectatorCount})
+          </h3>
+          <p className="roster-empty">
+            {spectatorCount === 0
+              ? "No spectators currently watching."
+              : `${spectatorCount} ${spectatorCount === 1 ? "person" : "people"} watching live${!myParticipant ? " (including you)" : ""}.`}
+          </p>
+        </div>
+
+        {openTeams.length > 0 && (
+          <div className="roster-section">
+            <h3>
+              {room.settings.aiBotsEnabled ? `AI-Controlled Seats (${openTeams.length})` : `Open Seats (${openTeams.length})`}
+            </h3>
+            <div className="roster-open-chips">
+              {openTeams.map((t) => (
+                <span key={t.code} className="roster-open-chip">
+                  {t.code}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  ) : null;
 
   if (variant === "desktop") {
     return (
@@ -207,13 +327,18 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
               <strong>{room.roomId}</strong>
             </button>
 
-            <span className="desk-meta-chip" title="Claimed franchises">
+            <button
+              type="button"
+              className="desk-meta-chip desk-roster-btn"
+              onClick={() => setRosterOpen(true)}
+              title="View playing managers & spectators"
+            >
               <span className={`live-dot ${connected ? "on" : "off"}`} />
               <Users size={13} />
               <strong>
                 {claimedCount} / {room.teams.length}
               </strong>
-            </span>
+            </button>
 
             <button
               type="button"
@@ -357,6 +482,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
             )}
           </section>
         )}
+        {rosterModal}
       </>
     );
   }
@@ -418,10 +544,15 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
             <strong>{room.roomId}</strong>
           </button>
           <span className="ribbon-divider" />
-          <span className="ribbon-managers" title="Connected managers">
+          <button
+            type="button"
+            className="ribbon-managers ribbon-roster-btn"
+            onClick={() => setRosterOpen(true)}
+            title="Tap to see players & spectators"
+          >
             <span className={`live-dot ${connected ? "on" : "off"}`} />
             <Users size={13} /> <b>{claimedCount}</b> / {room.teams.length}
-          </span>
+          </button>
           {room.lastLot && (
             <span className="last-lot-ticker" title="Last resolved lot">
               <b>Last Lot:</b> {room.lastLot.playerName}{" "}
@@ -455,6 +586,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
           </button>
         </div>
       </div>
+      {rosterModal}
     </header>
   );
 }
