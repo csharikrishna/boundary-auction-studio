@@ -163,6 +163,34 @@ export function registerSocketGateway(
       }
     });
 
+    // A resync is a read of the already-authorized binding, not another presence join.
+    let resyncInFlight = false;
+    const resyncTimestamps: number[] = [];
+    socket.on("room:resync", async (_payload: { roomId?: string }, ack?: SocketAck) => {
+      const room = boundRoomId, pid = boundParticipantId, generation = joinGeneration;
+      if (!room || resyncInFlight || !allowBurst(resyncTimestamps, 5, 10000)) {
+        ack?.({ ok: false, error: "Room resynchronization unavailable; retry shortly." });
+        return;
+      }
+      resyncInFlight = true;
+      try {
+        const read = async () => {
+          if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
+          if (pid && coordinator && await coordinator.isTokenRevoked(pid)) throw new Error("Session revoked.");
+          if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
+          return engine.getState(room, pid || undefined);
+        };
+        const state = coordinator ? await coordinator.withRoomMutation(room, read) : await read();
+        if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) return;
+        socket.emit("room:state", state);
+        ack?.({ ok: true });
+      } catch (error) {
+        ack?.({ ok: false, error: getErrorMessage(error) });
+      } finally {
+        resyncInFlight = false;
+      }
+    });
+
     const runWsAction = (fn: () => void, ack?: SocketAck,trade=false) => {
       const room=boundRoomId,pid=boundParticipantId,generation=joinGeneration;
       const checkBinding=()=>{if(!room||!pid||room!==boundRoomId||pid!==boundParticipantId||generation!==joinGeneration||!socket.connected)throw new Error("Socket room or session changed.");};
