@@ -5,6 +5,24 @@ let unlocked = false;
 let unlockListenersAttached = false;
 let lastBidSoundMs = 0;
 let lastTickSoundMs = 0;
+const stateListeners = new Set<(ready: boolean) => void>();
+
+function notifyAudioState() {
+  const ready = isAudioUnlocked();
+  for (const cb of stateListeners) cb(ready);
+}
+
+export function isAudioUnlocked(): boolean {
+  return unlocked || Boolean(audioCtx && audioCtx.state === "running");
+}
+
+export function subscribeAudioState(cb: (ready: boolean) => void): () => void {
+  stateListeners.add(cb);
+  cb(isAudioUnlocked());
+  return () => {
+    stateListeners.delete(cb);
+  };
+}
 
 function getAudioCtor(): (typeof AudioContext) | null {
   if (typeof window === "undefined") return null;
@@ -18,22 +36,45 @@ function getAudioCtor(): (typeof AudioContext) | null {
 function getCtx(): AudioContext | null {
   const Ctor = getAudioCtor();
   if (!Ctor) return null;
-  if (!audioCtx) audioCtx = new Ctor();
+  if (!audioCtx) {
+    audioCtx = new Ctor();
+    audioCtx.onstatechange = () => {
+      if (audioCtx?.state === "running") unlocked = true;
+      notifyAudioState();
+    };
+  }
   return audioCtx;
+}
+
+function warmUpSilentPulse(ctx: AudioContext) {
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    /* ignore */
+  }
 }
 
 export function unlockAuctionAudio(): void {
   const ctx = getCtx();
   if (!ctx) return;
+  warmUpSilentPulse(ctx);
   if (ctx.state === "suspended") {
     void ctx
       .resume()
       .then(() => {
-        unlocked = true;
+        if (ctx.state === "running") {
+          unlocked = true;
+          notifyAudioState();
+        }
       })
       .catch(() => {});
   } else if (ctx.state === "running") {
     unlocked = true;
+    notifyAudioState();
   }
 }
 
@@ -41,23 +82,29 @@ export function attachAudioUnlockListeners(): () => void {
   if (typeof window === "undefined" || unlockListenersAttached) return () => {};
   unlockListenersAttached = true;
 
-  const handler = () => {
-    unlockAuctionAudio();
-    if (audioCtx && audioCtx.state === "running") {
-      window.removeEventListener("pointerdown", handler);
-      window.removeEventListener("keydown", handler);
-      unlockListenersAttached = false;
-    }
-  };
-
-  window.addEventListener("pointerdown", handler, { passive: true });
-  window.addEventListener("keydown", handler, { passive: true });
-
-  return () => {
-    window.removeEventListener("pointerdown", handler);
-    window.removeEventListener("keydown", handler);
+  const events = ["pointerdown", "touchstart", "click", "keydown"] as const;
+  const detach = () => {
+    for (const ev of events) window.removeEventListener(ev, handler);
     unlockListenersAttached = false;
   };
+  const handler = () => {
+    unlockAuctionAudio();
+    if (audioCtx?.state === "running") {
+      detach();
+      return;
+    }
+    void audioCtx?.resume().then(() => {
+      if (audioCtx?.state === "running") {
+        unlocked = true;
+        notifyAudioState();
+        detach();
+      }
+    }).catch(() => {});
+  };
+
+  for (const ev of events) window.addEventListener(ev, handler, { passive: true });
+
+  return detach;
 }
 
 function scheduleTone(

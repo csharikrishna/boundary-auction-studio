@@ -77,3 +77,8 @@ create or replace function public.is_auction_room_expired(p_room_id text) return
 $$;
 revoke all on function public.is_auction_room_expired(text) from public,anon,authenticated;
 grant execute on function public.is_auction_room_expired(text) to service_role;
+
+-- Performance tuning indexes for checkpoint recovery, room status monitoring, and revocation preload.
+create index if not exists idx_auction_room_events_checkpoints on public.auction_room_events(room_id, version desc, id desc) where snapshot_json is not null;
+create index if not exists idx_revoked_sessions_expires on public.revoked_participant_sessions(expires_at desc);
+create index if not exists idx_auction_rooms_status_updated on public.auction_rooms(status, updated_at desc);
