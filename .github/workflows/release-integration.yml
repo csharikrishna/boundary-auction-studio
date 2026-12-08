@@ -97,6 +97,12 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        voice-ui: ["false", "true"]
+    env:
+      NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE: ${{ matrix.voice-ui }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -119,7 +125,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: release-browser-qa
+          name: release-browser-qa-voice-${{ matrix.voice-ui }}
           path: release-browser/
 
   redis:
