@@ -4,7 +4,7 @@ import { verifyParticipantCredential, verifyRoomAccessToken, getParticipantToken
 import type { AuctionEngine } from "../auction/engine.js";
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
-import { audioDescription, CloudflareVoiceProvider, type MediaRef, type VoiceProvider } from "./provider.js";
+import { audioDescription, CloudflareVoiceProvider, type MediaRef, type Description, type VoiceProvider } from "./provider.js";
 
 type Person = { seat: string; name: string; team: string; host: boolean };
 type Member = {
@@ -64,7 +64,7 @@ export function registerVoiceGateway(io: Server, deps: {
       const group = groups.get(p.channel) ?? []; group.push(p); groups.set(p.channel,group);
     }
     for (const [channel,group] of groups) {
-      const payload = { channel, members: roster(group[0]) };
+      const payload = { channel, members: group.map(p => ({id:p.socket.id,...p.person,publishing:Boolean(p.published && p.readyAt),publicationId:p.readyAt ? p.publicationId || "" : "",blocked:p.blocked})) };
       const raw = JSON.stringify(payload), key = room+":"+channel;
       if (lastRoster.get(key) === raw) continue;
       lastRoster.set(key,raw);
@@ -220,7 +220,7 @@ export function registerVoiceGateway(io: Server, deps: {
               if (!await closeBatch(removals.map(([,ref])=>ref))) throw new Error("Receiver closure unconfirmed.");
               for (const [id] of removals) { m.subscriptions.delete(id); m.subscriptionPublications.delete(id); }
               if (!current()) throw new Error("Voice channel changed.");
-              let description = null;
+              let description: Description | null = null;
               if (additions.length) {
                 const batch = await provider.addRemote(m.receiveSession ?? null, additions.map(([,d])=>d.source));
                 m.receiveSession = batch.sessionId;
