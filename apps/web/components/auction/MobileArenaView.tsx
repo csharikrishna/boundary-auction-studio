@@ -1,18 +1,23 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowLeftRight, Award, Gavel, Globe, Layers, List, MessageSquare, Settings as SettingsIcon, Share2, SlidersHorizontal, TrendingUp, Trophy, Users, Wallet } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { formatMoney, teamManagerLabel } from "../../lib/teams";
-import { AuctionAnalyticsPanel } from "./AuctionAnalyticsPanel";
 import { ActivityChatPanel } from "./ActivityChatPanel";
 import {AuctionTimerCircle} from "../AuctionTimer";
 import { MobileStageCard } from "./MobileStageCard";
-import { PoolBrowserPanel } from "./PoolBrowserPanel";
 import { RoomHeader } from "./RoomHeader";
-import { LeaderboardPanel, SettingsPanel, SquadsPanel, TeamsOverviewPanel } from "./SquadsAndTeamsPanel";
-import { TradeDeskPanel } from "./TradeDeskPanel";
 import { WaitingLobbySection } from "./WaitingLobbySection";
+
+const PoolBrowserPanel = dynamic(() => import("./PoolBrowserPanel").then((m) => m.PoolBrowserPanel), { ssr: false });
+const TradeDeskPanel = dynamic(() => import("./TradeDeskPanel").then((m) => m.TradeDeskPanel), { ssr: false });
+const AuctionAnalyticsPanel = dynamic(() => import("./AuctionAnalyticsPanel").then((m) => m.AuctionAnalyticsPanel), { ssr: false });
+const SquadsPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.SquadsPanel), { ssr: false });
+const TeamsOverviewPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.TeamsOverviewPanel), { ssr: false });
+const LeaderboardPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.LeaderboardPanel), { ssr: false });
+const SettingsPanel = dynamic(() => import("./SquadsAndTeamsPanel").then((m) => m.SettingsPanel), { ssr: false });
 
 export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
   const {

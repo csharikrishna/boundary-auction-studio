@@ -48,7 +48,20 @@ export function computeRoomStats(
   };
 }
 
-export type PoolQueryOptions={status?:string;category?:string;q?:string;sortBy?:string;limit?:number;offset?:number;set?:string;origin?:string;ids?:string[]};
+export type PoolQueryOptions={status?:string;category?:string;q?:string;sortBy?:string;limit?:number;offset?:number;set?:string;origin?:string;capped?:string;ids?:string[]};
+
+const playerMetaCache = new WeakMap<Player, { search: string; mask: number }>();
+function getPlayerMeta(player: Player): { search: string; mask: number } {
+  let cached = playerMetaCache.get(player);
+  if (!cached) {
+    cached = {
+      search: `${player.name}\0${player.set}\0${player.country}\0${player.specialization || ""}`.toLowerCase(),
+      mask: poolCategoryMask(player),
+    };
+    playerMetaCache.set(player, cached);
+  }
+  return cached;
+}
 
 /** Auction-order queries scan once and retain only the requested page; other sorts retain matches. */
 export function queryRoomPool(
@@ -72,6 +85,7 @@ export function queryRoomPool(
   const sorted= ["base-desc","base-asc","name","matches"].includes(sortBy);
   const setFilter=opts.set??"";
   const origin=opts.origin??"all";
+  const cappedFilter=String(opts.capped||"all").toLowerCase();
   const ids=opts.ids!==undefined?new Set(opts.ids):null;
   const categoryIndex=POOL_CATEGORIES.indexOf(category as typeof POOL_CATEGORIES[number]);
   const setStats=new Map<string,{name:string;total:number;pending:number;sold:number;unsold:number;firstLot:number;lastLot:number}>();
@@ -119,18 +133,13 @@ export function queryRoomPool(
             ? poolStatus === "unsold"
             : true;
 
-    if (!statusMatches || (setFilter&&player.set!==setFilter) || (origin==="overseas"&&!player.isOverseas)||(origin==="domestic"&&player.isOverseas)||(ids&&!ids.has(player.id)))continue;
-    if (
-      query &&
-      !player.name.toLowerCase().includes(query) &&
-      !player.set.toLowerCase().includes(query) &&
-      !player.country.toLowerCase().includes(query) &&
-      !(player.specialization || "").toLowerCase().includes(query)
-    ) {
+    if (!statusMatches || (setFilter&&player.set!==setFilter) || (origin==="overseas"&&!player.isOverseas)||(origin==="domestic"&&player.isOverseas)||(cappedFilter==="capped"&&!player.isCapped)||(cappedFilter==="uncapped"&&player.isCapped)||(ids&&!ids.has(player.id)))continue;
+    const meta = getPlayerMeta(player);
+    if (query && !meta.search.includes(query)) {
       continue;
     }
 
-    const mask=poolCategoryMask(player);
+    const mask = meta.mask;
     if(mask&1)batsmen++;if(mask&2)bowlers++;if(mask&4)allRounders++;if(mask&8)wicketkeepers++;if(mask&16)spin++;if(mask&32)pace++;
     if (categoryIndex<0 || (mask&(1<<categoryIndex))) {
       if(sorted||(total>=offset&&total<offset+limit))matched.push({player,poolStatus,bought});

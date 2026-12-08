@@ -472,38 +472,62 @@ export class AuctionEngine extends EventEmitter {
   }
 
   private sanitizePublicState(state: RoomState, viewerParticipantId?: string): RoomState {
-    const copy = structuredClone(state);
-    const seats=new Map<string,string|null>();
-    const seat=(id:string)=>{if(!seats.has(id))seats.set(id,this.getSeatId(id));return seats.get(id)??null;};
-    copy.serverNow = Date.now();
-    delete copy.settings.webhookUrl;
-    for(const listing of copy.transfers??[]){if(listing.agreement){listing.agreement.sellerSeat="";listing.agreement.buyerSeat="";}}
-    for(const swap of copy.swaps??[]){swap.fromSeat="";swap.toSeat="";}
-    copy.stats = this.buildRoomStats(state);
-    if (copy.hostParticipantId) {
-      copy.hostParticipantId = seat(copy.hostParticipantId);
-    }
-    for (const team of copy.teams) {
-      if (team.ownerParticipantId) {
-        team.ownerParticipantId = seat(team.ownerParticipantId);
-      }
-    }
-    if (copy.participants) {
-      for (const participant of copy.participants) {
-        participant.id = seat(participant.id) || participant.id;
-      }
-    }
-    if (copy.chat) {
-      for (const msg of copy.chat) {
-        if (!msg.isSystem && msg.senderId && msg.senderId !== "system") {
-          msg.senderId = seat(msg.senderId) || msg.senderId;
-        }
-      }
-    }
-    if (viewerParticipantId?.trim()) {
-      copy.viewerSeatId = seat(viewerParticipantId);
-    }
-    return copy;
+    const seats = new Map<string, string | null>();
+    const seat = (id: string) => {
+      if (!seats.has(id)) seats.set(id, this.getSeatId(id));
+      return seats.get(id) ?? null;
+    };
+    const settings = { ...state.settings };
+    delete settings.webhookUrl;
+
+    const teams = state.teams.map((t) => ({
+      ...t,
+      squad: [...t.squad],
+      ...(t.playingXI ? { playingXI: [...t.playingXI] } : {}),
+      ownerParticipantId: t.ownerParticipantId ? seat(t.ownerParticipantId) : null,
+    }));
+
+    const participants = state.participants
+      ? state.participants.map((p) => ({
+          ...p,
+          id: seat(p.id) || p.id,
+        }))
+      : undefined;
+
+    const chat = state.chat
+      ? state.chat.map((msg) =>
+          !msg.isSystem && msg.senderId && msg.senderId !== "system"
+            ? { ...msg, senderId: seat(msg.senderId) || msg.senderId }
+            : msg,
+        )
+      : undefined;
+
+    const transfers = state.transfers
+      ? state.transfers.map((listing) => ({
+          ...listing,
+          offers: listing.offers.map((o) => ({ ...o })),
+          ...(listing.agreement ? { agreement: { ...listing.agreement, sellerSeat: "", buyerSeat: "" } } : {}),
+        }))
+      : undefined;
+
+    const swaps = state.swaps
+      ? state.swaps.map((swap) => ({ ...swap, fromSeat: "", toSeat: "" }))
+      : undefined;
+
+    return {
+      ...state,
+      serverNow: Date.now(),
+      settings,
+      currentAuction: state.currentAuction ? { ...state.currentAuction } : null,
+      teams,
+      participants,
+      chat,
+      transfers,
+      swaps,
+      stats: this.buildRoomStats(state),
+      hostParticipantId: state.hostParticipantId ? seat(state.hostParticipantId) : null,
+      ...(viewerParticipantId?.trim() ? { viewerSeatId: seat(viewerParticipantId) } : {}),
+    };
   }
 
   getState(roomId: string, viewerParticipantId?: string): RoomState {
@@ -1272,8 +1296,8 @@ export class AuctionEngine extends EventEmitter {
     const limit = Math.min(24, Math.max(1, Math.trunc(Number(opts.limit) || 24)));
     const version = state.poolVersion || 1;
     const ids=opts.ids===undefined?undefined:[...new Set(opts.ids.slice(0,100))].sort();
-    const set=String(opts.set??"").slice(0,120),origin=String(opts.origin??"all");
-    const cacheKey = `${id}:${JSON.stringify([status,category,query,sortBy,offset,limit,set,origin,ids])}`;
+    const set=String(opts.set??"").slice(0,120),origin=String(opts.origin??"all"),capped=String(opts.capped??"all").toLowerCase();
+    const cacheKey = `${id}:${JSON.stringify([status,category,query,sortBy,offset,limit,set,origin,capped,ids])}`;
     const cached = this.poolResponseCache.get(cacheKey);
     if (cached && cached.version === version) {this.poolResponseCache.delete(cacheKey);this.poolResponseCache.set(cacheKey,cached);return cached.data;}
 
@@ -1282,7 +1306,7 @@ export class AuctionEngine extends EventEmitter {
       this.queues.get(id) || [],
       this.purchases.get(id) || [],
       this.unsold.get(id) || [],
-      { ...opts, q: query, sortBy, offset, limit,set,origin,ids },
+      { ...opts, q: query, sortBy, offset, limit,set,origin,capped,ids },
     );
     if (this.poolResponseCache.size >= 120) {
       const first = this.poolResponseCache.keys().next().value;

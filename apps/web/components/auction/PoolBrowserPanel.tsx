@@ -25,10 +25,11 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
     setPoolPage,
     watchlistIds,
     toggleWatchlist,
-    setDossierPlayer,poolSet,setPoolSet,poolOrigin,setPoolOrigin,shortlistOnly,setShortlistOnly,teamLookup,
+    setDossierPlayer,poolSet,setPoolSet,poolOrigin,setPoolOrigin,poolCapped,setPoolCapped,shortlistOnly,setShortlistOnly,teamLookup,
   } = ctrl;
 
   const [compareItems, setCompareItems] = useState<RoomPoolItem[]>([]);
+  const [setsExpanded, setSetsExpanded] = useState(false);
 
   if (!room) return null;
   const totalPages = poolData ? Math.max(1, Math.ceil(poolData.total / 24)) : 1;
@@ -37,6 +38,9 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const currentSet=room.currentAuction?.player.set??poolData?.currentSet;
   const nextSet=poolData?.nextSet??room.upcomingPlayers?.find(p=>p.set!==currentSet)?.set;
   const currentGroup=sets.find(s=>s.name===currentSet);
+  const currentDone = currentGroup ? currentGroup.sold + currentGroup.unsold : 0;
+  const currentTotal = currentGroup?.total ?? 0;
+  const currentPct = currentTotal > 0 ? Math.min(100, Math.round((currentDone / currentTotal) * 100)) : 0;
 
   const toggleCompare = (player: RoomPoolItem) => {
     setCompareItems((prev) => {
@@ -48,7 +52,68 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
 
   return (
     <section className="arena-card pool-browser-card" aria-label="Room player pool and pending list">
-      <div className="pool-set-overview"><div><small>Current auction set</small><strong>{currentSet??"Auction not started"}</strong>{currentGroup&&<span>{currentGroup.sold+currentGroup.unsold}/{currentGroup.total} completed · {currentGroup.pending} remaining</span>}</div><div><small>Upcoming different set</small><strong>{nextSet??"No further set in queue"}</strong></div><button type="button" className="secondary-button" disabled={!currentSet} onClick={()=>{setPoolSet(currentSet??"");setPoolStatus("pending");}}>View current set</button></div>
+      <div className="pool-set-hero">
+        <div className="pool-set-hero-top">
+          <div>
+            <small style={{ textTransform: "uppercase" }}>Current auction set</small>
+            <strong>{currentSet ?? "Auction not started"}</strong>
+          </div>
+          <span className="pool-mode-tag">{(room.settings.auctionMode || "mega").toUpperCase()} POOL · {room.queueLength}</span>
+        </div>
+        {currentGroup && (
+          <div className="pool-set-progress">
+            <div className="pool-set-progress-head">
+              <span>Set progress · {currentGroup.pending} remaining</span>
+              <strong>{currentDone} / {currentTotal}</strong>
+            </div>
+            <div className="pool-set-progress-track" aria-hidden="true">
+              <div className="pool-set-progress-fill" style={{ width: `${currentPct}%` }} />
+            </div>
+          </div>
+        )}
+        <div className="pool-set-hero-foot">
+          <span>Next set: <b>{nextSet ?? "No further set in queue"}</b></span>
+          <div className="pool-set-hero-actions">
+            <button type="button" className="pool-hero-btn" disabled={!currentSet} onClick={() => { setPoolSet(currentSet ?? ""); setPoolStatus("pending"); }}>
+              View current set
+            </button>
+            {sets.length > 0 && (
+              <button type="button" className="pool-hero-btn ghost" onClick={() => setSetsExpanded((v) => !v)}>
+                {setsExpanded ? "Hide sets" : `Browse sets (${sets.length})`}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {setsExpanded && sets.length > 0 && (
+        <div className="pool-sets-directory" aria-label="Auction sets">
+          <button type="button" className={`pool-set-card ${poolSet === "" ? "active" : ""}`} onClick={() => { setPoolSet(""); setSetsExpanded(false); }}>
+            <div><strong>All sets in auction order</strong><small>{room.queueLength} total players</small></div>
+            <span>View all</span>
+          </button>
+          {sets.map((s) => {
+            const isCurrent = s.name === currentSet;
+            const isNext = s.name === nextSet;
+            const isDone = s.pending === 0;
+            return (
+              <button
+                key={s.name}
+                type="button"
+                className={`pool-set-card ${poolSet === s.name ? "active" : ""}`}
+                onClick={() => { setPoolSet(s.name); setSetsExpanded(false); }}
+              >
+                <div>
+                  <strong>{s.name}</strong>
+                  <small>{isCurrent ? "Current set" : isNext ? "Upcoming" : isDone ? "Completed" : `Lots #${s.firstLot}–${s.lastLot}`}</small>
+                </div>
+                <span>{s.pending > 0 ? `${s.pending}/${s.total} left` : `${s.sold} sold`}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="pool-browser-head">
         <div className="pool-search-box">
           <Search size={14} />
@@ -79,7 +144,15 @@ export function PoolBrowserPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             <option value="name">Name A–Z</option>
           </select>
         </div>
-        <div className="pool-facet-row"><label>Set <select value={poolSet} onChange={e=>setPoolSet(e.target.value)}><option value="">All sets in auction order</option>{sets.map(s=><option key={s.name} value={s.name}>{s.name} · {s.pending} remaining / {s.total}</option>)}</select></label><label>Player origin <select value={poolOrigin} onChange={e=>setPoolOrigin(e.target.value as typeof poolOrigin)}><option value="all">All players</option><option value="domestic">Domestic</option><option value="overseas">Overseas</option></select></label></div>
+        <div className="pool-facet-row">
+          <select aria-label="Filter by auction set" value={poolSet} onChange={e=>setPoolSet(e.target.value)}><option value="">All sets ({sets.length})</option>{sets.map(s=><option key={s.name} value={s.name}>{s.name} · {s.pending}/{s.total}</option>)}</select>
+          <select aria-label="Player origin" value={poolOrigin} onChange={e=>setPoolOrigin(e.target.value as typeof poolOrigin)}><option value="all">All players</option><option value="domestic">Domestic (Indian)</option><option value="overseas">Overseas</option></select>
+          <div className="pool-chip-strip" role="group" aria-label="Capped filter">
+            {( [["capped","Capped"],["uncapped","Uncapped"]] as const ).map(([val,label]) => (
+              <button key={val} type="button" className={`queue-filter-btn ${poolCapped === val ? "active" : ""}`} onClick={() => setPoolCapped(poolCapped === val ? "all" : val)}>{label}</button>
+            ))}
+          </div>
+        </div>
         <div className="pool-status-pills">
           {(
             [

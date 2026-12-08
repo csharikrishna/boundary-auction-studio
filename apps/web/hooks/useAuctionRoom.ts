@@ -50,6 +50,7 @@ export function useAuctionRoom(roomId: string) {
   const [poolSearch, setPoolSearch] = useState("");
   const [poolSet,setPoolSet]=useState("");
   const [poolOrigin,setPoolOrigin]=useState<"all"|"domestic"|"overseas">("all");
+  const [poolCapped,setPoolCapped]=useState<"all"|"capped"|"uncapped">("all");
   const [shortlistOnly,setShortlistOnly]=useState(false);
   const [poolSortBy, setPoolSortBy] = useState<"order" | "base-desc" | "base-asc" | "name" | "matches">("order");
   const [poolPage, setPoolPage] = useState(0);
@@ -225,7 +226,7 @@ export function useAuctionRoom(roomId: string) {
   const shortlistKey=shortlistOnly?JSON.stringify(watchlistIds):"";
   const loadRoomPool = useCallback(async () => {
     const requestId = ++poolRequestRef.current;
-    const cacheKey = JSON.stringify([normalizedRoomId,poolStatus,poolCategory,poolSearch.trim().toLowerCase(),poolSortBy,poolPage,poolSet,poolOrigin,shortlistOnly?watchlistIds:null]);
+    const cacheKey = JSON.stringify([normalizedRoomId,poolStatus,poolCategory,poolSearch.trim().toLowerCase(),poolSortBy,poolPage,poolSet,poolOrigin,poolCapped,shortlistOnly?watchlistIds:null]);
     const roomVer = poolRevision;
     const hit = poolCacheRef.current.get(cacheKey);
     if (hit && hit.version === roomVer && roomVer > 0) {
@@ -240,7 +241,7 @@ export function useAuctionRoom(roomId: string) {
         status: poolStatus,
         category: poolCategory,
         q: poolSearch.trim(),
-        sortBy: poolSortBy,set:poolSet,origin:poolOrigin,ids:shortlistOnly?watchlistIds:undefined,
+        sortBy: poolSortBy,set:poolSet,origin:poolOrigin,capped:poolCapped,ids:shortlistOnly?watchlistIds:undefined,
         limit: 24,
         offset: poolPage * 24,
       });
@@ -255,7 +256,7 @@ export function useAuctionRoom(roomId: string) {
     } finally {
       if (requestId === poolRequestRef.current) setPoolLoading(false);
     }
-  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolRevision, poolSet,poolOrigin,shortlistOnly,shortlistKey,showToast]);
+  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolRevision, poolSet,poolOrigin,poolCapped,shortlistOnly,shortlistKey,showToast]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
@@ -613,7 +614,7 @@ export function useAuctionRoom(roomId: string) {
     expandedTeams, setExpandedTeams, squadFilter, setSquadFilter,
     poolStatus, setPoolStatus, poolCategory, setPoolCategory, poolSearch, setPoolSearch, poolSortBy, setPoolSortBy, poolPage, setPoolPage,
     watchlistIds, toggleWatchlist,
-    poolData, poolLoading,poolSet,setPoolSet,poolOrigin,setPoolOrigin,shortlistOnly,setShortlistOnly, tradeDraftPlayerId, setTradeDraftPlayerId, openSellPlayerInTradeDesk, openTradeCount,
+    poolData, poolLoading,poolSet,setPoolSet,poolOrigin,setPoolOrigin,poolCapped,setPoolCapped,shortlistOnly,setShortlistOnly, tradeDraftPlayerId, setTradeDraftPlayerId, openSellPlayerInTradeDesk, openTradeCount,
     insightTeamCode, setInsightTeamCode, dossierPlayer, setDossierPlayer,
     mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, toast, showToast, copied,
     fetchRoomSnapshot, loadRoomPool, openFullPool, myParticipant, myTeam, isHost, teamLookup,

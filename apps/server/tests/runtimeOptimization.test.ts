@@ -4,6 +4,7 @@ import {DataRepository} from "../src/data/repository.js";
 import {AuctionEngine} from "../src/auction/engine.js";
 import {SYSTEM_ACTOR} from "../src/auction/actor.js";
 import {AuditQueue} from "../src/infra/auditQueue.js";
+import {ResourceMonitor} from "../src/infra/resourceMonitor.js";
 import {queryRoomPool} from "../src/auction/poolQuery.js";
 const seed=await new DataRepository().load();
 test("pool pagination preserves canonical order, exact group progress and cross-page shortlists",()=>{
@@ -49,5 +50,32 @@ test("sorted pages still match full catalogue reference sorting",()=>{
   const expected=[...queue].sort((a,b)=>sortBy==="base-desc"?b.basePrice-a.basePrice||a.auctionIndex-b.auctionIndex:sortBy==="base-asc"?a.basePrice-b.basePrice||a.auctionIndex-b.auctionIndex:sortBy==="name"?a.name.localeCompare(b.name):(b.stats?.matches??0)-(a.stats?.matches??0)||a.auctionIndex-b.auctionIndex);
   const got=queryRoomPool(s.state,queue,s.purchases,s.unsoldIndices,{status:"all",sortBy,offset:24,limit:24});
   assert.deepEqual(got.items.map(p=>p.id),expected.slice(24,48).map(p=>p.id));
+ }
+});
+
+test("capped/uncapped pool filters and ResourceMonitor Render Free Tier telemetry remain accurate and bounded",()=>{
+ const e=new AuctionEngine(seed),queue=e.exportRoomSnapshot("STARTER")!.queue!;
+ const capped=e.getPool("STARTER",{status:"all",capped:"capped",origin:"domestic"});
+ assert.equal(capped.total,queue.filter(p=>p.isCapped&&!p.isOverseas).length);
+ const uncapped=e.getPool("STARTER",{status:"all",capped:"uncapped",category:"bowler"});
+ assert.equal(uncapped.total,queue.filter(p=>!p.isCapped&&p.role.toLowerCase().includes("bowl")).length);
+
+ const mon=new ResourceMonitor(()=>({activeRooms:3,activeSockets:25}),false);
+ try{
+  mon.recordHttpBandwidth(1200,8400);
+  mon.recordWsBytes(0,16000);
+  for(let i=0;i<70;i++)mon.sample(true);
+  const snap=mon.sample(false);
+  assert.equal(snap.history.length,60);
+  assert.equal(snap.totals.inBytes,1200);
+  assert.equal(snap.totals.outBytes,24400);
+  assert.equal(snap.totals.wsBroadcastBytes,16000);
+  assert.equal(snap.current.activeRooms,3);
+  assert.equal(snap.current.activeSockets,25);
+  assert.equal(snap.renderFreeTier.limits.ramMb,512);
+  assert.equal(snap.renderFreeTier.limits.outboundMonthlyGb,100);
+  assert.ok(snap.cloudflareOffload.some(r=>r.includes("CDN_BASE_URL")));
+ }finally{
+  mon.stop();
  }
 });

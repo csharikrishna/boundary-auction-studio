@@ -16,6 +16,7 @@ import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
 import { AuditQueue } from "./infra/auditQueue.js";
+import { ResourceMonitor } from "./infra/resourceMonitor.js";
 import { RoomCoordinator } from "./infra/roomCoordinator.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
 import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
@@ -219,6 +220,12 @@ const coordinator = new RoomCoordinator({
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", process.env.TRUST_PROXY_HOPS ? Number(process.env.TRUST_PROXY_HOPS) : false);
+let io: Server;
+const resourceMonitor = new ResourceMonitor(
+  () => ({ activeRooms: engine.listRoomIds().length, activeSockets: io?.engine?.clientsCount || 0 }),
+  Boolean(env.cdnBaseUrl),
+);
+app.use(resourceMonitor.middleware());
 app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -280,10 +287,11 @@ registerRoomRoutes(app, {
     pendingEvents: pendingEvents.length,
     failedEvents: failedEventWrites,
   }),
+  resourceStatus: () => resourceMonitor.sample(false),
 });
 
 const httpServer = createServer(app);
-const io = new Server(httpServer, {
+io = new Server(httpServer, {
   cors: { origin: corsOrigin, methods: ["GET", "POST"] },
   transports: ["websocket", "polling"],
   maxHttpBufferSize: 32 * 1024,
@@ -298,7 +306,8 @@ const io = new Server(httpServer, {
 });
 
 await coordinator.init(io);
-registerSocketGateway(io, engine, restoreRoom, coordinator);
+registerSocketGateway(io, engine, restoreRoom, coordinator, (bytes) => resourceMonitor.recordWsBytes(0, bytes));
+resourceMonitor.start(60_000);
 
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const msg = getErrorMessage(error);
@@ -318,6 +327,7 @@ const shutdown = async () => {
   clearInterval(tickInterval);
   clearInterval(persistenceInterval);
   clearInterval(cleanupInterval);
+  resourceMonitor.stop();
   await Promise.race([
     (async () => {
       await coordinator.waitForMutations();

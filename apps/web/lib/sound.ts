@@ -1,4 +1,20 @@
-export type AuctionSoundKind = "bid" | "myBid" | "sold" | "unsold" | "tick" | "select" | "welcome" | "trade" | "tradeAlert" | "set";
+export type AuctionSoundKind =
+  | "bid"
+  | "myBid"
+  | "outbid"
+  | "sold"
+  | "unsold"
+  | "tick"
+  | "select"
+  | "welcome"
+  | "auctionStart"
+  | "auctionEnd"
+  | "newLot"
+  | "trade"
+  | "tradeAlert"
+  | "counterOffer"
+  | "swapCompleted"
+  | "set";
 
 let audioCtx: AudioContext | null = null;
 let unlockListenersAttached = false;
@@ -158,10 +174,61 @@ function scheduleWoodTap(ctx: AudioContext, startAt: number, pitchHz: number, pe
 
 function playWithRunningCtx(ctx: AudioContext, kind: AuctionSoundKind) {
   const now = ctx.currentTime;
-  if(kind==="welcome"||kind==="trade"||kind==="tradeAlert"||kind==="set"){
-    if(kind==="tradeAlert"){const ms=Date.now();if(ms-lastTradeAlertMs<500)return;lastTradeAlertMs=ms;}
-    const notes=kind==="trade"?[440,554,660]:kind==="tradeAlert"?[660,880]:kind==="set"?[392,523]:[392,494,587];
-    notes.forEach((freq,i)=>scheduleTone(ctx,{startAt:now+i*0.075,duration:0.18,freqStart:freq,peakGain:0.035,type:"sine"}));return;
+  if (
+    kind === "welcome" ||
+    kind === "auctionStart" ||
+    kind === "auctionEnd" ||
+    kind === "newLot" ||
+    kind === "trade" ||
+    kind === "tradeAlert" ||
+    kind === "counterOffer" ||
+    kind === "swapCompleted" ||
+    kind === "set"
+  ) {
+    if (kind === "tradeAlert" || kind === "counterOffer") {
+      const ms = Date.now();
+      if (ms - lastTradeAlertMs < 500) return;
+      lastTradeAlertMs = ms;
+    }
+    const notes =
+      kind === "auctionStart"
+        ? [392, 493.88, 587.33, 783.99]
+        : kind === "auctionEnd"
+          ? [523.25, 659.25, 783.99, 1046.5]
+          : kind === "newLot"
+            ? [587.33, 740]
+            : kind === "swapCompleted"
+              ? [440, 554.37, 659.25, 880]
+              : kind === "counterOffer"
+                ? [587.33, 523.25, 659.25]
+                : kind === "trade"
+                  ? [440, 554, 660]
+                  : kind === "tradeAlert"
+                    ? [660, 880]
+                    : kind === "set"
+                      ? [392, 523]
+                      : [392, 494, 587];
+    notes.forEach((freq, i) =>
+      scheduleTone(ctx, { startAt: now + i * 0.07, duration: 0.17, freqStart: freq, peakGain: 0.035, type: "sine" }),
+    );
+    return;
+  }
+
+  if (kind === "outbid") {
+    const ms = Date.now();
+    if (ms - lastBidSoundMs < 140) return;
+    lastBidSoundMs = ms;
+    scheduleWoodTap(ctx, now, 380, 0.045);
+    scheduleTone(ctx, {
+      startAt: now + 0.02,
+      duration: 0.14,
+      freqStart: 523.25,
+      freqEnd: 392,
+      type: "triangle",
+      peakGain: 0.04,
+      filterHz: 1600,
+    });
+    return;
   }
 
   if (kind === "select") {
