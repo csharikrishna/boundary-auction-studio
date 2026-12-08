@@ -9,7 +9,7 @@ import { audioDescription, CloudflareVoiceProvider, type MediaRef, type VoicePro
 type Person = { seat: string; name: string; team: string; host: boolean };
 type Member = {
   socket: Socket; room: string; channel: string; raw: string; access: unknown; person: Person;
-  generation: number; joinedAt: number; blocked: boolean; busy: boolean; published?: MediaRef; publicationId?: string; ice?: Awaited<ReturnType<VoiceProvider["ice"]>>;
+  generation: number; joinedAt: number; blocked: boolean; busy: boolean; published?: MediaRef; publicationId?: string; readyAt?: number; ice?: Awaited<ReturnType<VoiceProvider["ice"]>>;
   subscriptions: Map<string, MediaRef>; operations: number; windowAt: number;
 };
 type Invite = { from: string; to: string; expiresAt: number };
@@ -22,7 +22,7 @@ const maxMonthlyJoins = Math.max(1, Math.min(400, Math.floor(Number(process.env.
 const ROOM = /^[A-Z0-9-]{4,16}$/;
 export function registerVoiceGateway(io: Server, deps: {
   engine: AuctionEngine; coordinator: RoomCoordinator; cache: CacheClient;
-  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean;
+  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean; recordBytes?: (bytes: number) => void;
 }) {
   const enabled = deps.enabled ?? (process.env.ENABLE_BOUNDARY_VOICE === "true" &&
     process.env.VOICE_SINGLE_INSTANCE === "true" && Boolean(process.env.CF_SFU_APP_ID && process.env.CF_SFU_APP_SECRET));
@@ -35,21 +35,21 @@ export function registerVoiceGateway(io: Server, deps: {
   let admitting = 0, closed = false, providerFailures = 0, signalingBytes = 0;
   const seatKey = (room: string, seat: string) => room + ":" + seat;
   const roster = (m: Member) => [...members.values()].filter(p => p.room === m.room && p.channel === m.channel)
-    .map(p => ({ id: p.socket.id, ...p.person, publishing: Boolean(p.published), publicationId: p.publicationId || "", blocked: p.blocked }));
+    .map(p => ({ id: p.socket.id, ...p.person, publishing: Boolean(p.published && p.readyAt), publicationId: p.readyAt ? p.publicationId || "" : "", blocked: p.blocked }));
   const emitRoster = (room: string) => {
     for (const p of members.values()) if (p.room === room) {
       const payload = { channel: p.channel, members: roster(p) };
-      signalingBytes += Buffer.byteLength(JSON.stringify(payload));
+      const bytes = Buffer.byteLength(JSON.stringify(payload)); signalingBytes += bytes; deps.recordBytes?.(bytes);
       p.socket.emit("voice:roster", payload);
     }
   };
-  const close = async (ref: MediaRef) => {
-    try { await provider.close(ref); closing.delete(ref); }
-    catch { providerFailures++; if (closing.size < 512) closing.add(ref); else closed = true; }
+  const close = async (ref: MediaRef): Promise<boolean> => {
+    try { await provider.close(ref); closing.delete(ref); return true; }
+    catch { providerFailures++; if (closing.size < 512) closing.add(ref); else closed = true; return false; }
   };
   const withdrawPublication = async (m: Member) => {
     const pub = m.published;
-    m.published = undefined; m.publicationId = undefined;
+    m.published = undefined; m.publicationId = undefined; m.readyAt = undefined;
     const refs: MediaRef[] = [];
     if (pub) {
       refs.push(pub);
@@ -59,11 +59,11 @@ export function registerVoiceGateway(io: Server, deps: {
       }
     }
     emitRoster(m.room);
-    await Promise.all(refs.map(close));
+    return (await Promise.all(refs.map(close))).every(Boolean);
   };
   const withdraw = async (m: Member) => {
     const refs = [...m.subscriptions.values()]; m.subscriptions.clear();
-    await Promise.all([withdrawPublication(m), ...refs.map(close)]);
+    return (await Promise.all([withdrawPublication(m), ...refs.map(close)])).every(Boolean);
   };
   const remove = async (m: Member) => {
     if (!members.delete(m.socket.id)) return;
@@ -71,6 +71,7 @@ export function registerVoiceGateway(io: Server, deps: {
     for (const [id, invite] of invites) if (invite.from === m.socket.id || invite.to === m.socket.id) invites.delete(id);
     emitRoster(m.room);
     await withdraw(m);
+    if (m.ice) await provider.revokeIce?.(m.ice).catch(() => { providerFailures++; });
   };
   async function identity(room: string, raw: string, access: unknown): Promise<Person> {
     if (!deps.engine.hasRoom(room)) await deps.restoreRoom(room);
@@ -123,11 +124,12 @@ export function registerVoiceGateway(io: Server, deps: {
     socket.on("voice:rpc", async (input: unknown, ack?: Ack) => {
       if (typeof ack !== "function") return;
       const send = ack;
-      ack = reply => { signalingBytes += Buffer.byteLength(JSON.stringify(reply)); send(reply); };
+      ack = reply => { const bytes = Buffer.byteLength(JSON.stringify(reply)); signalingBytes += bytes; deps.recordBytes?.(bytes); send(reply); };
       const body = input as Record<string, unknown> | null;
-      if (!body || typeof body.action !== "string" || m.busy || !members.has(socket.id)) return ack({ ok: false, error: "Voice is busy." });
+      if (!members.has(socket.id)) return;
       if (Date.now() - m.windowAt >= 60000) { m.windowAt = Date.now(); m.operations = 0; }
-      if (++m.operations > 90 || closed) return ack({ ok: false, error: "Voice request limit reached." });
+      if (++m.operations > 90 || closed) { socket.disconnect(); return; }
+      if (!body || typeof body.action !== "string" || m.busy) return ack({ ok: false, error: "Voice is busy." });
       m.busy = true;
       try {
         const latest = await identity(m.room, m.raw, m.access);
@@ -142,20 +144,29 @@ export function registerVoiceGateway(io: Server, deps: {
         let result: Record<string, unknown> = {};
         switch (body.action) {
           case "init":
-            m.ice ??= await provider.ice(Boolean(m.raw));
+            if (!m.ice) {
+              const ice = await provider.ice(Boolean(m.raw));
+              if (!current()) { await provider.revokeIce?.(ice).catch(() => { providerFailures++; }); throw new Error("Voice disconnected."); }
+              m.ice = ice;
+            }
             result = { iceServers: m.ice, self: socket.id, channel: m.channel, members: roster(m) }; break;
           case "publish": {
             if (!m.person.seat || m.blocked || m.published || typeof body.mid !== "string" || !/^\d{1,3}$/.test(body.mid)) throw new Error("Microphone is not permitted.");
             const pub = await provider.publish(audioDescription(body.description, "offer"), body.mid);
             if (!current() || m.blocked) { await close(pub.ref); throw new Error("Voice channel changed."); }
-            m.published = pub.ref; m.publicationId = randomUUID(); result = { description: pub.description }; emitRoster(m.room); break;
+            m.published = pub.ref; m.publicationId = randomUUID(); m.readyAt = undefined;
+            result = { description: pub.description, publicationId: m.publicationId }; break;
+          }
+          case "publish-ready": {
+            if (!m.published || m.blocked || body.publicationId !== m.publicationId) throw new Error("Publication unavailable.");
+            m.readyAt = Date.now(); emitRoster(m.room); break;
           }
           case "unpublish": {
-            await withdrawPublication(m);
+            if (!await withdrawPublication(m)) { socket.disconnect(); throw new Error("Publication closure unconfirmed."); }
             break;
           }
           case "subscribe": {
-            if (!target || !sameChannel || target === m || !target.published || m.subscriptions.has(target.socket.id)) throw new Error("Audio source unavailable.");
+            if (!target || !sameChannel || target === m || !target.published || !target.readyAt || m.subscriptions.has(target.socket.id)) throw new Error("Audio source unavailable.");
             const source = target.published;
             if (body.publicationId !== target.publicationId) throw new Error("Audio source changed.");
             const sub = await provider.subscribe(source);
@@ -176,7 +187,7 @@ export function registerVoiceGateway(io: Server, deps: {
             if (body.channel === "team" && !m.person.team) throw new Error("Claim a team first.");
             const nextChannel = body.channel === "room" ? "room" : "team:" + m.person.team;
             if (nextChannel === m.channel) break;
-            m.generation++; await withdraw(m);
+            m.generation++; if (!await withdraw(m)) { socket.disconnect(); throw new Error("Previous media closure unconfirmed."); }
             if (!members.has(socket.id)) throw new Error("Voice disconnected.");
             m.channel = nextChannel;
             socket.emit("voice:channel", m.channel); emitRoster(m.room); break;
@@ -200,7 +211,8 @@ export function registerVoiceGateway(io: Server, deps: {
             other.busy = true;
             try {
               m.generation++; other.generation++;
-              await Promise.all([withdraw(m), withdraw(other)]);
+              const stopped = await Promise.all([withdraw(m), withdraw(other)]);
+              if (!stopped.every(Boolean)) { m.socket.disconnect(); other.socket.disconnect(); throw new Error("Previous media closure unconfirmed."); }
               if (!members.has(m.socket.id) || !members.has(other.socket.id)) throw new Error("Manager disconnected.");
               m.channel = other.channel = "private:" + randomUUID();
               m.socket.emit("voice:channel", m.channel); other.socket.emit("voice:channel", other.channel); emitRoster(m.room);
@@ -213,7 +225,7 @@ export function registerVoiceGateway(io: Server, deps: {
               if (mutedSeats.size >= 512 && !mutedSeats.has(seatKey(m.room, target.person.seat))) throw new Error("Moderation capacity reached.");
               mutedSeats.set(seatKey(m.room, target.person.seat), Date.now() + SESSION_MS);
               target.blocked = true; target.generation++;
-              target.socket.emit("voice:muted"); await withdrawPublication(target);
+              target.socket.emit("voice:muted"); if (!await withdrawPublication(target)) { target.socket.disconnect(); throw new Error("Moderation closure unconfirmed."); }
             } else if (body.mode === "allow") { mutedSeats.delete(seatKey(m.room, target.person.seat)); target.blocked = false; emitRoster(m.room); }
             else if (body.mode === "kick") {
               if (blockedSeats.size >= 512) throw new Error("Moderation capacity reached.");
@@ -249,7 +261,7 @@ export function registerVoiceGateway(io: Server, deps: {
           m.person = next;
         } catch { m.socket.disconnect(); }
       }
-      for (const ref of [...closing].slice(0, 8)) await close(ref);
+      await Promise.all([...closing].slice(0, 8).map(close));
     } finally { sweeping = false; }
   }, 15000).unref() : undefined;
   return { enabled, stats: () => ({ members: members.size, pendingCleanup: closing.size, providerFailures, signalingBytes, maxMonthlyJoins }),
