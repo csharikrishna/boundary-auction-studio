@@ -13,6 +13,22 @@ export interface RoomAuditEventRow<T = unknown> {
   created_at: string;
 }
 
+export interface AuditEventWrite {
+  roomId: string;
+  version: number;
+  eventType: string;
+  actorSeat?: string | null;
+  payload: Record<string, unknown>;
+  snapshot?: unknown;
+}
+function eventRow(entry: AuditEventWrite) {
+  return {
+    event_key: createHash("sha256").update(JSON.stringify([entry.roomId,entry.version,entry.eventType,entry.actorSeat,entry.payload])).digest("hex"),
+    room_id: entry.roomId, version: entry.version, event_type: entry.eventType,
+    actor_seat: entry.actorSeat ?? null, payload_json: entry.payload, snapshot_json: entry.snapshot ?? null,
+  };
+}
+
 export interface SupabaseStore {
   enabled: boolean;
   outboundBodyBytes?(): number;
@@ -24,14 +40,8 @@ export interface SupabaseStore {
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
   commitTradeSnapshot?(roomId:string,expectedVersion:number,snapshot:unknown):Promise<boolean>;
   loadRoomSnapshot<T>(roomId: string): Promise<T | null>;
-  appendRoomEvent(entry: {
-    roomId: string;
-    version: number;
-    eventType: string;
-    actorSeat?: string | null;
-    payload: Record<string, unknown>;
-    snapshot?: unknown;
-  }): Promise<void>;
+  appendRoomEvent(entry: AuditEventWrite): Promise<void>;
+  appendRoomEvents?(entries: AuditEventWrite[]): Promise<void>;
   loadRoomEvents<T = unknown>(roomId: string, afterVersion?: number, limit?: number): Promise<RoomAuditEventRow<T>[]>;
   revokeSession(record: {
     tokenId: string;
@@ -214,17 +224,17 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
 
     async appendRoomEvent(entry) {
       const res = await checkedFetch(`${restRoot}/auction_room_events?on_conflict=event_key`, {
-        method: "POST",
-        headers: headers("resolution=ignore-duplicates,return=minimal"),
-        body: JSON.stringify({
-          event_key: createHash("sha256").update(JSON.stringify([entry.roomId,entry.version,entry.eventType,entry.actorSeat,entry.payload])).digest("hex"),
-          room_id: entry.roomId,
-          version: entry.version,
-          event_type: entry.eventType,
-          actor_seat: entry.actorSeat ?? null,
-          payload_json: entry.payload,
-          snapshot_json: entry.snapshot ?? null,
-        }),
+        method: "POST", headers: headers("resolution=ignore-duplicates,return=minimal"),
+        body: JSON.stringify(eventRow(entry)),
+      });
+      await res.body?.cancel();
+    },
+    async appendRoomEvents(entries) {
+      if (!entries.length) return;
+      if (entries.length > 64) throw new Error("Audit batch exceeds limit.");
+      const res = await checkedFetch(`${restRoot}/auction_room_events?on_conflict=event_key`, {
+        method: "POST", headers: headers("resolution=ignore-duplicates,return=minimal"),
+        body: JSON.stringify(entries.map(eventRow)),
       });
       await res.body?.cancel();
     },
