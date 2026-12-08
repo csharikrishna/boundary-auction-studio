@@ -18,11 +18,13 @@ export function audioDescription(value: unknown, type: Description["type"]): Des
 }
 export class CloudflareVoiceProvider implements VoiceProvider {
   constructor(private readonly appId: string, private readonly secret: string,
-    private readonly turnId = "", private readonly turnSecret = "", private readonly transport: typeof fetch = fetch) {}
+    private readonly turnId = "", private readonly turnSecret = "", private readonly transport: typeof fetch = fetch, private readonly recordBytes: (bytes: number) => void = () => undefined) {}
   private async request(path: string, method: string, body?: unknown, token = this.secret): Promise<any> {
+    const raw = body === undefined ? undefined : JSON.stringify(body);
+    if (raw) this.recordBytes(Buffer.byteLength(raw));
     const response = await this.transport("https://rtc.live.cloudflare.com/v1/" + path, {
       method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(8000),
+      body: raw, signal: AbortSignal.timeout(8000),
       redirect: "error",
     });
     if (!response.ok) { await response.body?.cancel(); throw new Error("Voice provider unavailable."); }
