@@ -9,8 +9,8 @@ import { audioDescription, CloudflareVoiceProvider, type MediaRef, type VoicePro
 type Person = { seat: string; name: string; team: string; host: boolean };
 type Member = {
   socket: Socket; room: string; channel: string; raw: string; access: unknown; person: Person;
-  generation: number; joinedAt: number; blocked: boolean; busy: boolean; published?: MediaRef; publicationId?: string; readyAt?: number; ice?: Awaited<ReturnType<VoiceProvider["ice"]>>;
-  subscriptions: Map<string, MediaRef>; operations: number; windowAt: number;
+  generation: number; joinedAt: number; blocked: boolean; busy: boolean; published?: MediaRef; publicationId?: string; readyAt?: number; publishPendingUntil?: number; ice?: Awaited<ReturnType<VoiceProvider["ice"]>>;
+  subscriptions: Map<string, MediaRef>; subscriptionPending: Map<string, number>; operations: number; windowAt: number;
 };
 type Invite = { from: string; to: string; expiresAt: number };
 type Ack = (reply: Record<string, unknown>) => void;
@@ -67,20 +67,20 @@ export function registerVoiceGateway(io: Server, deps: {
   };
   const withdrawPublication = async (m: Member) => {
     const pub = m.published;
-    m.published = undefined; m.publicationId = undefined; m.readyAt = undefined;
+    m.published = undefined; m.publicationId = undefined; m.readyAt = undefined; m.publishPendingUntil = undefined;
     const refs: MediaRef[] = [];
     if (pub) {
       refs.push(pub);
       for (const p of members.values()) {
         const sub = p.subscriptions.get(m.socket.id);
-        if (sub) { p.subscriptions.delete(m.socket.id); refs.push(sub); }
+        if (sub) { p.subscriptions.delete(m.socket.id); p.subscriptionPending.delete(m.socket.id); refs.push(sub); }
       }
     }
     emitRoster(m.room);
     return (await Promise.all(refs.map(close))).every(Boolean);
   };
   const withdraw = async (m: Member) => {
-    const refs = [...m.subscriptions.values()]; m.subscriptions.clear();
+    const refs = [...m.subscriptions.values()]; m.subscriptions.clear(); m.subscriptionPending.clear();
     return (await Promise.all([withdrawPublication(m), ...refs.map(close)])).every(Boolean);
   };
   const remove = async (m: Member) => {
@@ -131,7 +131,7 @@ export function registerVoiceGateway(io: Server, deps: {
     if (info.person.seat && [...members.values()].some(p => p.room === info.room && p.person.seat === info.person.seat)) {
       socket.emit("voice:error", "Voice is already connected in another tab."); socket.disconnect(); return;
     }
-    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), operations: 0, windowAt: Date.now() };
+    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), subscriptionPending: new Map(), operations: 0, windowAt: Date.now() };
     members.set(socket.id, m);
     socket.on("disconnect", () => { void remove(m); });
     socket.on("voice:rpc", async (input: unknown, ack?: Ack) => {
@@ -150,7 +150,7 @@ export function registerVoiceGateway(io: Server, deps: {
         m.person = latest;
         if (!members.has(socket.id)) throw new Error("Voice disconnected.");
         const generation = m.generation;
-        const current = () => members.has(socket.id) && generation === m.generation;
+        const current = () => members.has(socket.id) && generation === m.generation && (testProvider || leaseUntil > Date.now());
         const target = typeof body.target === "string" ? members.get(body.target) : undefined;
         const sameRoom = target && target.room === m.room;
         const sameChannel = sameRoom && target.channel === m.channel;
@@ -167,12 +167,12 @@ export function registerVoiceGateway(io: Server, deps: {
             if (!m.person.seat || m.blocked || m.published || typeof body.mid !== "string" || !/^\d{1,3}$/.test(body.mid)) throw new Error("Microphone is not permitted.");
             const pub = await provider.publish(audioDescription(body.description, "offer"), body.mid);
             if (!current() || m.blocked) { await close(pub.ref); throw new Error("Voice channel changed."); }
-            m.published = pub.ref; m.publicationId = randomUUID(); m.readyAt = undefined;
+            m.published = pub.ref; m.publicationId = randomUUID(); m.readyAt = undefined; m.publishPendingUntil = Date.now()+30000;
             result = { description: pub.description, publicationId: m.publicationId }; break;
           }
           case "publish-ready": {
             if (!m.published || m.blocked || body.publicationId !== m.publicationId) throw new Error("Publication unavailable.");
-            m.readyAt = Date.now(); emitRoster(m.room); break;
+            m.readyAt ??= Date.now(); m.publishPendingUntil = undefined; emitRoster(m.room); break;
           }
           case "unpublish": {
             if (!await withdrawPublication(m)) { socket.disconnect(); throw new Error("Publication closure unconfirmed."); }
@@ -184,16 +184,16 @@ export function registerVoiceGateway(io: Server, deps: {
             if (body.publicationId !== target.publicationId) throw new Error("Audio source changed.");
             const sub = await provider.subscribe(source);
             if (!current() || target.published !== source || target.channel !== m.channel) { await close(sub.ref); throw new Error("Audio source changed."); }
-            m.subscriptions.set(target.socket.id, sub.ref); result = { description: sub.description, publicationId: target.publicationId }; break;
+            m.subscriptions.set(target.socket.id, sub.ref); m.subscriptionPending.set(target.socket.id,Date.now()+30000); result = { description: sub.description, publicationId: target.publicationId }; break;
           }
           case "answer": {
             const ref = typeof body.target === "string" ? m.subscriptions.get(body.target) : undefined;
-            if (!ref || !sameChannel) throw new Error("Audio subscription unavailable.");
-            await provider.answer(ref, audioDescription(body.description, "answer")); break;
+            if (!ref || !sameChannel || !m.subscriptionPending.has(String(body.target))) throw new Error("Audio subscription unavailable.");
+            await provider.answer(ref, audioDescription(body.description, "answer")); m.subscriptionPending.delete(String(body.target)); break;
           }
           case "unsubscribe": {
             const id = String(body.target || ""), ref = m.subscriptions.get(id);
-            m.subscriptions.delete(id); if (ref) await close(ref); break;
+            m.subscriptions.delete(id); m.subscriptionPending.delete(id); if (ref && !await close(ref)) { socket.disconnect(); throw new Error("Subscription closure unconfirmed."); } break;
           }
           case "channel": {
             if (!["room", "team"].includes(String(body.channel))) throw new Error("Invalid channel.");
@@ -269,6 +269,7 @@ export function registerVoiceGateway(io: Server, deps: {
       for (const m of members.values()) {
         try {
           if (now - m.joinedAt >= SESSION_MS) throw new Error("Voice session expired.");
+          if ((m.publishPendingUntil && m.publishPendingUntil <= now) || [...m.subscriptionPending.values()].some(deadline=>deadline<=now)) throw new Error("Incomplete media negotiation expired.");
           const next = await identity(m.room, m.raw, m.access);
           if (next.team !== m.person.team || next.seat !== m.person.seat) throw new Error("Voice identity changed.");
           m.person = next;
