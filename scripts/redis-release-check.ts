@@ -19,6 +19,10 @@ try{
  assert.equal(await b.commitRoomSnapshot!(key,lock,"owner-b",{state:{version:1,status:"active"}},60),false);
  assert.equal(await a.commitRoomSnapshot!(key,lock,"owner-a",{state:{version:2,status:"active"}},60),true);
  assert.equal(await a.commitRoomSnapshot!(key,lock,"owner-a",{state:{version:1,status:"active"}},60),false);
+ assert.equal(await a.commitRoomSnapshot!(key,lock,"owner-a",{state:{version:2,status:"active",conflict:true}},60),false);
+ assert.equal(await a.commitRoomSnapshot!(key,lock,"owner-a",{state:{status:"active",version:2}},60),true);
+ await b.setJson(key,{state:{version:2,status:"active",conflict:true}},60);
+ assert.deepEqual(await b.getSharedJson!(key),{state:{version:2,status:"active"}});
  await a.releaseLock(lock,"owner-a");await a.del(key);
  await c1.init();await c2.init();
  await c1.withRoomMutation(room,()=>e1.createRoom(room,{startingPurseLakh:12000,bidTimerSeconds:10,bidIncrementLakh:20,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick"}));

@@ -171,6 +171,24 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     ready = false;
   }
 
+  // Exact retries are safe; conflicting snapshots with the same room version are not.
+  const snapshotFence=`
+    local function equal(a,b)
+      if type(a)~=type(b) then return false end
+      if type(a)~='table' then return a==b end
+      for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+      for k,_ in pairs(b) do if a[k]==nil then return false end end
+      return true
+    end
+    local function valid(old,new)
+      if not old or old==new then return true end
+      local a=cjson.decode(old); local b=cjson.decode(new)
+      local o=a.state; local n=b.state
+      if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return false end
+      if (o.version or 0)==(n.version or 0) then return equal(a,b) end
+      return true
+    end
+  `;
   return {
     mode: "redis",
     isConnected: () => ready && client.status === "ready",
@@ -181,7 +199,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async commitRoomSnapshot(key,lockKey,owner,value,ttl){
       if(!ready||client.status!=="ready")return false;
       const payload=JSON.stringify(value);
-      const result=await client.eval("if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; local old=redis.call('GET',KEYS[1]); if old then local o=cjson.decode(old).state; local n=cjson.decode(ARGV[2]).state; if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return 0 end end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
+      const result=await client.eval(snapshotFence+"if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
       if(Number(result)!==1)return false;memSet(key,value,ttl);return true;
     },
     async getJson<T>(key: string) {
@@ -190,11 +208,6 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           const raw = await client.get(key);
           if (raw) {
             const remote = JSON.parse(raw) as T;
-            const local = memGet<T>(key);
-            if (key.startsWith("boundary:room:") && local) {
-              const version = (value: unknown) => (value as {state?: {version?: number}})?.state?.version ?? 0;
-              if (version(local) > version(remote)) return local;
-            }
             return remote;
           }
         } catch { /* fall back to local memory cache */ }
@@ -202,12 +215,14 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       return memGet<T>(key);
     },
     async setJson(key: string, value: unknown, ttlSeconds = 3600) {
-      memSet(key, value, ttlSeconds);
+      const roomKey=key.startsWith("boundary:room:");
+      if(!roomKey)memSet(key,value,ttlSeconds);
       if (ready && client.status === "ready") {
         try {
           const payload = JSON.stringify(value);
           if(key.startsWith("boundary:room:")){
-            await client.eval("local old=redis.call('GET',KEYS[1]); if old then local o=cjson.decode(old).state; local n=cjson.decode(ARGV[1]).state; if (o.version or 0)>(n.version or 0) or (o.status=='complete' and n.status~='complete') then return 0 end end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
+            const accepted=await client.eval(snapshotFence+"if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
+            if(Number(accepted)===1)memSet(key,value,ttlSeconds);
           }else if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
           else await client.set(key, payload);
         } catch { /* keep auction loop non-blocking */ }

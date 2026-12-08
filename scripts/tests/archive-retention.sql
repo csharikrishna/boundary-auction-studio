@@ -36,6 +36,8 @@ begin
  if not public.commit_trade_snapshot('TRADEQA',1,next_snap) then raise exception 'same commit retry failed'; end if;
  if public.commit_trade_snapshot('TRADEQA',1,jsonb_set(next_snap,'{purchases,0,priceLakh}','500')) then raise exception 'conflicting commit accepted'; end if;
  if public.commit_trade_snapshot('OTHER1',1,next_snap) then raise exception 'cross-room commit accepted'; end if;
+ perform public.save_auction_snapshot('TRADEQA','active',jsonb_set(next_snap,'{purchases,0,priceLakh}','999'),14);
+ if not exists(select 1 from public.auction_rooms where room_id='TRADEQA' and snapshot_json=next_snap) then raise exception 'equal-version ordinary writer overwrote committed trade'; end if;
  if not exists(select 1 from public.auction_purchases where room_id='TRADEQA' and player_id='qa1' and team_code='MI' and price_lakh=475) then raise exception 'atomic purchase projection missing'; end if;
 end $$;
 rollback;
