@@ -24,7 +24,12 @@ export function computeRoomStats(
   const totalSpentLakh = state.teams.reduce((sum, team) => sum + team.spentLakh, 0);
   const totalRemainingPurseLakh = state.teams.reduce((sum, team) => sum + team.purseLakh, 0);
   let topSale: RoomStats["topSale"] = null;
-  const traded=new Set([...(state.transfers??[]).filter(t=>t.status==="sold").map(t=>t.playerId),...(state.swaps??[]).filter(s=>s.status==="accepted").flatMap(s=>[s.fromPlayerId,s.toPlayerId])]);
+  const needsHistory=purchases.some(p=>p.auctionPriceLakh===undefined||!p.auctionTeamCode);
+  const traded=new Set<string>();
+  if(needsHistory){
+    for(const t of state.transfers??[])if(t.status==="sold")traded.add(t.playerId);
+    for(const s of state.swaps??[])if(s.status==="accepted"){traded.add(s.fromPlayerId);traded.add(s.toPlayerId);}
+  }
   for (const p of purchases) {
     const price=p.auctionPriceLakh??(!traded.has(p.playerId)?p.priceLakh:undefined);
     const originalTeam=p.auctionTeamCode??(!traded.has(p.playerId)?p.teamCode:undefined);
@@ -43,13 +48,15 @@ export function computeRoomStats(
   };
 }
 
-/** Filters, sorts, and paginates a room's master player queue in a single linear pass. */
+export type PoolQueryOptions={status?:string;category?:string;q?:string;sortBy?:string;limit?:number;offset?:number;set?:string;origin?:string;ids?:string[]};
+const categories=["batsman","bowler","all-rounder","wicket-keeper","spin","pace"] as const;
+/** Auction-order queries scan once and retain only the requested page; other sorts retain matches. */
 export function queryRoomPool(
   state: RoomState,
   queue: Player[],
   purchases: Purchase[],
   unsoldIndices: number[],
-  opts: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
+  opts: PoolQueryOptions = {},
 ): RoomPoolResponse {
   const unsoldSet = new Set(unsoldIndices);
   const purchaseByIdx = new Map<number, Purchase>();
@@ -59,7 +66,16 @@ export function queryRoomPool(
   const category = String(opts.category || "all").toLowerCase();
   const query = String(opts.q || "").trim().toLowerCase();
   const sortBy = String(opts.sortBy || "order").toLowerCase();
-  const activeAuction = state.currentAuction?.status === "active";
+  const activeAuction = state.status==="active"&&state.currentAuction?.status === "active";
+  const offset=Math.max(0,Math.trunc(Number(opts.offset)||0));
+  const limit=Math.min(24,Math.max(1,Math.trunc(Number(opts.limit)||24)));
+  const sorted= ["base-desc","base-asc","name","matches"].includes(sortBy);
+  const setFilter=opts.set??"";
+  const origin=opts.origin??"all";
+  const ids=opts.ids!==undefined?new Set(opts.ids):null;
+  const categoryIndex=categories.indexOf(category as typeof categories[number]);
+  const setStats=new Map<string,{name:string;total:number;pending:number;sold:number;unsold:number;firstLot:number;lastLot:number}>();
+  let total=0;
 
   let pendingCount = 0;
   let soldCount = 0;
@@ -84,6 +100,10 @@ export function queryRoomPool(
           ? "active"
           : "pending";
 
+    let group=setStats.get(player.set);
+    if(!group){group={name:player.set,total:0,pending:0,sold:0,unsold:0,firstLot:idx+1,lastLot:idx+1};setStats.set(player.set,group);}
+    group.total++;group.lastLot=idx+1;
+    if(poolStatus==="active"||poolStatus==="pending")group.pending++;else group[poolStatus]++;
     if (poolStatus === "sold") soldCount += 1;
     else if (poolStatus === "unsold") unsoldCount += 1;
     else pendingCount += 1;
@@ -97,7 +117,7 @@ export function queryRoomPool(
             ? poolStatus === "unsold"
             : true;
 
-    if (!statusMatches) continue;
+    if (!statusMatches || (setFilter&&player.set!==setFilter) || (origin==="overseas"&&!player.isOverseas)||(origin==="domestic"&&player.isOverseas)||(ids&&!ids.has(player.id)))continue;
     if (
       query &&
       !player.name.toLowerCase().includes(query) &&
@@ -116,8 +136,9 @@ export function queryRoomPool(
     if (matchesPoolCategory(catTarget, "spin")) spin += 1;
     if (matchesPoolCategory(catTarget, "pace")) pace += 1;
 
-    if (category === "all" || matchesPoolCategory(catTarget, category)) {
-      matched.push({ player, poolStatus, bought });
+    if (categoryIndex<0 || matchesPoolCategory(catTarget, category)) {
+      if(sorted||(total>=offset&&total<offset+limit))matched.push({player,poolStatus,bought});
+      total++;
     }
   }
 
@@ -131,11 +152,10 @@ export function queryRoomPool(
     matched.sort((a, b) => (b.player.stats?.matches ?? 0) - (a.player.stats?.matches ?? 0) || a.player.auctionIndex - b.player.auctionIndex);
   }
 
-  const offset = Math.max(0, Number(opts.offset || 0));
-  const limit = Math.min(24, Math.max(1, Number(opts.limit || 24)));
+
 
   // Project minimal display fields only for the paginated slice
-  const items: RoomPoolItem[] = matched.slice(offset, offset + limit).map(({ player, poolStatus, bought }) => ({
+  const items: RoomPoolItem[] = (sorted?matched.slice(offset,offset+limit):matched).map(({ player, poolStatus, bought }) => ({
     id: player.id,
     auctionIndex: player.auctionIndex,
     name: player.name,
@@ -159,7 +179,10 @@ export function queryRoomPool(
 
   return {
     roomId: state.roomId,
-    total: matched.length,
+    total,
+    sets:[...setStats.values()],
+    currentSet:state.currentAuction?.player.set??null,
+    nextSet:queue[state.currentPlayerIndex+1]?.set??null,
     counts: {
       pending: pendingCount,
       sold: soldCount,

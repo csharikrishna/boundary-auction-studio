@@ -205,7 +205,7 @@ const coordinator = new RoomCoordinator({
   supabase,
   canMutate:()=>pendingEvents.length<1800 && dirty.size<500,
   onAuditEvent: (event) => {
-    if (!supabase.enabled || event.roomId === "TEST" || engine.exportRoomSnapshot(event.roomId)?.state.settings.isTestRoom) return;
+    if (!supabase.enabled || event.roomId === "TEST" || engine.isTestRoom(event.roomId)) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
     pendingEvents.push(event);
     if (!eventFlushInFlight && Date.now()>=nextEventRetryAt && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {

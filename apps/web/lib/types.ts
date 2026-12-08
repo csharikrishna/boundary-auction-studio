@@ -277,6 +277,9 @@ export type RoomPoolItem = Player & {
 };
 
 export type RoomPoolResponse = {
+  sets?:Array<{name:string;total:number;pending:number;sold:number;unsold:number;firstLot:number;lastLot:number}>;
+  currentSet?:string|null;
+  nextSet?:string|null;
   roomId: string;
   total: number;
   counts: {

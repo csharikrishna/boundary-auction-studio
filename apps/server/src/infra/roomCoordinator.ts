@@ -96,6 +96,7 @@ export class RoomCoordinator {
   }
 
   async publishFanout(type: CoordinatorFanoutMessage["type"], roomId: string, payload: unknown): Promise<void> {
+    if(this.deps.cache.mode==="memory")return;
     const msg: CoordinatorFanoutMessage = {
       originInstanceId: this.instanceId,
       type,

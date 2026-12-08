@@ -16,7 +16,7 @@ import type {
   RoomSettings,
   RoomState,
 } from "../types.js";
-import { computeRoomStats, pickEligibleAiTeam, queryRoomPool, syncRoomPlayerData, syncRoomPlayerImages } from "./poolQuery.js";
+import { computeRoomStats, pickEligibleAiTeam, queryRoomPool, syncRoomPlayerData, syncRoomPlayerImages, type PoolQueryOptions } from "./poolQuery.js";
 import { rankFranchises } from "./ranking.js";
 import {
   buildQueue,
@@ -473,33 +473,35 @@ export class AuctionEngine extends EventEmitter {
 
   private sanitizePublicState(state: RoomState, viewerParticipantId?: string): RoomState {
     const copy = structuredClone(state);
+    const seats=new Map<string,string|null>();
+    const seat=(id:string)=>{if(!seats.has(id))seats.set(id,this.getSeatId(id));return seats.get(id)??null;};
     copy.serverNow = Date.now();
     delete copy.settings.webhookUrl;
     for(const listing of copy.transfers??[]){if(listing.agreement){listing.agreement.sellerSeat="";listing.agreement.buyerSeat="";}}
     for(const swap of copy.swaps??[]){swap.fromSeat="";swap.toSeat="";}
     copy.stats = this.buildRoomStats(state);
     if (copy.hostParticipantId) {
-      copy.hostParticipantId = this.getSeatId(copy.hostParticipantId);
+      copy.hostParticipantId = seat(copy.hostParticipantId);
     }
     for (const team of copy.teams) {
       if (team.ownerParticipantId) {
-        team.ownerParticipantId = this.getSeatId(team.ownerParticipantId);
+        team.ownerParticipantId = seat(team.ownerParticipantId);
       }
     }
     if (copy.participants) {
       for (const participant of copy.participants) {
-        participant.id = this.getSeatId(participant.id) || participant.id;
+        participant.id = seat(participant.id) || participant.id;
       }
     }
     if (copy.chat) {
       for (const msg of copy.chat) {
         if (!msg.isSystem && msg.senderId && msg.senderId !== "system") {
-          msg.senderId = this.getSeatId(msg.senderId) || msg.senderId;
+          msg.senderId = seat(msg.senderId) || msg.senderId;
         }
       }
     }
     if (viewerParticipantId?.trim()) {
-      copy.viewerSeatId = this.getSeatId(viewerParticipantId);
+      copy.viewerSeatId = seat(viewerParticipantId);
     }
     return copy;
   }
@@ -1254,9 +1256,11 @@ export class AuctionEngine extends EventEmitter {
     return this.getState(id, typeof payload.participantId === "string" ? payload.participantId : undefined);
   }
 
+  isTestRoom(roomId:string):boolean{return roomId==="TEST"||Boolean(this.rooms.get(roomId.toUpperCase())?.settings.isTestRoom);}
+
   getPool(
     roomId: string,
-    opts: { status?: string; category?: string; q?: string; sortBy?: string; limit?: number; offset?: number } = {},
+    opts: PoolQueryOptions = {},
   ): RoomPoolResponse {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
@@ -1267,16 +1271,18 @@ export class AuctionEngine extends EventEmitter {
     const offset = Math.max(0, Math.min(10000, Math.trunc(Number(opts.offset) || 0)));
     const limit = Math.min(24, Math.max(1, Math.trunc(Number(opts.limit) || 24)));
     const version = state.poolVersion || 1;
-    const cacheKey = `${id}:${status}:${category}:${query}:${sortBy}:${offset}:${limit}`;
+    const ids=opts.ids===undefined?undefined:[...new Set(opts.ids.slice(0,100))].sort();
+    const set=String(opts.set??"").slice(0,120),origin=String(opts.origin??"all");
+    const cacheKey = `${id}:${JSON.stringify([status,category,query,sortBy,offset,limit,set,origin,ids])}`;
     const cached = this.poolResponseCache.get(cacheKey);
-    if (cached && cached.version === version) return cached.data;
+    if (cached && cached.version === version) {this.poolResponseCache.delete(cacheKey);this.poolResponseCache.set(cacheKey,cached);return cached.data;}
 
     const response = queryRoomPool(
       state,
       this.queues.get(id) || [],
       this.purchases.get(id) || [],
       this.unsold.get(id) || [],
-      { ...opts, q: query, sortBy, offset, limit },
+      { ...opts, q: query, sortBy, offset, limit,set,origin,ids },
     );
     if (this.poolResponseCache.size >= 120) {
       const first = this.poolResponseCache.keys().next().value;
