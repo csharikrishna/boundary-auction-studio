@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Server, Socket } from "socket.io";
 import { verifyParticipantCredential, verifyRoomAccessToken, getParticipantTokenId } from "../infra/participantSession.js";
-import type { AuctionEngine } from "../auction/engine.js";
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
 import { audioDescription, CloudflareVoiceProvider, RemoteBatchFailure, type MediaRef, type Description, type VoiceProvider } from "./provider.js";
 
-type Person = { seat: string; name: string; team: string; host: boolean };
+export type VoicePerson = { seat: string; name: string; team: string; host: boolean };
+export interface VoiceIdentityProvider {
+  hasRoom(roomId: string): boolean;
+  getVoiceIdentity(roomId: string, rawParticipantId: string): { privateRoom: boolean; person: VoicePerson } | null;
+}
+type Person = VoicePerson;
 type Member = {
   socket: Socket; room: string; channel: string; raw: string; access: unknown; person: Person;
   generation: number; joinedAt: number; blocked: boolean; busy: boolean; published?: MediaRef; publicationId?: string; readyAt?: number; publishPendingUntil?: number; ice?: Awaited<ReturnType<VoiceProvider["ice"]>>;
@@ -23,7 +27,7 @@ const monthKey = () => new Date().toISOString().slice(0,7);
 const maxMonthlyJoins = Math.max(1, Math.min(400, Math.floor(Number(process.env.VOICE_MAX_MONTHLY_JOINS) || 300)));
 const ROOM = /^[A-Z0-9-]{4,16}$/;
 export function registerVoiceGateway(io: Server, deps: {
-  engine: AuctionEngine; coordinator: RoomCoordinator; cache: CacheClient;
+  engine: VoiceIdentityProvider; coordinator: Pick<RoomCoordinator, "isTokenRevoked" | "onTokenRevoked">; cache: CacheClient;
   restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean; recordBytes?: (bytes: number) => void; recordProviderBytes?: (bytes: number) => void;
 }) {
   const enabled = deps.enabled ?? (process.env.ENABLE_BOUNDARY_VOICE === "true" &&
@@ -33,9 +37,10 @@ export function registerVoiceGateway(io: Server, deps: {
     process.env.CF_TURN_KEY_ID, process.env.CF_TURN_KEY_SECRET, fetch, deps.recordProviderBytes);
   const members = new Map<string, Member>(), invites = new Map<string, Invite>();
   const blockedSeats = new Map<string, number>(), mutedSeats = new Map<string, number>();
-  const closing = new Set<MediaRef>();
+  const closing = new Map<string, MediaRef>();
+  const refKey = (ref: MediaRef) => ref.sessionId + ":" + ref.mid;
   let admitting = 0, closed = false, providerFailures = 0, signalingBytes = 0;
-  const testProvider = Boolean(deps.provider && deps.enabled);
+  const testProvider = Boolean(deps.provider && deps.enabled && deps.cache.mode !== "redis");
   const leaseKey = "boundary:voice:singleton:v1", leaseOwner = randomUUID();
   let leaseUntil = 0, leaseRenewal: Promise<boolean> | undefined;
   function ensureLease(force = false): Promise<boolean> {
@@ -74,8 +79,8 @@ export function registerVoiceGateway(io: Server, deps: {
     for (const key of lastRoster.keys()) if (key.startsWith(room+":") && !groups.has(key.slice(room.length+1))) lastRoster.delete(key);
   };
   const close = async (ref: MediaRef): Promise<boolean> => {
-    try { await provider.close(ref); closing.delete(ref); return true; }
-    catch { providerFailures++; if (closing.size < 512) closing.add(ref); else closed = true; return false; }
+    try { await provider.close(ref); closing.delete(refKey(ref)); return true; }
+    catch { providerFailures++; const k = refKey(ref); if (closing.has(k) || closing.size < 512) closing.set(k, ref); else closed = true; return false; }
   };
   const withdrawPublication = async (m: Member) => {
     const pub = m.published;
@@ -93,10 +98,10 @@ export function registerVoiceGateway(io: Server, deps: {
   };
   const closeBatch = async (refs: MediaRef[]): Promise<boolean> => {
     if (!refs.length) return true;
-    try { await provider.closeRemote(refs); for (const ref of refs) closing.delete(ref); return true; }
+    try { await provider.closeRemote(refs); for (const ref of refs) closing.delete(refKey(ref)); return true; }
     catch {
       providerFailures++;
-      for (const ref of refs) { if (closing.size < 512) closing.add(ref); else closed = true; }
+      for (const ref of refs) { const k = refKey(ref); if (closing.has(k) || closing.size < 512) closing.set(k, ref); else closed = true; }
       return false;
     }
   };
@@ -243,7 +248,7 @@ export function registerVoiceGateway(io: Server, deps: {
               }
               result = { description, negotiationId: m.receivePending?.id, tracks: [...m.subscriptions].map(([id,ref])=>({target:id,mid:ref.mid,publicationId:m.subscriptionPublications.get(id)})) };
             } catch (error) {
-              if (error instanceof RemoteBatchFailure) for (const ref of error.unresolved) { if (closing.size < 512) closing.add(ref); else closed = true; }
+              if (error instanceof RemoteBatchFailure) for (const ref of error.unresolved) { const k = refKey(ref); if (closing.has(k) || closing.size < 512) closing.set(k, ref); else closed = true; }
               await withdrawReceiver(m);
               socket.disconnect(); // Never repeat an ambiguous SDP mutation.
               throw error;
@@ -253,7 +258,7 @@ export function registerVoiceGateway(io: Server, deps: {
           case "receive-answer": {
             const pending = m.receivePending;
             const ref = m.subscriptions.values().next().value as MediaRef | undefined;
-            if (!pending || pending.id !== body.negotiationId || !ref || pending.deadline <= Date.now()) throw new Error("Receiver negotiation unavailable.");
+            if (!pending || pending.id !== body.negotiationId || !m.receiveSession || !ref || pending.deadline <= Date.now()) throw new Error("Receiver negotiation unavailable.");
             try {
               await provider.answer(ref,audioDescription(body.description,"answer",32));
               if (!current()) throw new Error("Voice channel changed.");
@@ -349,7 +354,7 @@ export function registerVoiceGateway(io: Server, deps: {
       }
       const activeSessions = new Set([...members.values()].flatMap(m=>[m.receiveSession,m.published?.sessionId]).filter(Boolean));
       const retryGroups = new Map<string,MediaRef[]>();
-      for (const ref of closing) {
+      for (const ref of closing.values()) {
         if (activeSessions.has(ref.sessionId)) continue;
         const group = retryGroups.get(ref.sessionId) ?? [];
         group.push(ref); retryGroups.set(ref.sessionId,group);

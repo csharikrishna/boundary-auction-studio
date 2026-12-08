@@ -9,6 +9,7 @@ import { AuctionTimerCircle } from "../AuctionTimer";
 import PlayerPortrait from "../PlayerPortrait";
 import { LotResultBanner } from "./LotResultBanner";
 import { TeamLogo } from "./TeamLogo";
+import { useVoiceSpeakingTeams } from "../voice/VoiceControls";
 
 export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
   const {
@@ -42,6 +43,7 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
   const myIndex = myTeam ? teams.findIndex((t) => t.code === myTeam.code) : -1;
   const ordered = myIndex > 0 ? [...teams.slice(myIndex), ...teams.slice(0, myIndex)] : teams;
   const seatCoords = computeOrbitalSeatCoords(ordered.length);
+  const speakingTeams = useVoiceSpeakingTeams();
 
   return (
     <section className="orbital-arena-card" aria-label="360 Degree Elliptical Auction Arena">
@@ -54,12 +56,13 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
         const isMine = myTeam?.code === team.code;
         const isLeading = auction.highestTeamCode === team.code;
         const isInspected = inspectedTeam?.code === team.code;
+        const isSpeaking = speakingTeams.has(team.code);
 
         return (
           <button
             key={team.code}
             type="button"
-            className={`orbital-pod density-${seat.density} ${isMine ? "mine" : ""} ${isLeading ? "leading" : ""} ${isInspected ? "inspected" : ""}`}
+            className={`orbital-pod density-${seat.density} ${isMine ? "mine" : ""} ${isLeading ? "leading" : ""} ${isInspected ? "inspected" : ""} ${isSpeaking ? "voice-speaking" : ""}`}
             style={
               {
                 left: `${seat.leftPct}%`,

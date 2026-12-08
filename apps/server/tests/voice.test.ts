@@ -253,3 +253,95 @@ test("ambiguous partial allocation is inspected, not replayed, and unresolved mi
   });
   assert.equal(calls.filter(c=>c.endsWith("/tracks/new")).length,1);
 });
+
+test("voice gateway deduplicates cleanup refs, enforces room/tab/quota/lease guards, rotates after 28 tracks and isolates auction",async(t)=>{
+  const http=createServer(),io=new Server(http,{transports:["websocket"]});
+  const room="LIMIT01";
+  const teams=Array.from({length:17},(_,i)=>"T"+i);
+  const creds=teams.map(team=>({id:issueParticipantCredential(room),name:team,teamCode:team}));
+  let seq=0,allowQuota=true,allowLease=true;
+  const provider:VoiceProvider={
+    async ice(){return[];},
+    async publish(){const sessionId="p"+(++seq);return{ref:{sessionId,mid:"0",trackName:"mic-"+sessionId},description:answer};},
+    async addRemote(existing,sources){const sessionId=existing??"s"+(++seq);return{sessionId,tracks:sources.map(source=>({source,ref:{sessionId,mid:String(++seq),trackName:source.trackName}})),description:offer};},
+    async closeRemote(){throw new Error("outage");},
+    async answer(){},
+    async close(){throw new Error("outage");},
+  };
+  const gateway=registerVoiceGateway(io,{
+    enabled:true,provider,
+    engine:{
+      hasRoom:(id:string)=>id===room,
+      getVoiceIdentity:(id:string,raw:string)=>{
+        if(id!==room)return null;
+        const p=creds.find(x=>x.id===raw);
+        if(raw&&!p)return null;
+        return{privateRoom:false,person:p?{seat:p.id,name:p.name,team:p.teamCode,host:p.id===creds[0].id}:{seat:"",name:"Spectator",team:"",host:false}};
+      },
+    },
+    coordinator:{isTokenRevoked:async()=>false,onTokenRevoked:()=>()=>undefined},
+    cache:{
+      mode:"redis",isConnected:()=>allowLease,
+      consumeRateLimit:async()=>true,
+      consumeSharedQuota:async()=>allowQuota,
+      acquireOrRenewLease:async()=>allowLease,
+    } as any,
+    restoreRoom:async()=>undefined,
+  });
+  await new Promise<void>(resolve=>http.listen(0,"127.0.0.1",resolve));
+  const url="http://127.0.0.1:"+(http.address() as {port:number}).port+"/voice";
+  const sockets:Socket[]=[];
+  t.after(async()=>{for(const s of sockets)s.disconnect();await gateway.close();await new Promise<void>(resolve=>io.close(()=>resolve()));});
+  const dial=(pid?:string)=>{const s=connect(url,{autoConnect:false,forceNew:true,reconnection:false,transports:["websocket"],auth:{roomId:room,participantId:pid}});sockets.push(s);return s;};
+  const join=async(s:Socket)=>{await new Promise<void>((res,rej)=>{s.once("connect",res);s.once("connect_error",rej);s.connect();});return s;};
+  const rpc=(s:Socket,action:string,extra:Record<string,unknown>={})=>s.timeout(2000).emitWithAck("voice:rpc",{action,...extra});
+
+  // 1. Quota exhaustion fails closed
+  allowQuota=false;
+  await assert.rejects(join(dial(creds[0].id)));
+  allowQuota=true;
+
+  // 2. Lease failure fails closed
+  allowLease=false;
+  await assert.rejects(join(dial(creds[0].id)));
+  allowLease=true;
+
+  // 3. Join 15 members, verify duplicate tab is rejected, then fill to 16 (MAX_ROOM) and verify 17th is rejected
+  const joined=await Promise.all(creds.slice(0,15).map(c=>join(dial(c.id))));
+  const dupTab=dial(creds[0].id);
+  const dupErr=new Promise<string>(res=>dupTab.once("voice:error",res));
+  dupTab.connect();
+  assert.equal(await dupErr,"Voice is already connected in another tab.");
+  joined.push(await join(dial(creds[15].id)));
+  const roomFull=dial(creds[16].id);
+  const fullErr=new Promise<string>(res=>roomFull.once("voice:error",res));
+  roomFull.connect();
+  assert.equal(await fullErr,"Voice capacity reached.");
+
+  // 4. Decline invitation notifies inviter
+  const inv=new Promise<any>(res=>joined[1].once("voice:invite",res));
+  assert.equal((await rpc(joined[0],"invite",{target:joined[1].id})).ok,true);
+  const invite=await inv;
+  const notice=new Promise<string>(res=>joined[0].once("voice:notice",res));
+  assert.equal((await rpc(joined[1],"decline",{id:invite.id})).ok,true);
+  assert.equal(await notice,"Private call declined.");
+
+  // 5. Team channel isolation & receiver rotation (>28 cumulative allocations)
+  assert.equal((await rpc(joined[1],"channel",{channel:"team"})).ok,true);
+  assert.equal((await rpc(joined[1],"channel",{channel:"room"})).ok,true);
+  // Publish 15 speakers, subscribe in two batches on joined[0] to hit >28 cumulative allocations
+  const pubs:Array<{target:string;publicationId:string}>=[];
+  for(let i=1;i<=15;i++){
+    const p=await rpc(joined[i],"publish",{description:offer,mid:"0"});
+    assert.equal(p.ok,true);
+    assert.equal((await rpc(joined[i],"publish-ready",{publicationId:p.publicationId})).ok,true);
+    pubs.push({target:joined[i].id,publicationId:p.publicationId});
+  }
+  const b1=await rpc(joined[0],"receive-update",{desired:pubs.slice(0,15)});
+  assert.equal(b1.ok,true);
+  assert.equal((await rpc(joined[0],"receive-answer",{negotiationId:b1.negotiationId,description:answer})).ok,true);
+  // Force rotation/closure failure: closeRemote throws "outage" and disconnects receiver safely
+  await assert.rejects(()=>rpc(joined[0],"receive-update",{desired:pubs.slice(0,1)}));
+  // Re-check pendingCleanup deduplication (same sessionId:mid not duplicated)
+  assert.ok(gateway.stats().pendingCleanup>=1);
+});

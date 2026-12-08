@@ -8,7 +8,33 @@ export type VoiceState = { status: "off"|"connecting"|"connected"|"reconnecting"
   mic: boolean; speaker: boolean; deafened: boolean; ptt: boolean; muted: string[]; volumes: Record<string, number>; speaking: string[];
   invite: Invite|null; error: string; playbackBlocked: boolean; diagnostics: string; busy: boolean };
 type Peer = { audio: HTMLAudioElement; publicationId: string; mid: string };
-const initial = (): VoiceState => ({status:"off",channel:"room",members:[],self:"",mic:false,speaker:true,deafened:false,ptt:false,muted:[],volumes:{},speaking:[],invite:null,error:"",playbackBlocked:false,diagnostics:"",busy:false});
+type VoicePrefs = { input?: string; output?: string; ptt?: boolean; muted?: string[]; volumes?: Record<string, number> };
+const PREFS_KEY = "boundary-voice-prefs-v1";
+function loadPrefs(): VoicePrefs {
+  try {
+    if (typeof localStorage === "undefined") return {};
+    const raw = localStorage.getItem(PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as VoicePrefs;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return {}; }
+}
+function savePrefs(prefs: VoicePrefs) {
+  try { if (typeof localStorage !== "undefined") localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore storage restrictions */ }
+}
+function friendlyVoiceError(error: unknown): string {
+  if (error && typeof error === "object" && "name" in error) {
+    const name = String((error as { name?: unknown }).name || "");
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") return "Microphone permission denied. Allow microphone access in browser settings and try again.";
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") return "No microphone detected. Connect a microphone and try again.";
+    if (name === "NotReadableError" || name === "TrackStartError") return "Microphone is busy or unavailable in another application.";
+  }
+  return error instanceof Error ? error.message : "Voice is unavailable.";
+}
+const initial = (): VoiceState => {
+  const prefs = loadPrefs();
+  return {status:"off",channel:"room",members:[],self:"",mic:false,speaker:true,deafened:false,ptt:Boolean(prefs.ptt),muted:Array.isArray(prefs.muted)?prefs.muted.slice(-64):[],volumes:prefs.volumes&&typeof prefs.volumes==="object"?prefs.volumes:{},speaking:[],invite:null,error:"",playbackBlocked:false,diagnostics:"",busy:false};
+};
 const description = (pc: RTCPeerConnection) => ({ type: pc.localDescription!.type, sdp: pc.localDescription!.sdp });
 async function gather(pc: RTCPeerConnection) {
   if (pc.iceGatheringState === "complete") return;
@@ -38,6 +64,7 @@ export class VoiceClient {
   private peers = new Map<string, Peer>();
   private receiver: RTCPeerConnection|null = null;
   private receiverAttempt = 0;
+  private micAttempt = 0;
   private retryReceiverAt = 0;
   private syncTimer: ReturnType<typeof setTimeout>|null = null;
   private pub: RTCPeerConnection|null = null;
@@ -47,12 +74,17 @@ export class VoiceClient {
   private pendingOperations = 0;
   private syncPending = false;
   private timer: ReturnType<typeof setInterval>|null = null;
-  private output = "";
-  private input = "";
+  private output = loadPrefs().output || "";
+  private input = loadPrefs().input || "";
   private holding = false;
   private statsRunning = false;
 
   constructor(private room: string, private credential: string, private changed: (state: VoiceState)=>void) {}
+  getInput() { return this.input; }
+  getOutput() { return this.output; }
+  private persistPrefs() {
+    savePrefs({ input: this.input, output: this.output, ptt: this.state.ptt, muted: this.state.muted, volumes: this.state.volumes });
+  }
   private update(patch: Partial<VoiceState>) { this.state = {...this.state,...patch}; this.changed(this.state); }
   private run<T>(fn: ()=>Promise<T>): Promise<T> {
     if(this.pendingOperations>=16)return Promise.reject(new Error("Voice is busy. Try again."));
@@ -73,7 +105,7 @@ export class VoiceClient {
     if (!result?.ok) throw new Error(result?.error || "Voice request failed.");
     return result;
   }
-  private error(error: unknown) { this.update({error: error instanceof Error ? error.message : "Voice is unavailable."}); }
+  private error(error: unknown) { this.update({error: friendlyVoiceError(error)}); }
   join() {
     if (this.socket) return;
     if (typeof RTCPeerConnection === "undefined" || !window.isSecureContext) { this.error(new Error("Voice requires a secure browser connection.")); return; }
@@ -119,6 +151,7 @@ export class VoiceClient {
     this.timer=setInterval(()=>{if(this.retryReceiverAt && Date.now()>=this.retryReceiverAt){this.retryReceiverAt=0;this.scheduleSync();}if(!document.hidden)void this.sampleStats();},2000);
   }
   private stopMic() {
+    this.micAttempt++;
     this.holding=false; this.capture?.getTracks().forEach(track=>track.stop()); this.capture=null;
     this.pub?.close();this.pub=null;this.update({mic:false});
   }
@@ -149,8 +182,9 @@ export class VoiceClient {
       if(this.state.mic){this.stopMic();await this.run(()=>this.rpc("unpublish"));return;}
       if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone is not supported.");
       const generation=this.generation;
+      const attempt=++this.micAttempt;
       const capture=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true,...(this.input?{deviceId:{exact:this.input}}:{})},video:false});
-      if(generation!==this.generation||this.state.deafened){capture.getTracks().forEach(t=>t.stop());return;}
+      if(generation!==this.generation||attempt!==this.micAttempt||this.state.deafened){capture.getTracks().forEach(t=>t.stop());return;}
       this.capture=capture;
       const track=capture.getAudioTracks()[0]; if(!track)throw new Error("Microphone unavailable.");
       track.enabled=false;
@@ -159,15 +193,16 @@ export class VoiceClient {
       const codecs=RTCRtpSender.getCapabilities?.("audio")?.codecs;
       if(codecs && transceiver.setCodecPreferences){const opus=codecs.filter(c=>c.mimeType.toLowerCase()==="audio/opus");if(opus.length)transceiver.setCodecPreferences([...opus,...codecs.filter(c=>c.mimeType.toLowerCase()!=="audio/opus")]);}
       await pc.setLocalDescription(await pc.createOffer());await gather(pc);
+      if(generation!==this.generation||attempt!==this.micAttempt||this.pub!==pc)throw new Error("Voice channel changed.");
       await this.run(async()=>{
         const result=await this.rpc("publish",{description:description(pc),mid:transceiver.mid});
-        if(generation!==this.generation||this.pub!==pc)throw new Error("Voice channel changed.");
+        if(generation!==this.generation||attempt!==this.micAttempt||this.pub!==pc)throw new Error("Voice channel changed.");
         await pc.setRemoteDescription(result.description);
         await waitConnected(pc);
-        if(generation!==this.generation||this.pub!==pc)throw new Error("Voice channel changed.");
+        if(generation!==this.generation||attempt!==this.micAttempt||this.pub!==pc)throw new Error("Voice channel changed.");
         await this.rpc("publish-ready",{publicationId:result.publicationId});
       });
-      if(generation!==this.generation||this.pub!==pc)throw new Error("Voice channel changed.");
+      if(generation!==this.generation||attempt!==this.micAttempt||this.pub!==pc)throw new Error("Voice channel changed.");
       if(this.state.deafened)throw new Error("Voice is deafened.");
       track.enabled=!this.state.ptt||this.holding;this.update({mic:true});
       track.onended=()=>{if(this.capture===capture){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);}};
@@ -175,7 +210,7 @@ export class VoiceClient {
     }catch(e){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(e);}
     finally{this.update({busy:false});}
   }
-  setPtt(value:boolean){this.holding=false;this.update({ptt:value});this.capture?.getAudioTracks().forEach(t=>{t.enabled=this.state.mic&&!this.state.deafened&&!value;});}
+  setPtt(value:boolean){this.holding=false;this.update({ptt:value});this.persistPrefs();this.capture?.getAudioTracks().forEach(t=>{t.enabled=this.state.mic&&!this.state.deafened&&!value;});}
   hold(value:boolean){this.holding=value;if(this.state.ptt)this.capture?.getAudioTracks().forEach(t=>{t.enabled=this.state.mic&&!this.state.deafened&&value;});}
   async setDeafen(value:boolean){
     this.update({deafened:value});
@@ -188,11 +223,12 @@ export class VoiceClient {
   toggleMute(id:string){
     const key=this.muteKey(id);
     const muted=this.state.muted.includes(key)?this.state.muted.filter(x=>x!==key):[...this.state.muted,key].slice(-64);
-    this.update({muted});const p=this.peers.get(id);if(p)p.audio.muted=this.desiredTracks().get(id)!==p.publicationId;this.scheduleSync();
+    this.update({muted});this.persistPrefs();const p=this.peers.get(id);if(p)p.audio.muted=this.desiredTracks().get(id)!==p.publicationId;this.scheduleSync();
   }
-  volume(id:string,value:number){const volume=Math.min(1,Math.max(0,value));this.update({volumes:{...this.state.volumes,[id]:volume}});const p=this.peers.get(id);if(p)p.audio.volume=volume;}
-  setInput(id:string){this.input=id;}
-  async setOutput(id:string){this.output=id;try{for(const {audio} of this.peers.values())await (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(id);}catch(e){this.error(e);}}
+  getVolume(id:string){const key=this.muteKey(id);return this.state.volumes[key]??this.state.volumes[id]??1;}
+  volume(id:string,value:number){const volume=Math.min(1,Math.max(0,value));const key=this.muteKey(id);this.update({volumes:{...this.state.volumes,[key]:volume}});this.persistPrefs();const p=this.peers.get(id);if(p)p.audio.volume=volume;}
+  setInput(id:string){this.input=id;this.persistPrefs();}
+  async setOutput(id:string){this.output=id;this.persistPrefs();try{for(const {audio} of this.peers.values())await (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(id);}catch(e){this.error(e);}}
   async unlockAudio(){let failed=false;for(const p of this.peers.values())try{await p.audio.play();}catch{failed=true;}this.update({playbackBlocked:failed});}
   command(action:string,fields:Record<string,unknown>={}){return this.run(()=>this.rpc(action,fields)).catch(e=>this.error(e));}
   dismissInvite(decline=false){const invite=this.state.invite;this.update({invite:null});if(decline&&invite)void this.command("decline",{id:invite.id});}
@@ -258,7 +294,7 @@ export class VoiceClient {
         for(const [id,peer] of this.peers)if(!tracks.some(t=>t.target===id&&t.mid===peer.mid&&t.publicationId===peer.publicationId))this.closePeer(id);
         for(const t of tracks){
           if(this.peers.has(t.target))continue;
-          const audio=document.createElement("audio");audio.autoplay=true;audio.muted=true;audio.volume=this.state.volumes[t.target]??1;audio.style.display="none";document.body.appendChild(audio);
+          const audio=document.createElement("audio");audio.autoplay=true;audio.muted=true;audio.volume=this.getVolume(t.target);audio.style.display="none";document.body.appendChild(audio);
           this.peers.set(t.target,{audio,mid:t.mid,publicationId:t.publicationId});
           if(this.output)void (audio as HTMLAudioElement & {setSinkId?: (id:string)=>Promise<void>}).setSinkId?.(this.output)?.catch(e=>this.error(e));
         }
@@ -286,9 +322,11 @@ export class VoiceClient {
   }
   private async sampleStats(){
     if(this.statsRunning||this.state.status!=="connected")return;
+    const hasRx=Boolean(this.receiver&&this.peers.size>0),hasTx=Boolean(this.pub&&this.state.mic);
+    if(!hasRx&&!hasTx){if(this.state.speaking.length||this.state.diagnostics!=="Media connection")this.update({speaking:[],diagnostics:"Media connection"});return;}
     this.statsRunning=true;const speaking:string[]=[];let rtt=0;
     try{
-      if(this.receiver){
+      if(hasRx&&this.receiver){
         const stats=await this.receiver.getStats();
         const byMid=new Map([...this.peers].map(([id,peer])=>[peer.mid,id]));
         stats.forEach(report=>{
@@ -296,7 +334,7 @@ export class VoiceClient {
           if(report.type==="candidate-pair"&&report.state==="succeeded"&&Number.isFinite(report.currentRoundTripTime))rtt=Math.max(rtt,report.currentRoundTripTime*1000);
         });
       }
-      if(this.pub&&this.state.mic){
+      if(hasTx&&this.pub){
         const stats=await this.pub.getStats();stats.forEach(report=>{if(report.type==="media-source"&&report.kind==="audio"&&Number(report.audioLevel)>.025)speaking.push(this.state.self);});
       }
       if(this.state.status==="connected"){const diagnostics=rtt?"Media RTT "+Math.round(rtt)+" ms":"Media connection";speaking.sort();if(diagnostics!==this.state.diagnostics||speaking.join(",")!==this.state.speaking.join(","))this.update({speaking,diagnostics});}

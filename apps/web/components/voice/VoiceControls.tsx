@@ -1,8 +1,12 @@
 "use client";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Mic, MicOff, Volume2, VolumeX, PhoneOff, Headphones, X, AudioLines } from "lucide-react";
-import { VoiceClient, type VoiceState } from "../../lib/voice/client";
+import type { VoiceClient, VoiceState } from "../../lib/voice/client";
 import "./voice.css";
+
+const EMPTY_TEAMS = new Set<string>();
+const VoiceSpeakingContext = createContext<Set<string>>(EMPTY_TEAMS);
+export function useVoiceSpeakingTeams(): Set<string> { return useContext(VoiceSpeakingContext); }
 
 const VoiceContext = createContext<{client:VoiceClient;state:VoiceState|null;manager:boolean;host:boolean}|null>(null);
 export function VoiceRoomProvider({roomId,participantId,manager,host,children}:{roomId:string;participantId:string;manager:boolean;host:boolean;children:ReactNode}){
@@ -10,10 +14,31 @@ export function VoiceRoomProvider({roomId,participantId,manager,host,children}:{
   const [client,setClient]=useState<VoiceClient|null>(null);
   useEffect(()=>{
     if(process.env.NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE!=="true")return;
-    const next=new VoiceClient(roomId,participantId,setState);setClient(next);setState(null);
-    return()=>{next.dispose();};
+    let active=true;
+    let instance:VoiceClient|null=null;
+    void import("../../lib/voice/client").then(({VoiceClient:Client})=>{
+      if(!active)return;
+      instance=new Client(roomId,participantId,setState);
+      setClient(instance);setState(null);
+    });
+    return()=>{active=false;instance?.dispose();};
   },[roomId,participantId]);
-  return <VoiceContext.Provider value={client?{client,state,manager,host}:null}>{children}</VoiceContext.Provider>;
+  const speakingKey=useMemo(()=>{
+    if(!state?.speaking.length)return "";
+    return [...new Set(state.speaking.map(id=>state.members.find(m=>m.id===id)?.team||"").filter(Boolean))].sort().join(",");
+  },[state?.speaking,state?.members]);
+  const speakingTeams=useMemo(()=>speakingKey?new Set(speakingKey.split(",")):EMPTY_TEAMS,[speakingKey]);
+  const value=useMemo(()=>client?{client,state,manager,host}:null,[client,state,manager,host]);
+  return <VoiceSpeakingContext.Provider value={speakingTeams}><VoiceContext.Provider value={value}>{children}</VoiceContext.Provider></VoiceSpeakingContext.Provider>;
+}
+
+function rttQuality(diagnostics: string): string {
+  const m = diagnostics.match(/(\d+)\s*ms/);
+  if (!m) return "";
+  const ms = Number(m[1]);
+  if (ms <= 90) return " · Good";
+  if (ms <= 180) return " · Fair";
+  return " · Poor";
 }
 
 export function VoiceControls(){
@@ -30,6 +55,13 @@ export function VoiceControls(){
     return()=>{document.removeEventListener("keydown",onKey);document.removeEventListener("pointerdown",onClick);};
   },[open]);
   useEffect(()=>{
+    if(!settings||!navigator.mediaDevices?.enumerateDevices)return;
+    const refresh=()=>{void navigator.mediaDevices.enumerateDevices().then(setDevices).catch(()=>undefined);};
+    refresh();
+    navigator.mediaDevices.addEventListener?.("devicechange",refresh);
+    return()=>{navigator.mediaDevices.removeEventListener?.("devicechange",refresh);};
+  },[settings]);
+  useEffect(()=>{
     if(!voice?.state?.ptt)return;
     const release=()=>voice.client.hold(false);
     window.addEventListener("blur",release);document.addEventListener("visibilitychange",release);
@@ -41,6 +73,7 @@ export function VoiceControls(){
   const active=Boolean(state&&state.status!=="off");
   const self=state?.members.find(m=>m.id===state.self);
   const channel=state?.channel.startsWith("private:")?"Private call":state?.channel.startsWith("team:")?"Team channel":"Auction floor";
+  const closeMenu=(e:React.MouseEvent<HTMLButtonElement>)=>{const d=e.currentTarget.closest("details");if(d)d.open=false;};
   return <div className="boundary-voice" ref={root}>
     <button type="button" className="boundary-voice-trigger" aria-label="Voice chat" aria-expanded={open} title="Voice chat (separate from game sound)" onClick={()=>setOpen(v=>!v)}>
       <Headphones size={15}/>{connected&&<span className="boundary-voice-dot"/>}<span className="boundary-voice-label">Voice</span>
@@ -64,7 +97,7 @@ export function VoiceControls(){
         return <div className="boundary-voice-person" key={m.id}><div className="boundary-voice-avatar">{m.team||"S"}</div><div className="boundary-voice-name"><strong>{m.name}{you?" (you)":""}</strong><small>{m.blocked?"Host muted":state.speaking.includes(m.id)?"Speaking":m.publishing?"Mic on":m.seat?"Mic off":"Listening"}</small></div>
         {state.speaking.includes(m.id)&&<AudioLines size={14}/>}
         {!you&&<button type="button" aria-label={muted?"Unmute "+m.name:"Mute "+m.name} aria-pressed={muted} onClick={()=>client.toggleMute(m.id)}>{muted?<VolumeX size={15}/>:<Volume2 size={15}/>}</button>}
-        {!you&&m.seat&&manager&&<details><summary aria-label={"Options for "+m.name}>⋯</summary><div className="boundary-voice-options"><button type="button" onClick={()=>void client.command("invite",{target:m.id})}>Private call</button><label>Volume <input aria-label={"Volume for "+m.name} type="range" min="0" max="1" step=".05" value={state.volumes[m.id]??1} onChange={e=>client.volume(m.id,Number(e.target.value))}/></label>{host&&<><button type="button" onClick={()=>void client.command("moderate",{target:m.id,mode:m.blocked?"allow":"mute"})}>{m.blocked?"Allow mic":"Host mute"}</button><button type="button" onClick={()=>void client.command("moderate",{target:m.id,mode:"kick"})}>Remove from voice</button></>}</div></details>}
+        {!you&&m.seat&&manager&&<details><summary aria-label={"Options for "+m.name}>⋯</summary><div className="boundary-voice-options"><button type="button" onClick={e=>{closeMenu(e);void client.command("invite",{target:m.id});}}>Private call</button><label>Volume <input aria-label={"Volume for "+m.name} type="range" min="0" max="1" step=".05" value={client.getVolume(m.id)} onChange={e=>client.volume(m.id,Number(e.target.value))}/></label>{host&&<><button type="button" onClick={e=>{closeMenu(e);void client.command("moderate",{target:m.id,mode:m.blocked?"allow":"mute"});}}>{m.blocked?"Allow mic":"Host mute"}</button><button type="button" onClick={e=>{closeMenu(e);void client.command("moderate",{target:m.id,mode:"kick"});}}>Remove from voice</button></>}</div></details>}
         </div>;
       })}</div>
       {!manager&&<small>Listen-only spectator mode</small>}
@@ -72,8 +105,8 @@ export function VoiceControls(){
       {manager&&<label className="boundary-voice-ptt"><input type="checkbox" checked={state?.ptt||false} onChange={e=>client.setPtt(e.target.checked)}/> Push to talk</label>}
       {state?.ptt&&manager&&<button type="button" disabled={!state.mic} onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);client.hold(true);}} onPointerUp={()=>client.hold(false)} onPointerCancel={()=>client.hold(false)} onLostPointerCapture={()=>client.hold(false)} onKeyDown={e=>{if(e.key===" "||e.key==="Enter"){e.preventDefault();client.hold(true);}}} onKeyUp={()=>client.hold(false)} onBlur={()=>client.hold(false)}>Hold to speak</button>}
       {state?.playbackBlocked&&<button type="button" onClick={()=>void client.unlockAudio()}>Enable audio playback</button>}
-      <button type="button" onClick={()=>{setSettings(v=>!v);void navigator.mediaDevices?.enumerateDevices().then(setDevices).catch(()=>undefined);}}>Audio settings</button>
-      {settings&&<div className="boundary-voice-settings"><label>Microphone<select onChange={e=>client.setInput(e.target.value)} disabled={state?.mic}><option value="">System default</option>{devices.filter(d=>d.kind==="audioinput").map((d,i)=><option key={d.deviceId||i} value={d.deviceId}>{d.label||"Microphone "+(i+1)}</option>)}</select></label>{typeof HTMLMediaElement!=="undefined"&&"setSinkId" in HTMLMediaElement.prototype&&<label>Output<select onChange={e=>void client.setOutput(e.target.value)}><option value="">System default</option>{devices.filter(d=>d.kind==="audiooutput").map((d,i)=><option key={d.deviceId||i} value={d.deviceId}>{d.label||"Speaker "+(i+1)}</option>)}</select></label>}<small>{state?.diagnostics}</small></div>}
+      <button type="button" onClick={()=>setSettings(v=>!v)}>Audio settings</button>
+      {settings&&<div className="boundary-voice-settings"><label>Microphone<select value={client.getInput()} onChange={e=>client.setInput(e.target.value)} disabled={state?.mic}><option value="">System default</option>{devices.filter(d=>d.kind==="audioinput").map((d,i)=><option key={d.deviceId||i} value={d.deviceId}>{d.label||"Microphone "+(i+1)}</option>)}</select></label>{typeof HTMLMediaElement!=="undefined"&&"setSinkId" in HTMLMediaElement.prototype&&<label>Output<select value={client.getOutput()} onChange={e=>void client.setOutput(e.target.value)}><option value="">System default</option>{devices.filter(d=>d.kind==="audiooutput").map((d,i)=><option key={d.deviceId||i} value={d.deviceId}>{d.label||"Speaker "+(i+1)}</option>)}</select></label>}<small>{state?.diagnostics}{state?.diagnostics?rttQuality(state.diagnostics):""}</small></div>}
       </>}
       </>}
       {state?.error&&<p role="alert" className="boundary-voice-error">{state.error}</p>}
