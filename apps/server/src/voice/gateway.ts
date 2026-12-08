@@ -83,7 +83,13 @@ export function registerVoiceGateway(io: Server, deps: {
     // Closing the source stops forwarding to every listener. Their receiving
     // session owners reconcile obsolete tracks; never mutate another live SDP session.
     emitRoster(m.room);
-    return pub ? close(pub) : true;
+    if (!pub) return true;
+    const stopped = await close(pub);
+    if (!stopped) {
+      // Receivers must not remain connected to an unconfirmed publication.
+      for (const receiver of members.values()) if (receiver.subscriptions.has(m.socket.id)) receiver.socket.disconnect();
+    }
+    return stopped;
   };
   const closeBatch = async (refs: MediaRef[]): Promise<boolean> => {
     if (!refs.length) return true;
@@ -286,6 +292,8 @@ export function registerVoiceGateway(io: Server, deps: {
             invites.delete(id); const other = members.get(invite.from);
             if (!other || other.room !== m.room || !m.person.seat || other.busy || m.receivePending || other.receivePending) throw new Error("Manager unavailable.");
             other.busy = true;
+            let finishOther!: () => void;
+            other.operationDone = new Promise<void>(resolve => { finishOther = resolve; });
             try {
               m.generation++; other.generation++;
               const stopped = await Promise.all([withdraw(m), withdraw(other)]);
@@ -293,7 +301,7 @@ export function registerVoiceGateway(io: Server, deps: {
               if (!members.has(m.socket.id) || !members.has(other.socket.id)) throw new Error("Manager disconnected.");
               m.channel = other.channel = "private:" + randomUUID();
               m.socket.emit("voice:channel", m.channel); other.socket.emit("voice:channel", other.channel); emitRoster(m.room);
-            } finally { other.busy = false; }
+            } finally { other.busy = false; finishOther(); other.operationDone = undefined; }
             break;
           }
           case "moderate": {
