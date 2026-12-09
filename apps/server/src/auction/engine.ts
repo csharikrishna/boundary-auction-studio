@@ -66,8 +66,9 @@ import {
   runPreparedGeneralMutation,
   runPreparedTradeMutation,
 } from "./stagedMutations.js";
-import { computeRoomStats, pickEligibleAiTeam, type PoolQueryOptions } from "./poolQuery.js";
+import { computeRoomStats, type PoolQueryOptions } from "./poolQuery.js";
 import { addExpansionFranchise, applyIdleSweep, queryCachedRoomPool, refreshRoomsPlayerImages, syncRoomsPlayerUpsert } from "./roomMaintenance.js";
+import { decideIpl } from "./ai/ipl-adapter.js";
 import { buildQueue, isAllowedWebhookDestination } from "./rules.js";
 import { computeSeatId, replayTrailingAuditEvents, sanitizePublicRoomState } from "./stateProjection.js";
 import {
@@ -95,8 +96,9 @@ export class AuctionEngine extends EventEmitter {
   private purchases = new Map<string, Purchase[]>();
   private unsold = new Map<string, number[]>();
   private totalBidsByRoom = new Map<string, number>();
-  private aiValuations = new Map<string, number>();
+  private aiStrategySeeds = new Map<string, number>();
   private aiNextActionAt = new Map<string, number>();
+  private aiStepStartedAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
   private stagedTrade:{roomId:string;events:EngineAuditEvent[]}|null=null;
   private stagedBid: { roomId: string; events: EngineAuditEvent[]; delta?: BidTickDelta } | null = null;
@@ -118,8 +120,9 @@ export class AuctionEngine extends EventEmitter {
       purchases: this.purchases,
       unsold: this.unsold,
       totalBidsByRoom: this.totalBidsByRoom,
-      aiValuations: this.aiValuations,
+      aiStrategySeeds: this.aiStrategySeeds,
       aiNextActionAt: this.aiNextActionAt,
+      aiStepStartedAt: this.aiStepStartedAt,
       lastActivityAt: this.lastActivityAt,
       lastDisconnectAt: this.lastDisconnectAt,
       roomCreatedAt: this.roomCreatedAt,
@@ -518,6 +521,7 @@ export class AuctionEngine extends EventEmitter {
     this.addEvent(id, "TEAM_SELECTED", `${payload.managerName.trim().replace(/\s+/g, " ")} selected ${targetTeamName} (${targetTeamCode}).${calibratedPurseNote}`, {
       teamCode: targetTeamCode,
     });
+    this.rescheduleAi(state, 250, false);
     this.publish(id);
     this.emitAudit(id, "PARTICIPANT_JOINED", this.getSeatId(participantId), { managerName: payload.managerName.trim().replace(/\s+/g, " "), teamCode: targetTeamCode }, true);
     return this.getState(id, participantId);
@@ -543,6 +547,7 @@ export class AuctionEngine extends EventEmitter {
       state.autoStartAt = null;
       state.waitingExpiresAt = state.waitingExpiresAt ?? Date.now() + OPEN_ROOM_WAIT_DISBAND_MS;
     }
+    this.rescheduleAi(state, 250, false);
     this.publish(id);
     const actorSeat = typeof opts.actorParticipantId === "string" ? this.getSeatId(opts.actorParticipantId) : "system";
     this.emitAudit(id, "PARTICIPANT_REVOKED", actorSeat, { revokedSeatId, selfSignOut: Boolean(opts.selfSignOut) }, true);
@@ -574,6 +579,7 @@ export class AuctionEngine extends EventEmitter {
       state.autoStartAt = null;
       state.waitingExpiresAt = state.waitingExpiresAt ?? Date.now() + OPEN_ROOM_WAIT_DISBAND_MS;
     }
+    this.rescheduleAi(state, 250, false);
     this.publish(id);
     this.emitAudit(
       id,
@@ -661,6 +667,7 @@ export class AuctionEngine extends EventEmitter {
     state.pausedRemainingMs = Math.max(1000, state.currentAuction.deadlineAt - Date.now());
     state.inactivityWarningAt = null;
     state.inactivityPauseAt = null;
+    this.aiNextActionAt.delete(id);
     this.addEvent(id, "AUCTION_PAUSED", "Host paused the auction timer.");
     this.publishLotDelta(id);
     this.emitAudit(id, "AUCTION_PAUSED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", {}, true);
@@ -680,6 +687,7 @@ export class AuctionEngine extends EventEmitter {
       state.currentAuction.deadlineAt = Date.now() + (state.pausedRemainingMs || state.settings.bidTimerSeconds * 1000);
     }
     state.pausedRemainingMs = null;
+    this.rescheduleAi(state, 350, true);
     this.recordMeaningfulActivity(state);
     this.addEvent(id, "AUCTION_RESUMED", "Host resumed the auction.");
     this.publishLotDelta(id);
@@ -699,6 +707,7 @@ export class AuctionEngine extends EventEmitter {
     }
     this.assertHost(state, payload.participantId, "Only the room owner can edit the live bid timer.");
     const nextSec = applyTimerSettingsUpdate(state, payload.bidTimerSeconds);
+    this.rescheduleAi(state, 250, state.status === "active" && !state.paused);
     this.recordMeaningfulActivity(state);
     this.addEvent(id, "SETTINGS_UPDATED", `⏱️ Host updated bid timer to ${nextSec}s.`);
     this.publishLotDelta(id, { bidTimerSeconds: nextSec });
@@ -759,17 +768,20 @@ export class AuctionEngine extends EventEmitter {
     const bidInfo = applyBidToState(state, teamCode, participantId, expected, () => {
       if (!this.stagedBid) this.finalizeCurrent(id);
     });
+    const isHuman = participantId !== SYSTEM_ACTOR;
     this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
-    this.recordMeaningfulActivity(state);
+    if (isHuman) this.recordMeaningfulActivity(state);
     if (state.settings.aiBotsEnabled) {
-      this.aiNextActionAt.set(id, Date.now() + 1100 + Math.floor(Math.random() * 1400));
+      const now = Date.now();
+      this.aiStepStartedAt.set(id, now);
+      this.aiNextActionAt.set(id, now + 250);
     }
     this.addEvent(id, "BID_PLACED", `${bidInfo.teamCode} bid ₹${(bidInfo.priceLakh / 100).toFixed(2)} Cr for ${bidInfo.playerName}.`, {
       teamCode: bidInfo.teamCode,
       playerName: bidInfo.playerName,
       priceLakh: bidInfo.priceLakh,
     });
-    this.publishBidDelta(id);
+    this.publishBidDelta(id, isHuman);
     this.emitAudit(
       id,
       "BID_PLACED",
@@ -816,7 +828,7 @@ export class AuctionEngine extends EventEmitter {
   needsTick(roomId:string,now=Date.now()):boolean {
     const s=this.rooms.get(roomId.toUpperCase());
     if(!s) return false;
-    if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||s.settings.aiBotsEnabled))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
+    if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||(s.settings.aiBotsEnabled&&now>=(this.aiNextActionAt.get(s.roomId)??0))))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
     if(s.settings.isOpenMatchmaking && s.status!=="complete"){
       if(s.disbandAt!=null && now>=s.disbandAt) return true;
       if(s.status==="waiting"){
@@ -920,7 +932,10 @@ export class AuctionEngine extends EventEmitter {
       includePrice,
       {
         addEvent: (type, message, extra) => this.addEvent(id, type, message, extra),
-        publish: (forcePoolBump) => this.publish(id, forcePoolBump),
+        publish: (forcePoolBump) => {
+          this.rescheduleAi(state, 250, false);
+          this.publish(id, forcePoolBump);
+        },
         emitAudit: (eventType, actorSeat, payload) => this.emitAudit(id, eventType, actorSeat, payload, true),
       },
     );
@@ -993,25 +1008,41 @@ export class AuctionEngine extends EventEmitter {
   private openCurrentPlayer(state: RoomState): void {
     const queue = this.queues.get(state.roomId);
     if (!queue) throw new Error("Room auction queue is unavailable.");
-    const opened = openLotIntoState(state, queue, (p) => this.enrichPlayer(p), this.aiValuations, this.aiNextActionAt);
+    const opened = openLotIntoState(state, queue, (p) => this.enrichPlayer(p), this.aiStrategySeeds, this.aiNextActionAt, this.aiStepStartedAt);
     if (!opened) this.endAuction(state.roomId, SYSTEM_ACTOR);
+  }
+
+  private rescheduleAi(state: RoomState, delayMs = 250, resetStepStart = false): void {
+    if (!state.settings.aiBotsEnabled) return;
+    const now = Date.now();
+    if (state.status === "active" && !state.paused && state.currentAuction && state.currentAuction.status === "active") {
+      if (resetStepStart) this.aiStepStartedAt.set(state.roomId, now);
+      this.aiNextActionAt.set(state.roomId, Math.min(state.currentAuction.deadlineAt, now + delayMs));
+    } else {
+      this.aiNextActionAt.delete(state.roomId);
+      if (resetStepStart) this.aiStepStartedAt.delete(state.roomId);
+    }
   }
 
   private maybePlaceAiBid(state: RoomState, now: number): void {
     const auction = state.currentAuction;
     if (!auction || auction.status !== "active") return;
+    if (now >= auction.deadlineAt - 30) return;
     const due = this.aiNextActionAt.get(state.roomId) || 0;
     if (now < due) return;
 
-    const maxValuation = this.aiValuations.get(state.roomId) || auction.player.basePrice;
-    const chosen = pickEligibleAiTeam(state, auction, maxValuation, state.settings);
-    if (!chosen) {
-      this.aiNextActionAt.set(state.roomId, now + 60000);
+    const decision = decideIpl(state, this.queues.get(state.roomId) || [], this.purchases.get(state.roomId) || [], this.aiStrategySeeds.get(state.roomId) ?? 0, now, {
+      stepStartedAt: this.aiStepStartedAt.get(state.roomId),
+    });
+    if (decision.kind !== "bid") {
+      this.aiNextActionAt.set(state.roomId, decision.kind === "wait" ? decision.at : auction.deadlineAt);
       return;
     }
-
-    try { this.bidRealtime(state.roomId, chosen.code, SYSTEM_ACTOR); }
-    catch { this.aiNextActionAt.set(state.roomId, now + 2000); }
+    // The system actor still goes through the same authoritative validation.
+    const team = state.teams.find(t => t.code === decision.bidder);
+    if (!team?.isAiControlled || team.ownerParticipantId) return;
+    try { this.bidRealtime(state.roomId, team.code, SYSTEM_ACTOR, { playerId: auction.player.id, amountLakh: decision.amount }); }
+    catch { this.aiNextActionAt.set(state.roomId, Math.min(auction.deadlineAt, now + 1000)); }
   }
 
   private finalizeCurrent(roomId: string, scheduleAutoAdvance = true): void {
@@ -1099,7 +1130,7 @@ export class AuctionEngine extends EventEmitter {
       .finally(() => { this.webhookInFlight -= 1; });
   }
 
-  private publishBidDelta(roomId: string): void {
+  private publishBidDelta(roomId: string, recordActivity = true): void {
     const state = this.requireRoom(roomId);
     const auction = state.currentAuction;
     if (!auction) {
@@ -1108,8 +1139,11 @@ export class AuctionEngine extends EventEmitter {
     }
     state.version = (state.version || 0) + 1;
     const delta = buildBidTickDelta(state, auction, this.totalBidsByRoom.get(state.roomId) || 0);
-    this.touchRoom(state.roomId);
-    if (this.stagedBid?.roomId === state.roomId) { this.stagedBid.delta = delta; return; }
+    if (recordActivity) this.touchRoom(state.roomId);
+    if (this.stagedBid?.roomId === state.roomId) {
+      this.stagedBid.delta = delta;
+      return;
+    }
     if (this.stagedGeneral?.roomId === state.roomId) { this.stagedGeneral.bidDelta = delta; return; }
     this.emit("bidTick", state.roomId, delta);
     this.emit("persist", state.roomId, this.exportRoomSnapshot(state.roomId, { omitDefaultQueue: true }));

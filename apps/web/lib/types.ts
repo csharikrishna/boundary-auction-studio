@@ -253,6 +253,7 @@ export type RoomSettings = {
   bidIncrementMode?: "fixed" | "ipl";
   autoAdvanceSeconds?: number;
   aiBotsEnabled?: boolean;
+  aiDifficulty?: "beginner" | "pro" | "elite";
   isPrivate?: boolean;
   isOpenMatchmaking?: boolean;
   openRoom?: boolean;

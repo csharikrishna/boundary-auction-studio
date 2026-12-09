@@ -1,16 +1,13 @@
 import type {
-  CurrentAuction,
-  Franchise,
   Player,
   PlayerPrimaryImage,
   Purchase,
   RoomPoolItem,
   RoomPoolResponse,
-  RoomSettings,
   RoomState,
   RoomStats,
 } from "../types.js";
-import { computeNextBidLakh, poolCategoryMask, POOL_CATEGORIES } from "./rules.js";
+import { poolCategoryMask, POOL_CATEGORIES } from "./rules.js";
 
 export type ImageResolverFn = (playerId: string, playerName?: string) => PlayerPrimaryImage | null;
 
@@ -349,28 +346,4 @@ export function syncRoomPlayerData(
   }
 
   return changed;
-}
-
-/** Selects an eligible AI-controlled franchise within cap, overseas (8 max), and reserve constraints. */
-export function pickEligibleAiTeam(
-  state: RoomState,
-  auction: CurrentAuction,
-  maxValuation: number,
-  settings: RoomSettings,
-): Franchise | null {
-  const nextBid = computeNextBidLakh(auction, settings);
-  if (nextBid > maxValuation) return null;
-
-  const eligible = state.teams.filter((team) => {
-    if (!team.isAiControlled) return false;
-    if (auction.highestTeamCode === team.code) return false;
-    if (team.squad.length >= team.maxSquadSize) return false;
-    const overseasCount = team.squad.filter((p) => p.isOverseas).length;
-    if (auction.player.isOverseas && overseasCount >= team.maxOverseasPlayers) return false;
-    const reserveNeeded = Math.max(0, 15 - team.squad.length - 1) * 30;
-    return team.purseLakh - reserveNeeded >= nextBid;
-  });
-
-  if (!eligible.length) return null;
-  return eligible[Math.floor(Math.random() * eligible.length)];
 }

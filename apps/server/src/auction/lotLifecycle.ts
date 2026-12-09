@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomInt } from "node:crypto";
 import type {
   CurrentAuction,
   Franchise,
@@ -30,6 +30,9 @@ export function normalizeRoomSettings(normalizedId: string, settings: RoomSettin
     bidIncrementMode: settings.bidIncrementMode || "fixed",
     autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,
     aiBotsEnabled: Boolean(settings.aiBotsEnabled),
+    ...(settings.aiDifficulty === "beginner" || settings.aiDifficulty === "pro" || settings.aiDifficulty === "elite"
+      ? { aiDifficulty: settings.aiDifficulty }
+      : {}),
     isPrivate: Boolean(settings.isPrivate),
     isOpenMatchmaking: Boolean(settings.isOpenMatchmaking) && !Boolean(settings.isPrivate) && !Boolean(settings.isTestRoom) && normalizedId !== "TEST" && normalizedId !== "STARTER",
     isTestRoom: Boolean(settings.isTestRoom) || normalizedId === "TEST",
@@ -78,35 +81,35 @@ export function buildInitialTeams(settings: RoomSettings, extraTeams?: RoomSetti
   return teams;
 }
 
-/** Opens the current queue lot into RoomState and seeds AI valuation if enabled. */
+/** Opens the current queue lot into RoomState and initializes AI scheduling if enabled. */
 export function openLotIntoState(
   state: RoomState,
   queue: Player[],
   enrichPlayer: (player: Player) => Player,
-  aiValuations: Map<string, number>,
+  aiStrategySeeds: Map<string, number>,
   aiNextActionAt: Map<string, number>,
+  aiStepStartedAt?: Map<string, number>,
 ): boolean {
   const rawPlayer = queue[state.currentPlayerIndex];
   if (!rawPlayer) return false;
   const player = enrichPlayer(rawPlayer);
   state.upcomingPlayers = queue.slice(state.currentPlayerIndex + 1, state.currentPlayerIndex + 9).map((p) => enrichPlayer(p));
+  const now = Date.now();
   const auction: CurrentAuction = {
     player,
     status: "active",
     currentBidLakh: player.basePrice,
     highestTeamCode: null,
     bidCount: 0,
-    deadlineAt: Date.now() + state.settings.bidTimerSeconds * 1000,
+    deadlineAt: now + state.settings.bidTimerSeconds * 1000,
   };
   auction.nextBidLakh = computeNextBidLakh(auction, state.settings);
   state.currentAuction = auction;
 
   if (state.settings.aiBotsEnabled) {
-    const capMultiplier = player.isCapped ? 3.8 : 2.1;
-    const marqueeBoost = player.set.toLowerCase().includes("marquee") ? 2.0 : 1.0;
-    const randomFactor = 0.75 + Math.random() * 1.1;
-    aiValuations.set(state.roomId, Math.round(player.basePrice * capMultiplier * marqueeBoost * randomFactor));
-    aiNextActionAt.set(state.roomId, Date.now() + 1400 + Math.floor(Math.random() * 1800));
+    if (!aiStrategySeeds.has(state.roomId)) aiStrategySeeds.set(state.roomId, randomInt(0, 2**32));
+    aiStepStartedAt?.set(state.roomId, now);
+    aiNextActionAt.set(state.roomId, now + 250);
   }
   return true;
 }

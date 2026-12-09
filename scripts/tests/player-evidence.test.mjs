@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  aggregateCricsheetMatches,
+  buildEvidenceReport,
+  matchPlayersToRegistry,
+  parseCricsheetPeopleCsv,
+} from "../lib/player-evidence.mjs";
+
+test("people CSV parsing and strict identity resolution keep ambiguous/unmatched players unknown", () => {
+  const csv = [
+    "identifier,name,unique_name",
+    "reg-kohli,Virat Kohli,V Kohli",
+    "reg-smith-1,John Smith,J Smith",
+    "reg-smith-2,John Smith,John Smith",
+    "reg-alias-1,Jasprit Bumrah,JJ Bumrah",
+  ].join("\n");
+
+  const registry = parseCricsheetPeopleCsv(csv);
+  assert.equal(registry.rowCount, 4);
+
+  const resolved = matchPlayersToRegistry(
+    [
+      { id: "virat-kohli", name: "Virat Kohli" },
+      { id: "john-smith", name: "John Smith" },
+      { id: "custom-bumrah", name: "J. Bumrah" },
+      { id: "unknown-rookie", name: "New Domestic Rookie" },
+    ],
+    registry,
+    { "custom-bumrah": "reg-alias-1" },
+  );
+
+  assert.equal(resolved.matched.get("virat-kohli")?.registryId, "reg-kohli");
+  assert.equal(resolved.matched.get("custom-bumrah")?.method, "reviewed_alias");
+  assert.equal(resolved.ambiguous.length, 1);
+  assert.equal(resolved.ambiguous[0].playerId, "john-smith");
+  assert.equal(resolved.unmatched.length, 1);
+  assert.equal(resolved.unmatched[0].playerId, "unknown-rookie");
+});
+
+test("Cricsheet ball-by-ball aggregation respects season cutoffs and cricket legality rules", () => {
+  const matches = [
+    {
+      info: {
+        season: "2024",
+        dates: ["2024-04-01"],
+        registry: { people: { "V Kohli": "reg-vk", "J Bumrah": "reg-jb", "MS Dhoni": "reg-msd" } },
+      },
+      innings: [
+        {
+          overs: [
+            {
+              over: 0,
+              deliveries: [
+                { batter: "V Kohli", bowler: "J Bumrah", runs: { batter: 4, extras: 0, total: 4 } },
+                { batter: "V Kohli", bowler: "J Bumrah", extras: { wides: 1 }, runs: { batter: 0, extras: 1, total: 1 } },
+                { batter: "V Kohli", bowler: "J Bumrah", extras: { noballs: 1 }, runs: { batter: 1, extras: 1, total: 2 } },
+                { batter: "V Kohli", bowler: "J Bumrah", extras: { byes: 4 }, runs: { batter: 0, extras: 4, total: 4 } },
+                {
+                  batter: "V Kohli",
+                  bowler: "J Bumrah",
+                  runs: { batter: 0, extras: 0, total: 0 },
+                  wickets: [{ kind: "caught", player_out: "V Kohli", fielders: [{ name: "MS Dhoni" }] }],
+                },
+                {
+                  batter: "V Kohli",
+                  bowler: "J Bumrah",
+                  runs: { batter: 0, extras: 0, total: 0 },
+                  wickets: [{ kind: "run out", player_out: "V Kohli", fielders: [{ name: "MS Dhoni" }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      // Future season 2025 must be excluded when maxSeason = 2024
+      info: {
+        season: "2025",
+        dates: ["2025-04-05"],
+        registry: { people: { "V Kohli": "reg-vk", "J Bumrah": "reg-jb" } },
+      },
+      innings: [
+        {
+          overs: [
+            {
+              over: 18,
+              deliveries: [{ batter: "V Kohli", bowler: "J Bumrah", runs: { batter: 6, extras: 0, total: 6 } }],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  const agg = aggregateCricsheetMatches(matches, { maxSeason: 2024 });
+  assert.equal(agg.includedMatches, 1);
+  assert.equal(agg.skippedFutureMatches, 1);
+  assert.deepEqual(agg.seasonsProcessed, [2024]);
+
+  const vk = agg.statsByRegistryId.get("reg-vk");
+  assert.equal(vk.batting.runs, 5); // 4 + 1 (off no-ball), excludes wides/byes
+  assert.equal(vk.batting.legalBalls, 5); // excludes the wide only; includes no-ball & bye ball
+  assert.equal(vk.batting.fours, 1);
+  assert.equal(vk.batting.dismissals, 2);
+
+  const jb = agg.statsByRegistryId.get("reg-jb");
+  assert.equal(jb.bowling.legalBalls, 4); // excludes wide + no-ball
+  assert.equal(jb.bowling.runsConceded, 7); // 4 + 1 wide + 2 no-ball step+run; excludes 4 byes
+  assert.equal(jb.bowling.wickets, 1); // caught counts; run out does NOT credit bowler
+
+  const msd = agg.statsByRegistryId.get("reg-msd");
+  assert.equal(msd.fielding.catches, 1);
+  assert.equal(msd.fielding.runOuts, 1);
+});
+
+test("provisional catalog produces exact 466-player unknown report when external stats are omitted", () => {
+  const snapshotRaw = readFileSync(new URL("../../data/auction-snapshot.json", import.meta.url), "utf8");
+  const snapshot = JSON.parse(snapshotRaw);
+  const report = buildEvidenceReport({ snapshot, snapshotRaw, registry: null });
+  assert.equal(report.coverage.totalCatalogPlayers, 466);
+  assert.equal(report.coverage.verifiedEvidenceCount, 0);
+  assert.equal(report.coverage.unmatchedOrUnknownCount, 466);
+  assert.equal(report.records["virat-kohli"].status, "unknown");
+});

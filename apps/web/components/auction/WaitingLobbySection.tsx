@@ -250,7 +250,9 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                   Timer <strong>{room.settings.bidTimerSeconds}s</strong>
                 </span>
                 <span className={`waiting-meta-pill ${room.settings.aiBotsEnabled ? "is-ai" : "is-friends"}`}>
-                  {room.settings.aiBotsEnabled ? "AI Rivals Optional" : "Friends Only"}
+                  {room.settings.aiBotsEnabled
+                    ? `AI Rivals · ${room.settings.aiDifficulty === "elite" ? "Elite" : room.settings.aiDifficulty === "beginner" ? "Beginner" : "Pro"}`
+                    : "Friends Only"}
                 </span>
                 {room.settings.isOpenMatchmaking && (
                   <span className="waiting-meta-pill is-open-match">Open Matchmaking</span>
