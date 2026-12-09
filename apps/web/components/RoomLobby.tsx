@@ -680,6 +680,15 @@ export default function RoomLobby() {
               </form>
             </div>
 
+            <Link href="/open-rooms" className="lobby-card lobby-open-rooms-card">
+              <span className="open-rooms-card-icon"><Users size={17} /></span>
+              <span className="open-rooms-card-copy">
+                <strong>Play with others</strong>
+                <small>See open rooms or join a free team instantly</small>
+              </span>
+              <ArrowRight size={16} />
+            </Link>
+
             <section className="lobby-card lobby-preview-card" aria-label="Room preview">
               <div className="preview-card-head">
                 <div className="preview-title">
@@ -716,45 +725,6 @@ export default function RoomLobby() {
                 </div>
               </div>
             </section>
-
-            <section className="lobby-card lobby-why-card" aria-label="Why Boundary">
-              <div className="why-card-head">
-                <span className="why-gold-bar" aria-hidden="true" />
-                <h3>Why Boundary?</h3>
-              </div>
-              <ul className="why-list">
-                <li>
-                  <span className="why-icon-tile"><Zap size={16} /></span>
-                  <div>
-                    <strong>Real-time, Multiplayer Auctions</strong>
-                    <p>Live bidding, trade and team strategy with friends.</p>
-                  </div>
-                </li>
-                <li>
-                  <span className="why-icon-tile"><Layers size={16} /></span>
-                  <div>
-                    <strong>Flexible Formats</strong>
-                    <p>Mega, Mini or Quick auctions for every play style.</p>
-                  </div>
-                </li>
-                <li>
-                  <span className="why-icon-tile"><Users size={16} /></span>
-                  <div>
-                    <strong>IPL-Ready at Scale</strong>
-                    <p>10–15 franchises, 466 players and professional controls.</p>
-                  </div>
-                </li>
-              </ul>
-            </section>
-
-            <Link href="/open-rooms" className="lobby-card lobby-open-rooms-card">
-              <span className="open-rooms-card-icon"><Users size={17} /></span>
-              <span className="open-rooms-card-copy">
-                <strong>Play with others</strong>
-                <small>See open rooms or join a free team instantly</small>
-              </span>
-              <ArrowRight size={16} />
-            </Link>
           </div>
         </div>
       </section>
