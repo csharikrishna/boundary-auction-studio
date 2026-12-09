@@ -114,7 +114,15 @@ export function replayTrailingAuditEvents(opts: {
         latestState.currentAuction.nextBidLakh = Number(
           p.nextBidLakh || computeNextBidLakh(latestState.currentAuction, latestState.settings),
         );
-        latestState.currentAuction.deadlineAt = Math.max(Date.now() + 4000, Number(p.deadlineAt || 0));
+        latestState.currentAuction.deadlineAt = Number(p.deadlineAt || 0);
+        if (p.topEvent && typeof p.topEvent === "object") {
+          const event = p.topEvent as RoomState["events"][number];
+          latestState.events = [event, ...latestState.events.filter(item => item.id !== event.id)].slice(0, 40);
+        }
+        if (p.auctionBidCounts && typeof p.auctionBidCounts === "object") latestState.auctionBidCounts = p.auctionBidCounts as Record<string, number>;
+        if ("lastMeaningfulActivityAt" in p) latestState.lastMeaningfulActivityAt = typeof p.lastMeaningfulActivityAt === "number" ? p.lastMeaningfulActivityAt : undefined;
+        if ("inactivityWarningAt" in p) latestState.inactivityWarningAt = typeof p.inactivityWarningAt === "number" ? p.inactivityWarningAt : null;
+        if ("inactivityPauseAt" in p) latestState.inactivityPauseAt = typeof p.inactivityPauseAt === "number" ? p.inactivityPauseAt : null;
         opts.incrementTotalBids();
         latestState.version = ev.version;
         curVersion = ev.version;
@@ -128,6 +136,7 @@ export function replayTrailingAuditEvents(opts: {
         if (chat.length > 60) latestState.chat = chat.slice(-60);
       }
       latestState.version = ev.version;
+      if (chatMsg.roomPoolVersion !== undefined) latestState.poolVersion = chatMsg.roomPoolVersion;
       curVersion = ev.version;
       recovered = true;
     }

@@ -593,8 +593,10 @@ export class AuctionEngine extends EventEmitter {
       }
     }
     reconcileOpenLobby(state);
-    if (outcome.autoHostMessage) this.publication.addSystemChat(state.roomId, outcome.autoHostMessage);
-    this.publication.publishPresenceDelta(state.roomId);
+    if (outcome.autoHostMessage) {
+      this.publication.addSystemChat(state.roomId, outcome.autoHostMessage);
+      this.publication.publish(state.roomId);
+    } else this.publication.publishPresenceDelta(state.roomId);
   }
 
   postChat(roomId: string, participantId: string, message: string): RoomState {
@@ -608,6 +610,8 @@ export class AuctionEngine extends EventEmitter {
     } else {
       this.emit("chat", id, publicMsg);
     }
+    const storedChat = state.chat?.find(msg => msg.id === publicMsg.id);
+    if (storedChat) Object.assign(storedChat, publicMsg);
     this.publication.emitAudit(id, "CHAT_SENT", this.getSeatId(participantId), { msg: publicMsg }, false);
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
@@ -773,6 +777,11 @@ export class AuctionEngine extends EventEmitter {
         nextBidLakh: bidInfo.nextBidLakh,
         bidCount: bidInfo.bidCount,
         deadlineAt: bidInfo.deadlineAt,
+        topEvent: state.events[0],
+        auctionBidCounts: state.auctionBidCounts ? { ...state.auctionBidCounts } : null,
+        lastMeaningfulActivityAt: state.lastMeaningfulActivityAt ?? null,
+        inactivityWarningAt: state.inactivityWarningAt ?? null,
+        inactivityPauseAt: state.inactivityPauseAt ?? null,
       },
       false,
     );

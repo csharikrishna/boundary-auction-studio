@@ -231,3 +231,16 @@ test("compact snapshots bind the catalogue and reconstruct replica AI timing", (
   assert.throws(()=>empty.hydrateRoomSnapshot(invalid),/catalogue mismatch/);
   assert.equal(empty.hasRoom(room),false);
 });
+
+test("general presence and timer transitions retain a terminal recovery checkpoint", () => {
+  const e=setup();
+  const before=e.exportRoomSnapshot(room,{omitDefaultQueue:true})!;
+  const prepared=e.prepareGeneralMutation(room,()=>e.setParticipantConnection(room,"human",false));
+  assert.ok(prepared.snapshot);
+  assert.ok(prepared.events.some(event=>event.snapshot?.state.version===prepared.snapshot!.state.version));
+  const replica=new AuctionEngine(data);
+  replica.replaceRoomSnapshot(before);
+  replica.replayRecoveryEvents(room,prepared.events.map(event=>({version:event.version,event_type:event.eventType,payload_json:event.payload,snapshot_json:event.snapshot})));
+  assert.equal(replica.getState(room).version,prepared.snapshot.state.version);
+  assert.equal(replica.getState(room).participants?.[0].connected,false);
+});

@@ -83,7 +83,7 @@ export class RoomSnapshots {
       initialVersion: state.version || 0,
       events,
       getState: () => maps.rooms.get(state.roomId)!,
-      applySnapshot: snap => this.apply(snap, true),
+      applySnapshot: snap => this.apply(snap, false),
       incrementTotalBids: () => {
         maps.totalBidsByRoom.set(state.roomId, (maps.totalBidsByRoom.get(state.roomId) || 0) + 1);
       },

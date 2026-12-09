@@ -62,12 +62,9 @@ export class EnginePublication {
 
   addSystemChat(roomId: string, message: string): void {
     const state = this.ctx.requireRoom(roomId);
-    const msg = appendSystemChatRecord(state, message);
-    if (this.ctx.mutation.general?.roomId === state.roomId) {
-      this.ctx.mutation.general.chats.push({ roomId: state.roomId, msg });
-    } else {
-      this.ctx.emit("chat", state.roomId, msg);
-    }
+    appendSystemChatRecord(state, message);
+    // System chat is part of the next authoritative state revision.
+    if (this.ctx.mutation.general?.roomId === state.roomId) this.ctx.mutation.general.broadcastUpdate = true;
   }
 
   dispatchWebhook(state: RoomState, event: string, data: Record<string, unknown>): void {

@@ -108,6 +108,14 @@ export function runPreparedGeneralMutation<T>(
     }
     const changed = candidate.version() !== beforeVersion;
     const snapshot = changed ? exportCompact(id) : null;
+    if (snapshot) {
+      const terminal = [...stage.events].reverse().find(event => event.version === snapshot.state.version);
+      const singleReplayable = stage.events.length === 1 && terminal && (terminal.eventType === "BID_PLACED" || terminal.eventType === "CHAT_SENT");
+      if (!singleReplayable && !terminal?.snapshot) {
+        if (terminal) terminal.snapshot = snapshot;
+        else stage.events.push({ roomId: id, version: snapshot.state.version!, eventType: "STATE_CHECKPOINT", actorSeat: null, payload: {}, snapshot });
+      }
+    }
     return {
       roomId: id,
       result,
