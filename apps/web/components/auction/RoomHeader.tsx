@@ -624,7 +624,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
           )}
         </div>
         <div className="arena-ribbon-right">
-          <button type="button" className="ribbon-share-btn" onClick={shareWhatsApp} title="Share on WhatsApp">
+          <button type="button" className="ribbon-share-btn" onClick={shareWhatsApp} title="Share room link" aria-label="Share room link">
             <Share2 size={13} /> <span>Share</span>
           </button>
           <button

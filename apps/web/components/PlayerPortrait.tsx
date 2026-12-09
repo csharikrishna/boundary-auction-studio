@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, User } from "lucide-react";
 import { resolveApiUrl, resolvePlayerImageSrc, resolveStockPlayerImageSrc } from "../lib/api";
+import { edgeRequest } from "../lib/apiTransport";
 import type { PlayerImageAsset, PlayerImageCollection, PlayerPrimaryImage } from "../lib/types";
 
 function initials(name: string) {
@@ -31,14 +32,10 @@ export default function PlayerPortrait({
     if (primaryImage?.url) return;
 
     const controller = new AbortController();
-    fetch(`${resolveApiUrl()}/api/players/${encodeURIComponent(playerId)}/images`, {
-      cache: "force-cache",
-      signal: controller.signal,
-    })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("Image lookup failed"))))
-      .then((payload: PlayerImageCollection) => setFallbackCollection(payload))
+    edgeRequest<PlayerImageCollection>(`/api/players/${encodeURIComponent(playerId)}/images`, controller.signal)
+      .then((payload: PlayerImageCollection) => { if (!controller.signal.aborted) setFallbackCollection(payload); })
       .catch((error: unknown) => {
-        if (!(error instanceof Error && error.name === "AbortError")) {
+        if (!controller.signal.aborted && !(error instanceof Error && error.name === "AbortError")) {
           setFallbackCollection({ playerId, playerName, status: "failed", images: [] });
         }
       });
@@ -51,8 +48,10 @@ export default function PlayerPortrait({
   let activeAttribution = "";
   let isCutout = false;
 
-  if (primaryImage?.url && !failedUrls.includes(resolvePlayerImageSrc(primaryImage.url))) {
-    activeUrl = resolvePlayerImageSrc(primaryImage.url);
+  const primaryCandidates = primaryImage?.url ? [resolvePlayerImageSrc(primaryImage.url), ...(primaryImage.url.startsWith("/player-images/") ? [`${resolveApiUrl()}${primaryImage.url}`] : [])] : [];
+  const primarySrc = primaryCandidates.find(url => url && !failedUrls.includes(url));
+  if (primaryImage?.url && primarySrc) {
+    activeUrl = primarySrc;
     activeSourceUrl = primaryImage.sourceUrl;
     activeProvider = primaryImage.provider;
     activeAttribution = primaryImage.attribution;

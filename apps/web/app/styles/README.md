@@ -5,7 +5,7 @@
 
 Feature-scoped global CSS.
 
-Lobby styling is loaded in original cascade order: lobby.css, lobby-panels.css, lobby-responsive.css. Keep desktop/mobile breakpoints, theme tokens and trade/analytics styling consistent; test overflow and keyboard navigation.
+Lobby styling is loaded in original cascade order: lobby.css, lobby-panels.css, lobby-responsive.css. mobile-experience.css is the final scoped touch/animation finishing layer, not a desktop redesign. Keep desktop/mobile breakpoints, theme tokens and trade/analytics styling consistent; test overflow and keyboard navigation.
 
 See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instructions](../../../../AGENTS.md).
 
@@ -23,6 +23,7 @@ See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instr
 - lobby-panels.css
 - lobby-responsive.css
 - lobby.css
+- mobile-experience.css
 - studio-archive.css
 - trade-desk.css
 <!-- module-inventory:end -->

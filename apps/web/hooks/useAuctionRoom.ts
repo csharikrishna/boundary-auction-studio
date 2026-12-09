@@ -13,6 +13,7 @@ import {
 import { formatMoney, getTeamMeta } from "../lib/teams";
 import type { Franchise, Player, RoomState } from "../lib/types";
 import {audioBaseline,auctionCue,type AudioBaseline} from "../lib/auctionAudioEvents";
+import { playInteractionHaptic } from "../lib/interactionFeedback";
 import { useAuctionSocket } from "./useAuctionSocket";
 import { usePlayerPool } from "./usePlayerPool";
 import { takeCreatedRoom } from "../lib/roomBootstrap";
@@ -304,12 +305,16 @@ export function useAuctionRoom(roomId: string) {
   );
 
   useEffect(() => {
-    const upcoming = room?.upcomingPlayers?.slice(0, 4) || [];
+    if (document.hidden) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    const count = connection?.saveData || /(?:^|-)2g$/.test(connection?.effectiveType || "") ? 0 : window.matchMedia("(max-width: 1199px)").matches ? 1 : 3;
+    const upcoming = room?.upcomingPlayers?.slice(0, count) || [];
     for (const player of upcoming) {
       const src = resolvePlayerImageSrc(player.primaryImage?.url);
       if (!src || preloadedImagesRef.current.has(src)) continue;
       const img = new window.Image();
       img.decoding = "async";
+      img.fetchPriority = "low";
       img.src = src;
       preloadedImagesRef.current.set(src, img);
     }
@@ -329,8 +334,9 @@ export function useAuctionRoom(roomId: string) {
     const cue=auctionCue(prevStateRef.current,room,viewerSeatId);
     prevStateRef.current=audioBaseline(room);
     if(!cue)return;
+    if (document.hidden) return;
     playAuctionSound(cue,muted||!audioReady);
-    if(!muted&&(cue==="sold"||cue==="myBid")){try{window.navigator?.vibrate?.(cue==="sold"?[22,36,30]:14);}catch{}}
+    if (!muted && (cue !== "sold" || room.currentAuction?.status === "sold" || room.lastLot?.status === "sold")) playInteractionHaptic(cue);
   },[room,audioReady,viewerSeatId,muted]);
 
   const activeSeatId = viewerSeatId || participantId;
@@ -376,9 +382,15 @@ export function useAuctionRoom(roomId: string) {
   );
 
   const shareWhatsApp = useCallback(() => {
-    const text = `Join my Cricket Auction War Room (${normalizedRoomId})! Pick your franchise & bid live: ${shareUrl}`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-  }, [normalizedRoomId, shareUrl]);
+    const text = `Join my Boundary auction (${normalizedRoomId}) — pick your team and bid live.`;
+    if (navigator.share) {
+      void navigator.share({ title: "Join Boundary Auction", text, url: shareUrl }).catch(error => {
+        if (error?.name !== "AbortError") void copyText(shareUrl, "Room link copied!");
+      });
+      return;
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${shareUrl}`)}`, "_blank", "noopener,noreferrer");
+  }, [normalizedRoomId, shareUrl, copyText]);
 
   const handleJoinTeam = async (event: React.FormEvent) => {
     event.preventDefault();

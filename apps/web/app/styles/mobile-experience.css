@@ -1,0 +1,27 @@
+/* Mobile-first finishing layer. Keep desktop composition and theme tokens intact. */
+@media (max-width: 1199px) {
+  .mobile-quick-jump button { min-height: 44px; box-shadow: none; font-size: 12px; }
+  .arena-tabs .arena-tab { min-height: 44px; padding-inline: 12px; }
+  .arena-container .arena-card { box-shadow: none; }
+  .mobile-sticky-bid-dock { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: 0 -3px 14px rgba(0,0,0,.07); }
+  .mobile-dock-purse-box { background: var(--surface-2); color: var(--text); box-shadow: none; border: 1px solid var(--border); }
+  .mobile-dock-purse-box small, .mobile-dock-purse-box strong, .mobile-dock-purse-box svg { color: var(--text); }
+  .mobile-dock-cta.opening, .mobile-dock-cta.increment { box-shadow: none !important; }
+  .mobile-dock-cta span { white-space: normal; line-height: 1.2; min-width: 0; }
+  .mobile-dock-menu-btn, .mobile-dock-cta { min-height: 46px; }
+  #room-tabs-anchor { scroll-margin-top: 12px; }
+  .mobile-dock-cta:not(:disabled):active { transform: scale(.98); }
+  .mobile-bid-hero { animation: none; }
+  .mobile-bid-value { animation: boundary-confirm-value 160ms ease-out both; }
+  .sold-burst-particles { display: none; }
+  .stage-result-banner .result-stamp-badge { animation: boundary-confirm-value 220ms ease-out both; }
+  .arena-loading-card { max-width: calc(100vw - 32px); text-align: center; }
+  .arena-empty-card input { min-height: 44px; font-size: 16px; }
+}
+@keyframes boundary-confirm-value {
+  from { opacity: .72; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-bid-value, .stage-result-banner .result-stamp-badge { animation: none !important; }
+}

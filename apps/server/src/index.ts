@@ -278,7 +278,7 @@ app.use((_req, res, next) => {
 });
 
 const corsOrigin = buildCorsOriginChecker(env);
-app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key", "If-None-Match"], exposedHeaders: ["ETag", "X-Room-Server-Now"] }));
+app.use(cors({ origin: corsOrigin, allowedHeaders: ["Content-Type", "x-admin-key", "x-participant-id", "x-room-access", "x-idempotency-key", "If-None-Match"], exposedHeaders: ["ETag", "X-Room-Server-Now"], maxAge: 600 }));
 app.use(express.json({ limit: "1mb" }));
 app.use(
   "/player-images",
@@ -288,9 +288,9 @@ app.use(
     etag: true,
     setHeaders: (res, filePath) => {
       res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-      if (filePath.includes(`${path.sep}_stock${path.sep}`)) {
-        res.setHeader("Cache-Control", "public, max-age=604800, stale-while-revalidate=2592000");
-        res.setHeader("CDN-Cache-Control", "public, max-age=604800");
+      if (filePath.includes(`${path.sep}_stock${path.sep}`) || !/-[a-f0-9]{10,64}\.(?:webp|png|jpe?g|avif)$/i.test(filePath)) {
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.setHeader("CDN-Cache-Control", "public, max-age=3600");
       } else {
         res.setHeader("CDN-Cache-Control", "public, max-age=31536000, immutable");
       }

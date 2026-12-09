@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { request } from "../../web/lib/apiTransport.js";
+import { request, edgeRequest, isPublicEdgePath, requestDeadline } from "../../web/lib/apiTransport.js";
 import { ApiError } from "../../web/lib/api.js";
 import { ApiError as TransportError } from "../../web/lib/apiTransport.js";
 
@@ -112,4 +112,88 @@ test("room access token change or revocation does not reuse conditional pool ETa
   accessToken = null;
   assert.equal((await request<{ access: string | null }>(poolPath)).access, null);
   assert.equal(sentHeaders[3].get("If-None-Match"), null);
+});
+
+test("only explicit public edge routes are eligible; queries and private endpoints stay on origin",()=>{
+  for(const path of ["/api/dashboard","/api/teams","/api/player-images/status","/api/players/virat-kohli/images"])assert.ok(isPublicEdgePath(path));
+  for(const path of ["/api/rooms/ABCD","/api/admin/player-images","/api/players?q=x","/api/purchases?limit=12","/api/teams?x=1","/api/players/%2f/images"])assert.equal(isPublicEdgePath(path),false);
+});
+
+test("request deadline forwards cancellation and disposes parent listener", async()=>{
+  const parent=new AbortController();
+  const deadline=requestDeadline(10000,parent.signal);
+  parent.abort(new Error("cancelled"));
+  assert.equal(deadline.signal.aborted,true);
+  assert.equal(deadline.signal.reason,parent.signal.reason);
+  deadline.dispose();
+  const next=new AbortController();
+  const disposed=requestDeadline(10000,next.signal);
+  disposed.dispose();
+  next.abort();
+  assert.equal(disposed.signal.aborted,false);
+  const expired=requestDeadline(1);
+  try {
+    await new Promise<void>(resolve=>expired.signal.addEventListener("abort",()=>resolve(),{once:true}));
+    assert.equal(expired.signal.reason.name,"TimeoutError");
+  } finally { expired.dispose(); }
+});
+test("already cancelled origin requests never reach fetch",async t=>{
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async()=>{calls++;return new Response("{}")});
+  const controller=new AbortController();
+  controller.abort(new Error("cancelled"));
+  await assert.rejects(request("/api/teams",{signal:controller.signal}),/cancelled/);
+  assert.equal(calls,0);
+});
+
+test("edgeRequest isolates 5xx route cooldowns, applies global 429 cooldown, and falls back to origin", async (t) => {
+  const prevCdn = process.env.NEXT_PUBLIC_CDN_URL;
+  const prevFetch = globalThis.fetch;
+  process.env.NEXT_PUBLIC_CDN_URL = "https://cdn.invalid";
+  t.after(() => {
+    if (prevCdn === undefined) delete process.env.NEXT_PUBLIC_CDN_URL;
+    else process.env.NEXT_PUBLIC_CDN_URL = prevCdn;
+    globalThis.fetch = prevFetch;
+  });
+
+  const hits: string[] = [];
+  let teamsStatus = 502;
+  let dashboardStatus = 200;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    hits.push(url);
+    if (url.startsWith("https://cdn.invalid/edge-api/teams")) {
+      return teamsStatus === 200
+        ? new Response(JSON.stringify({ source: "edge-teams" }), { status: 200, headers: { "Content-Type": "application/json" } })
+        : new Response("err", { status: teamsStatus });
+    }
+    if (url.startsWith("https://cdn.invalid/edge-api/dashboard")) {
+      return dashboardStatus === 200
+        ? new Response(JSON.stringify({ source: "edge-dashboard" }), { status: 200, headers: { "Content-Type": "application/json" } })
+        : new Response("err", { status: dashboardStatus });
+    }
+    return new Response(JSON.stringify({ source: "origin", url }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  // 502 on /api/teams cools down only /api/teams and falls back to origin
+  const r1 = await edgeRequest<{ source: string }>("/api/teams");
+  assert.equal(r1.source, "origin");
+  assert.deepEqual(hits.slice(0, 2), ["https://cdn.invalid/edge-api/teams", "http://localhost:4000/api/teams"]);
+
+  // /api/teams skips edge while cooled down; /api/dashboard still uses edge
+  teamsStatus = 200;
+  const r2 = await edgeRequest<{ source: string }>("/api/teams");
+  assert.equal(r2.source, "origin");
+  const r3 = await edgeRequest<{ source: string }>("/api/dashboard");
+  assert.equal(r3.source, "edge-dashboard");
+
+  // 429 on /api/dashboard triggers global edge cooldown
+  dashboardStatus = 429;
+  const r4 = await edgeRequest<{ source: string }>("/api/dashboard");
+  assert.equal(r4.source, "origin");
+  dashboardStatus = 200;
+  const beforeCount = hits.length;
+  const r5 = await edgeRequest<{ source: string }>("/api/players/virat-kohli/images");
+  assert.equal(r5.source, "origin");
+  assert.equal(hits[beforeCount], "http://localhost:4000/api/players/virat-kohli/images");
 });

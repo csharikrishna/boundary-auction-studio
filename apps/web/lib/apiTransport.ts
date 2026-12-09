@@ -1,7 +1,5 @@
 import { resolveApiUrl, resolveCdnUrl } from "./apiUrls";
 
-const ENV_CDN_URL = resolveCdnUrl();
-
 export class ApiError extends Error {
   status: number;
   requiresPasscode?: boolean;
@@ -22,7 +20,40 @@ export class ApiError extends Error {
   }
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Disposable deadline, including browsers without AbortSignal.any or timeout. */
+export function requestDeadline(ms: number, parent?: AbortSignal | null) {
+  const controller = new AbortController();
+  if (parent?.aborted) {
+    controller.abort(parent.reason);
+    return { signal: controller.signal, dispose() {} };
+  }
+  const abort = () => controller.abort(parent?.reason);
+  parent?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), ms);
+  return {
+    signal: controller.signal,
+    dispose() {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", abort);
+    },
+  };
+}
+
+function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason); return; }
+    const abort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
 
 // Private, tab-local conditional response cache. Never share credentials or data at the CDN.
 const poolValidators = new Map<string, { etag: string; body: string; bytes: number }>();
@@ -49,7 +80,7 @@ function savePoolValidator(key: string, etag: string, body: string) {
 
 /** Capture identity once, so retries cannot silently change the caller's credentials. */
 function captureRequestHeaders(path: string, init?: RequestInit): Headers {
-  const headers = new Headers({ "Content-Type": "application/json" });
+  const headers = new Headers(init?.body ? { "Content-Type": "application/json" } : undefined);
   const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
   if (roomMatch && typeof window !== "undefined") {
     const roomId = decodeURIComponent(roomMatch[1]).toUpperCase();
@@ -93,6 +124,8 @@ async function executeRequest<T>(
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (init?.signal?.aborted) throw init.signal.reason;
+    const deadline = requestDeadline(10000, init?.signal);
     try {
       const headers = new Headers(capturedHeaders);
       const cached = poolKey ? poolValidators.get(poolKey) : undefined;
@@ -101,7 +134,7 @@ async function executeRequest<T>(
         ...init,
         headers,
         cache: "no-store",
-        signal: init?.signal ?? AbortSignal.timeout(10000),
+        signal: deadline.signal,
       });
       if (response.status === 304 && cached) {
         const parsed = JSON.parse(cached.body);
@@ -112,7 +145,7 @@ async function executeRequest<T>(
       if (!response.ok) {
         if (poolKey && (response.status === 401 || response.status === 403 || response.status === 404)) removePoolValidator(poolKey);
         if (method === "GET" && (response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
-          await sleep(450 * attempt);
+          await sleep(450 * attempt, init?.signal);
           continue;
         }
         const body = await response.json().catch(() => ({}));
@@ -130,28 +163,62 @@ async function executeRequest<T>(
         if (etag) savePoolValidator(poolKey, etag, body); else removePoolValidator(poolKey);
         return parsed;
       }
-      return response.json() as Promise<T>;
+      return await response.json() as T;
     } catch (error) {
       lastError = error;
       const isNetworkRetry = method === "GET" && attempt < maxAttempts && error instanceof TypeError;
-      if (!isNetworkRetry) throw error;
-      await sleep(450 * attempt);
+      if (init?.signal?.aborted || !isNetworkRetry) throw error;
+      await sleep(450 * attempt, init?.signal);
+    } finally {
+      deadline.dispose();
     }
   }
   throw lastError instanceof Error ? lastError : new Error("Network request failed.");
 }
 
-export async function edgeRequest<T>(path: string): Promise<T> {
-  if (ENV_CDN_URL && path.startsWith("/api/")) {
-    try {
-      const edgePath = path.replace(/^\/api/, "/edge-api");
-      const response = await fetch(`${ENV_CDN_URL}${edgePath}`, {
-        headers: { Accept: "application/json" },
-      });
-      if (response.ok) return (await response.json()) as T;
-    } catch {
-      /* Fall back to origin API when edge cache is unreachable. */
-    }
+// Shared browser-only public route policy. Do not proxy arbitrary API paths or
+// query-dependent resources through a cache that canonicalizes queries.
+const edgeInFlight = new Map<string, Promise<unknown>>();
+let edgeCooldownUntil = 0;
+const routeCooldowns = new Map<string, number>();
+function edgeFamily(path: string): string {
+  const normalized = path.toLowerCase();
+  return normalized.startsWith("/api/players/") ? "/api/players/*/images" : normalized;
+}
+export function isPublicEdgePath(path: string): boolean {
+  return /^\/api\/(?:dashboard|teams|player-images\/status|players\/[a-z0-9-]{1,100}\/images)$/i.test(path);
+}
+
+export async function edgeRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const cdnUrl = resolveCdnUrl();
+  const family = edgeFamily(path);
+  if (!cdnUrl || !isPublicEdgePath(path) || Date.now() < edgeCooldownUntil || Date.now() < (routeCooldowns.get(family) ?? 0)) {
+    return request<T>(path, signal ? { signal } : undefined);
   }
-  return request<T>(path);
+  const run = async () => {
+    if (signal?.aborted) throw signal.reason;
+    const deadline = requestDeadline(1800, signal);
+    try {
+      const response = await fetch(`${cdnUrl}${path.replace(/^\/api/, "/edge-api")}`, {
+        headers: { Accept: "application/json" }, credentials: "omit",
+        signal: deadline.signal,
+      });
+      if (response.ok && /^application\/json(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return await response.json() as T;
+      if (response.status === 429) edgeCooldownUntil = Date.now() + 30000;
+      else if (response.status >= 500 || response.ok) routeCooldowns.set(family, Date.now() + 30000);
+      void response.body?.cancel().catch(() => {});
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      edgeCooldownUntil = Date.now() + 30000;
+    } finally {
+      deadline.dispose();
+    }
+    return request<T>(path, signal ? { signal } : undefined);
+  };
+  if (signal || typeof window === "undefined") return run();
+  const existing = edgeInFlight.get(path);
+  if (existing) return existing as Promise<T>;
+  const promise = run().finally(() => edgeInFlight.delete(path));
+  edgeInFlight.set(path, promise);
+  return promise;
 }
