@@ -237,7 +237,7 @@ export class RoomCoordinator {
     this.queuedMutations++;
     const prev = this.localChains.get(id) || Promise.resolve();
     const task = prev.catch(() => undefined).then(() => {
-      if (this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+      if (!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
       return this.runLockedMutation(id, fn, opts);
     });
     this.localChains.set(id, task);

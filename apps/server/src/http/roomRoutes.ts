@@ -11,12 +11,12 @@ import { DEFAULT_TEAMS } from "../auction/rules.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
 import {
-  hashRoomPasscode,
+  hashRoomPasscodeAsync,
   issueParticipantCredential,
   issueRoomAccessToken,
   verifyParticipantCredential,
   verifyRoomAccessToken,
-  verifyRoomPasscode,
+  verifyRoomPasscodeAsync,
 } from "../infra/participantSession.js";
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
@@ -470,13 +470,13 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "").trim().toUpperCase();
     if(!engine.hasRoom(roomId)&&supabase.enabled&&supabase.loadArchive){
       const archive=await supabase.loadArchive<import("../auction/engine.js").PersistedRoomSnapshot>(roomId);
-      if(archive){res.setHeader("Cache-Control","no-store");if(!archive.snapshot_json.state.settings.isPrivate)return res.json({ok:true});if(!verifyRoomPasscode(roomId,parsed.data.passcode,archive.snapshot_json.passcodeHash))return res.status(403).json({error:"Incorrect room passcode."});return res.json({ok:true,roomAccessToken:issueRoomAccessToken(roomId)});}
+      if(archive){res.setHeader("Cache-Control","no-store");if(!archive.snapshot_json.state.settings.isPrivate)return res.json({ok:true});if(!await verifyRoomPasscodeAsync(roomId,parsed.data.passcode,archive.snapshot_json.passcodeHash))return res.status(403).json({error:"Incorrect room passcode."});return res.json({ok:true,roomAccessToken:issueRoomAccessToken(roomId)});}
     }
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     if (!engine.hasRoom(roomId)) return res.status(404).json({ error: "Room not found." });
     res.setHeader("Cache-Control", "no-store");
     if (!engine.isPrivateRoom(roomId)) return res.json({ ok: true });
-    if (!verifyRoomPasscode(roomId, parsed.data.passcode, engine.getRoomPasscodeHash(roomId))) {
+    if (!await verifyRoomPasscodeAsync(roomId, parsed.data.passcode, engine.getRoomPasscodeHash(roomId))) {
       return res.status(403).json({ error: "Incorrect room passcode." });
     }
     res.json({ ok: true, roomAccessToken: issueRoomAccessToken(roomId) });
@@ -596,7 +596,7 @@ export function registerRoomRoutes(
         for(let i=0;i<5;i++){if(await supabase.reserveRoomCode(roomId.trim().toUpperCase())){reserved=true;break;} if(parsed.data.roomId)break; roomId=generateRoomCode();}
         if(!reserved) return res.status(409).json({error:"Room code already reserved. Choose another."});
       }
-      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? hashRoomPasscode(roomId, parsed.data.roomPasscode) : undefined;
+      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? await hashRoomPasscodeAsync(roomId, parsed.data.roomPasscode) : undefined;
       const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       const out = await runMutate(
         roomId,

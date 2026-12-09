@@ -127,8 +127,18 @@ export function registerSocketGateway(
       boundTokenId = "";
     };
     const setPresence=(room:string,pid:string,connected:boolean)=>{
-      const apply=()=>{const count=presence.get(presenceKey(room,pid))?.size??0;if(connected?count>0:count===0)engine.setParticipantConnection(room,pid,connected);};
-      if(coordinator)void coordinator.withRoomMutation(room,apply).catch(()=>undefined);else apply();
+      const key = presenceKey(room,pid);
+      const apply=()=>{const count=presence.get(key)?.size??0;if(connected?count>0:count===0)engine.setParticipantConnection(room,pid,connected);};
+      const reconcile = async (attempt = 0): Promise<void> => {
+        if (!engine.hasRoom(room) || Boolean(presence.get(key)?.size) !== connected) return;
+        try { if (coordinator) await coordinator.withRoomMutation(room,apply); else apply(); }
+        catch {
+          if (attempt >= 5) { console.error("Room presence reconciliation exhausted:", room); return; }
+          const timer = setTimeout(() => void reconcile(attempt + 1), Math.min(5000, 200 * 2 ** attempt));
+          timer.unref();
+        }
+      };
+      void reconcile();
     };
     const detach = () => {
       untrackToken();

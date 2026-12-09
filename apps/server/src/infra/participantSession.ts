@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
 
 const ephemeralSecret = randomBytes(32).toString("hex");
 function secret(): string {
@@ -57,4 +57,27 @@ export function verifyRoomPasscode(roomId: string, passcode: string, storedHash?
   const normalized = `${roomId.trim().toUpperCase()}:${passcode.trim()}`;
   const derived = scryptSync(normalized, salt, 32);
   return timingSafeEqual(derived, Buffer.from(expectedHex, "hex"));
+}
+
+/** Bound libuv admission globally; avoid blocking the auction event loop or growing an unbounded queue. */
+let activePasscodeWork = 0;
+const MAX_PASSCODE_WORK = 4;
+function derivePasscodeAsync(normalized: string, salt: string): Promise<Buffer> {
+  if (activePasscodeWork >= MAX_PASSCODE_WORK) return Promise.reject(new Error("Passcode service busy; retry shortly."));
+  activePasscodeWork++;
+  return new Promise<Buffer>((resolve, reject) => {
+    scrypt(normalized, salt, 32, (error, key) => error ? reject(error) : resolve(key));
+  }).finally(() => { activePasscodeWork--; });
+}
+
+export async function hashRoomPasscodeAsync(roomId: string, passcode: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  const derived = await derivePasscodeAsync(`${roomId.trim().toUpperCase()}:${passcode.trim()}`, salt);
+  return `scrypt1.${salt}.${derived.toString("hex")}`;
+}
+export async function verifyRoomPasscodeAsync(roomId: string, passcode: string, storedHash?: string | null): Promise<boolean> {
+  if (!storedHash || typeof passcode !== "string" || !/^scrypt1\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(storedHash)) return false;
+  const [, salt, expected] = storedHash.split(".");
+  const derived = await derivePasscodeAsync(`${roomId.trim().toUpperCase()}:${passcode.trim()}`, salt);
+  return timingSafeEqual(derived, Buffer.from(expected, "hex"));
 }

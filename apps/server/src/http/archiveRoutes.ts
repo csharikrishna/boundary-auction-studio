@@ -29,7 +29,7 @@ export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cac
  if(!await deps.cache.consumeRateLimit("archive-"+scope+"-room:"+id,format?5:60,60000))return res.status(429).json({error:"Too many archive requests."});
  const archive=projectArchive(s,stored.completed_at,stored.expires_at);
  if(!format)return res.json(archive);
- if(archive.teams.length>15||archive.teams.reduce((n,t)=>n+t.squad.length,0)>1000||archive.trades.length>1000)return res.status(413).json({error:"Archive exceeds export limits."});
+ if(archive.teams.length>15||archive.teams.reduce((n,t)=>n+t.squad.length,0)>1000||archive.trades.length>4000)return res.status(413).json({error:"Archive exceeds export limits."});
  if(active>=2)return res.status(503).json({error:"Export capacity reached; retry shortly."});
  active++;
  let file:Buffer;try{file=await renderArchiveFile(archive,format);}finally{active--;}
