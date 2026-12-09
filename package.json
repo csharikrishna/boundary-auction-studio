@@ -23,7 +23,8 @@
     "test:load": "tsx scripts/load-test.mjs",
     "test": "npm run test --workspace @boundary/server && npm run test:images && npm run verify:images",
     "verify:images": "node scripts/verify-player-images.mjs",
-    "deploy:all": "powershell -ExecutionPolicy Bypass -File scripts/deploy-all.ps1"
+    "deploy:all": "powershell -ExecutionPolicy Bypass -File scripts/deploy-all.ps1",
+    "verify:docs": "node scripts/verify-docs.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

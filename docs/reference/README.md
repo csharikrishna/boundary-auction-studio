@@ -12,3 +12,13 @@
 8. `08-player-bid-state.webp` — current player and active bid.
 
 These are owner-supplied visual references, not production assets. The new app has its own branding and implementation.
+
+<!-- boundary-docs:begin -->
+## Module ownership
+
+Reference UI assets.
+
+Screenshots are reference material, not proof of current live behavior. Keep rights and context documented.
+
+See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instructions](../../AGENTS.md).
+<!-- boundary-docs:end -->

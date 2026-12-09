@@ -16,6 +16,8 @@ A real-time multiplayer IPL-style cricket franchise auction web application buil
 
 ## Start here
 
+For development and coding agents, read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and the [documentation index](docs/README.md). Module READMEs describe ownership and invariants. Run `npm run verify:docs` after documentation changes.
+
 Read these first:
 
 1. [`PROJECT-STATUS.md`](PROJECT-STATUS.md) — current capabilities, architecture status, and validation results.
@@ -130,3 +132,7 @@ See [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) for source/rights rules and
 - **Backend:** Node.js `>=22`, Express `5`, Socket.IO `4.8.4`, Sharp, `ioredis`
 - **Database / Cache:** Redis (`REDIS_URL`), Supabase PostgREST (`supabase/migrations/001_auction_studio.sql`)
 - **Cloud / Edge:** Vercel (`vercel.json`), Render (`render.yaml`), Cloudflare Workers (`wrangler.jsonc`)
+
+<!-- boundary-docs:begin -->
+See [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md) and [documentation index](docs/README.md).
+<!-- boundary-docs:end -->

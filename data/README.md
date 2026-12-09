@@ -23,3 +23,30 @@ Money is stored as integer lakh units in the JSON/CSV records. Divide by 100 to 
 The workbook is retained as a user-supplied resource. Its `All Purchases` sheet has 230 detail rows while `Team Summary` reports 231 players, so it should not replace the canonical normalized JSON without reconciliation. The Excel upload endpoint detects and reports that discrepancy.
 
 The dataset is a captured simulated auction, not an official or authoritative statement of player performance, current team membership, real IPL price, or player ranking. The master records do not include career runs, batting averages, strike rates, wickets or economy rates.
+
+<!-- boundary-docs:begin -->
+## Module ownership
+
+Canonical bundled datasets, derived profiles and source workbook.
+
+Keep stable player IDs, distinguish source facts from generated metadata and use DATA-LICENSE.md. Unverified ratings are not cricket ability evidence.
+
+See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](../AGENTS.md).
+
+
+## Direct module inventory
+
+<!-- module-inventory:begin -->
+- auction-snapshot.json
+- not-reached-players.json
+- playauctiongame_R6Y88C_full_auction_results.xlsx
+- player-images/
+- player-pool.csv
+- player-pool.json
+- player-profiles.json
+- purchase-history.csv
+- purchase-history.json
+- team-summary.json
+- unsold-players.json
+<!-- module-inventory:end -->
+<!-- boundary-docs:end -->
