@@ -121,7 +121,7 @@ engine.on("disbanded", (roomId: string) => {
   disbandedRooms.add(id);
   dirty.delete(id);
   lastPersistError.delete(id);
-  void cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
+  void cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS).catch(() => console.error("Shared room tombstone refresh failed:", id));
 });
 engine.on("evict", (roomId: string) => {
   // Residency is independent of durability. Never discard pending writes or a shared

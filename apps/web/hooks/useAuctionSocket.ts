@@ -179,7 +179,7 @@ export function useAuctionSocket({
           ...prev,
           version: delta.version,
           serverNow: delta.serverNow,
-          ...(delta.lastMeaningfulActivityAt !== undefined ? { lastMeaningfulActivityAt: delta.lastMeaningfulActivityAt } : {}),
+          ...(delta.lastMeaningfulActivityAt !== undefined ? { lastMeaningfulActivityAt: delta.lastMeaningfulActivityAt ?? undefined } : {}),
           ...(delta.inactivityWarningAt !== undefined ? { inactivityWarningAt: delta.inactivityWarningAt } : {}),
           ...(delta.inactivityPauseAt !== undefined ? { inactivityPauseAt: delta.inactivityPauseAt } : {}),
           currentAuction: {
@@ -234,7 +234,7 @@ export function useAuctionSocket({
           status: delta.status,
           paused: delta.paused,
           pausedRemainingMs: delta.pausedRemainingMs,
-          ...(delta.lastMeaningfulActivityAt !== undefined ? { lastMeaningfulActivityAt: delta.lastMeaningfulActivityAt } : {}),
+          ...(delta.lastMeaningfulActivityAt !== undefined ? { lastMeaningfulActivityAt: delta.lastMeaningfulActivityAt ?? undefined } : {}),
           ...(delta.pausedReason !== undefined ? { pausedReason: delta.pausedReason } : {}),
           ...(delta.inactivityWarningAt !== undefined ? { inactivityWarningAt: delta.inactivityWarningAt } : {}),
           ...(delta.inactivityPauseAt !== undefined ? { inactivityPauseAt: delta.inactivityPauseAt } : {}),

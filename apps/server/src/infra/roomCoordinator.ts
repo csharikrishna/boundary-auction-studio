@@ -212,7 +212,7 @@ export class RoomCoordinator {
   /** Serializes a room mutation locally and across instances via Redis lock + version barrier. */
   /** Refreshes the shared state under the room lock; the read callback is synchronous. */
   async withRoomRead<T>(roomId: string, read: () => T, authorize?: () => Promise<void>): Promise<T> {
-    return this.withRoomMutation(roomId, read, { authorize });
+    return this.withRoomMutation(roomId, read, { authorize, readOnly: true });
   }
 
   async withTradeMutation<T>(roomId:string,fn:()=>T,authorize?:()=>Promise<void>):Promise<T>{
@@ -222,9 +222,9 @@ export class RoomCoordinator {
   async withRoomMutation<T>(
     roomId: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
-    if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+    if(!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
     if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
     if(this.draining) throw new Error("Server is restarting; retry shortly.");
     const id = roomId.trim().toUpperCase();
@@ -254,7 +254,7 @@ export class RoomCoordinator {
   private async runLockedMutation<T>(
     id: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; authorize?:()=>Promise<void> },
   ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
@@ -306,6 +306,7 @@ export class RoomCoordinator {
         }
       }
       await opts?.authorize?.();
+      if (opts?.readOnly) return fn();
       if(opts?.trade){
         const prepared=this.deps.engine.prepareTradeMutation(id,fn as ()=>T);
         if(!prepared.snapshot)return prepared.result;

@@ -162,6 +162,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         return memGet<T>(key);
       },
       async setJson(key: string, value: unknown, ttlSeconds = 300) {
+        if (key.startsWith("boundary:room:") && (localDisbanded.get(key.slice("boundary:room:".length)) ?? 0) > Date.now()) return;
         memSet(key, value, ttlSeconds);
       },
       async del(key: string) {
@@ -281,7 +282,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async commitRoomSnapshot(key,lockKey,owner,value,ttl){
       if(!ready||client.status!=="ready")return false;
       const payload=JSON.stringify(value);
-      const result=await client.eval(snapshotFence+"if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
+      const result=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[3])==1 then return 0 end; if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",3,key,lockKey,"boundary:disbanded:"+key.slice("boundary:room:".length),owner,payload,ttl);
       if(Number(result)!==1)return false;memSetRaw(key,payload,ttl);return true;
     },
     async getJson<T>(key: string) {
@@ -303,7 +304,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         try {
           const payload = JSON.stringify(value);
           if(key.startsWith("boundary:room:")){
-            const accepted=await client.eval(snapshotFence+"if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
+            const accepted=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[2])==1 then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",2,key,"boundary:disbanded:"+key.slice("boundary:room:".length),payload,Math.max(1,ttlSeconds));
             if(Number(accepted)===1)memSetRaw(key,payload,ttlSeconds);
           }else if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
           else await client.set(key, payload);
@@ -459,35 +460,27 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     },
     async markRoomDisbanded(roomId, ttlSeconds = 86400) {
       const id = roomId.trim().toUpperCase();
+      if (!ready || client.status !== "ready") throw new Error("Shared room tombstone storage unavailable.");
+      const results = await client.multi()
+        .set(`boundary:disbanded:${id}`, "1", "EX", Math.max(60, Math.ceil(ttlSeconds)))
+        .del(`boundary:room:${id}`)
+        .srem("boundary:open_rooms", id)
+        .exec();
+      if (!results || results.some(([error]) => error)) throw new Error("Shared room tombstone confirmation failed.");
       localOpenRooms.delete(id);
       memDelete(`boundary:room:${id}`);
       localDisbanded.set(id, Date.now() + Math.max(60, ttlSeconds) * 1000);
-      if (ready && client.status === "ready") {
-        try {
-          await client.multi()
-            .set(`boundary:disbanded:${id}`, "1", "EX", Math.max(60, Math.ceil(ttlSeconds)))
-            .del(`boundary:room:${id}`)
-            .srem("boundary:open_rooms", id)
-            .exec();
-        } catch {}
-      }
     },
     async isRoomDisbanded(roomId) {
       const id = roomId.trim().toUpperCase();
       const exp = localDisbanded.get(id);
-      if (exp) {
-        if (exp > Date.now()) return true;
-        localDisbanded.delete(id);
-      }
-      if (ready && client.status === "ready") {
-        try {
-          const hit = await client.get(`boundary:disbanded:${id}`);
-          if (hit) {
-            localDisbanded.set(id, Date.now() + 3600_000);
-            return true;
-          }
-          return false;
-        } catch {}
+      if (exp && exp > Date.now()) return true;
+      if (exp) localDisbanded.delete(id);
+      if (!ready || client.status !== "ready") throw new Error("Shared room tombstone storage unavailable.");
+      const hit = await client.get(`boundary:disbanded:${id}`);
+      if (hit) {
+        localDisbanded.set(id, Date.now() + 60_000);
+        return true;
       }
       return false;
     },
