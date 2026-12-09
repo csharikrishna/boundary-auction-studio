@@ -140,7 +140,7 @@ export function runPreparedGeneralMutation<T>(
       stagedUnsold: maps.unsold.get(id),
       stagedTotalBids: maps.totalBidsByRoom.get(id),
       stagedQueue: maps.queues.get(id),
-      stagedAiValuation: maps.aiValuations.get(id),
+      stagedAiStrategySeed: maps.aiStrategySeeds.get(id),
       stagedAiNextActionAt: maps.aiNextActionAt.get(id),
       stagedLastActivityAt: maps.lastActivityAt.get(id),
       stagedLastDisconnectAt: maps.lastDisconnectAt.get(id),
