@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   aggregateCricsheetMatches,
   buildEvidenceReport,
+  computeRoleValuation,
+  evaluateTemporalHoldout,
   matchPlayersToRegistry,
   parseCricsheetPeopleCsv,
 } from "../lib/player-evidence.mjs";
@@ -124,4 +126,50 @@ test("provisional catalog produces exact 466-player unknown report when external
   assert.equal(report.coverage.verifiedEvidenceCount, 0);
   assert.equal(report.coverage.unmatchedOrUnknownCount, 466);
   assert.equal(report.records["virat-kohli"].status, "unknown");
+});
+
+test("role-aware valuation shrinks small samples toward 0.5 prior and validates temporal holdouts", () => {
+  const veteranBat = computeRoleValuation({
+    status: "verified_raw_evidence",
+    role: "Batsman",
+    matches: 50,
+    uncertainty: 0.1,
+    batting: { runs: 1800, strikeRate: 148, average: 40 },
+    bowling: {},
+    fielding: {},
+  });
+  const debutBat = computeRoleValuation({
+    status: "verified_raw_evidence",
+    role: "Batsman",
+    matches: 1,
+    uncertainty: 0.85,
+    batting: { runs: 5, strikeRate: 70, average: 5 },
+    bowling: {},
+    fielding: {},
+  });
+  assert.ok(veteranBat && debutBat);
+  assert.ok(veteranBat.score > 0.7);
+  // Low-sample debutant shrinks toward 0.5 instead of collapsing to 0
+  assert.ok(debutBat.score >= 0.4);
+
+  const registry = parseCricsheetPeopleCsv("identifier,name,unique_name\nreg-vk,V Kohli,Virat Kohli\nreg-jb,J Bumrah,Jasprit Bumrah\n");
+  const players = [
+    { id: "virat-kohli", name: "Virat Kohli", role: "Batsman" },
+    { id: "jasprit-bumrah", name: "Jasprit Bumrah", role: "Bowler" },
+  ];
+  const matches = [
+    {
+      info: { season: "2024", dates: ["2024-04-01"], registry: { people: { "V Kohli": "reg-vk", "J Bumrah": "reg-jb" } } },
+      innings: [{ overs: [{ over: 0, deliveries: [{ batter: "V Kohli", bowler: "J Bumrah", runs: { batter: 4, extras: 0, total: 4 } }] }] }],
+    },
+    {
+      info: { season: "2025", dates: ["2025-04-01"], registry: { people: { "V Kohli": "reg-vk", "J Bumrah": "reg-jb" } } },
+      innings: [{ overs: [{ over: 0, deliveries: [{ batter: "V Kohli", bowler: "J Bumrah", runs: { batter: 6, extras: 0, total: 6 } }] }] }],
+    },
+  ];
+  const holdout = evaluateTemporalHoldout({ matches, registry, players, trainMaxSeason: 2024, testSeason: 2025 });
+  assert.equal(holdout.trainIncludedMatches, 1);
+  assert.equal(holdout.testMatches, 1);
+  assert.equal(holdout.comparedPlayers, 2);
+  assert.ok(holdout.meanAbsoluteError !== null && holdout.meanAbsoluteError >= 0);
 });
