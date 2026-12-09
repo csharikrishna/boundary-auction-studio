@@ -50,7 +50,17 @@ export interface PreparedBid<T> {
   delta: BidTickDelta;
   events: EngineAuditEvent[];
   aiNextActionAt: number | undefined;
+  aiStepStartedAt?: number;
   isSystemActor?: boolean;
+}
+
+export interface PreparedTrade<T> {
+  result: T;
+  snapshot: PersistedRoomSnapshot | null;
+  events: EngineAuditEvent[];
+  beforeVersion: number;
+  aiNextActionAt?: number;
+  aiStepStartedAt?: number;
 }
 
 export interface PreparedGeneral<T> {

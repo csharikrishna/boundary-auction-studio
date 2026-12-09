@@ -1,10 +1,11 @@
 import { needsRoomTick, tickRoomState } from "./roomTicks.js";
 import { EnginePublication } from "./enginePublication.js";
+import { MutationSession } from "./mutationSession.js";
+import { deliverWebhook } from "../infra/webhookDelivery.js";
 import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
 import { EventEmitter } from "node:events";
 import type {
   AuctionSnapshot,
-  BidTickDelta,
   Player,
   PlayerPrimaryImage,
   Purchase,
@@ -25,7 +26,7 @@ import {
   type PersistedRoomSnapshot,
   type PreparedBid,
   type PreparedGeneral,
-  type StagedGeneralBuffer,
+  type PreparedTrade,
 } from "./engineTypes.js";
 import {
   appendUserChatMessage,
@@ -89,10 +90,7 @@ export class AuctionEngine extends EventEmitter {
   private aiStrategySeeds = new Map<string, number>();
   private aiNextActionAt = new Map<string, number>();
   private aiStepStartedAt = new Map<string, number>();
-  private pendingPublishRooms = new Set<string>();
-  private stagedTrade:{roomId:string;events:EngineAuditEvent[]}|null=null;
-  private stagedBid: { roomId: string; events: EngineAuditEvent[]; delta?: BidTickDelta } | null = null;
-  private stagedGeneral: StagedGeneralBuffer | null = null;
+  private readonly mutation = new MutationSession();
   private poolResponseCache = new Map<string, { version: number; data: RoomPoolResponse }>();
   private lastPoolDigest = new Map<string, string>();
   private lastActivityAt = new Map<string, number>();
@@ -109,21 +107,32 @@ export class AuctionEngine extends EventEmitter {
   });
   private readonly publication = this.createPublication();
   private createPublication(): EnginePublication {
-    const engine = this;
     return new EnginePublication({
-      rooms: this.rooms, purchases: this.purchases, unsold: this.unsold,
-      totalBidsByRoom: this.totalBidsByRoom, lastPoolDigest: this.lastPoolDigest,
-      pendingPublishRooms: this.pendingPublishRooms,
-      get stagedTrade() { return engine.stagedTrade; },
-      get stagedBid() { return engine.stagedBid; },
-      get stagedGeneral() { return engine.stagedGeneral; },
+      findRoom: id => this.rooms.get(id.toUpperCase()),
       requireRoom: id => this.requireRoom(id),
+      hasRoom: id => this.rooms.has(id),
       exportRoomSnapshot: (id, opts) => this.exportRoomSnapshot(id, opts),
-      getState: id => this.getState(id), getSeatId: raw => this.getSeatId(raw),
+      getState: id => this.getState(id),
+      getSeatId: raw => this.getSeatId(raw),
       buildRoomStats: state => this.buildRoomStats(state),
-      invalidatePoolCache: id => this.invalidatePoolCache(id),
-      touchRoom: id => this.touchRoom(id), emit: (event, ...args) => this.emit(event, ...args),
+      advanceRevision: (state, force) => this.advanceRoomRevision(state, force),
+      totalBids: id => this.totalBidsByRoom.get(id) || 0,
+      touchRoom: id => this.touchRoom(id),
+      emit: (event, ...args) => this.emit(event, ...args),
+      deliverWebhook,
+      mutation: this.mutation,
     });
+  }
+
+  private advanceRoomRevision(state: RoomState, forcePoolBump = false): void {
+    this.touchRoom(state.roomId);
+    state.version = (state.version || 0) + 1;
+    const digest = `${this.purchases.get(state.roomId)?.length || 0}:${this.unsold.get(state.roomId)?.length || 0}:${state.currentPlayerIndex}:${state.currentAuction?.status || ""}:${state.status}`;
+    if (forcePoolBump || this.lastPoolDigest.get(state.roomId) !== digest) {
+      this.lastPoolDigest.set(state.roomId, digest);
+      state.poolVersion = (state.poolVersion || 1) + 1;
+      this.invalidatePoolCache(state.roomId);
+    }
   }
 
   private get roomMaps(): RoomMapSet {
@@ -180,8 +189,8 @@ export class AuctionEngine extends EventEmitter {
     storeNewRoomInMaps(this.roomMaps, normalizedId, state, queue, opts?.passcodeHash);
     this.publication.addEvent(normalizedId, "ROOM_CREATED", `Room ${normalizedId} is ready for franchises.`);
     const initialSnap = this.exportRoomSnapshot(normalizedId, { omitDefaultQueue: true });
-    if (this.stagedGeneral?.roomId === normalizedId) {
-      this.stagedGeneral.createdPersist = initialSnap;
+    if (this.mutation.general?.roomId === normalizedId) {
+      this.mutation.general.createdPersist = initialSnap;
     } else {
       this.emit("persist", normalizedId, initialSnap);
     }
@@ -231,8 +240,8 @@ export class AuctionEngine extends EventEmitter {
     const state = this.rooms.get(id);
     if (!state || id === "STARTER") return false;
     state.version = (state.version || 0) + 1;
-    if (this.stagedGeneral?.roomId === id) {
-      this.stagedGeneral.disbandReason = reason;
+    if (this.mutation.general?.roomId === id) {
+      this.mutation.general.disbandReason = reason;
       return true;
     }
     this.emit("disbanded", id, { roomId: id, reason, at: Date.now() });
@@ -243,7 +252,7 @@ export class AuctionEngine extends EventEmitter {
     const id = roomId.trim().toUpperCase();
     if (id === "STARTER" || !this.rooms.has(id)) return false;
     deleteRoomFromMaps(this.roomMaps, id);
-    this.pendingPublishRooms.delete(id);
+    this.publication.forgetRoom(id);
     this.customQueueRooms.delete(id);
     this.invalidatePoolCache(id);
     this.emit("evict", id);
@@ -311,24 +320,26 @@ export class AuctionEngine extends EventEmitter {
    * Execute a synchronous trading command against isolated room/ledger copies.
    * Never expose uncommitted ownership or financial state to readers or listeners.
    */
-  prepareTradeMutation<T>(roomId:string,fn:()=>T):{result:T;snapshot:PersistedRoomSnapshot|null;events:EngineAuditEvent[];beforeVersion:number}{
+  prepareTradeMutation<T>(roomId: string, fn: () => T): PreparedTrade<T> {
     const id = roomId.toUpperCase(), original = this.requireRoom(id);
-    if (this.stagedTrade) throw new Error("Nested trade mutation is not supported.");
+    this.mutation.assertIdle();
     return runPreparedTradeMutation(
       this.roomMaps,
       id,
       original,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
-      (stage) => { this.stagedTrade = stage; },
+      stage => this.mutation.setTrade(stage),
       (rid) => this.invalidatePoolCache(rid),
     );
   }
 
-  commitPreparedTrade(prepared:{snapshot:PersistedRoomSnapshot;events:EngineAuditEvent[];beforeVersion:number},persistEvent=true):void{
+  commitPreparedTrade(prepared: Omit<PreparedTrade<unknown>, "snapshot" | "result"> & {snapshot: PersistedRoomSnapshot}, persistEvent = true): void {
     const id=prepared.snapshot.state.roomId;
     if(this.getRoomVersion(id)!==prepared.beforeVersion)throw new Error("Room changed during trade storage confirmation; recovery required.");
     this.applySnapshotInternal(prepared.snapshot,false);
+    if (prepared.aiNextActionAt !== undefined) this.aiNextActionAt.set(id, prepared.aiNextActionAt);
+    if (prepared.aiStepStartedAt !== undefined) this.aiStepStartedAt.set(id, prepared.aiStepStartedAt);
     for(const event of prepared.events)this.emit("auditEvent",event);
     this.emit("update",id,this.getState(id));
     if(persistEvent)this.emit("persist",id,this.exportRoomSnapshot(id, { omitDefaultQueue: true }));
@@ -338,14 +349,14 @@ export class AuctionEngine extends EventEmitter {
   prepareBidMutation<T>(roomId: string, fn: () => T): PreparedBid<T> {
     const id = roomId.toUpperCase();
     const original = this.requireRoom(id);
-    if (this.stagedBid || this.stagedTrade) throw new Error("Nested auction mutation is not supported.");
+    this.mutation.assertIdle();
     return runPreparedBidMutation(
       this.roomMaps,
       id,
       original,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
-      (stage) => { this.stagedBid = stage; },
+      stage => this.mutation.setBid(stage),
     );
   }
 
@@ -362,15 +373,13 @@ export class AuctionEngine extends EventEmitter {
    */
   prepareGeneralMutation<T>(roomId: string, fn: () => T): PreparedGeneral<T> {
     const id = roomId.trim().toUpperCase();
-    if (this.stagedBid || this.stagedTrade || this.stagedGeneral) {
-      throw new Error("Nested auction mutation is not supported.");
-    }
+    this.mutation.assertIdle();
     return runPreparedGeneralMutation(
       this.roomMaps,
       id,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
-      (stage) => { this.stagedGeneral = stage; },
+      stage => this.mutation.setGeneral(stage),
       (rid) => this.invalidatePoolCache(rid),
     );
   }
@@ -638,8 +647,8 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const publicMsg = appendUserChatMessage(state, participantId, message, (raw) => this.getSeatId(raw));
-    if (this.stagedGeneral?.roomId === id) {
-      this.stagedGeneral.chats.push({ roomId: id, msg: publicMsg });
+    if (this.mutation.general?.roomId === id) {
+      this.mutation.general.chats.push({ roomId: id, msg: publicMsg });
     } else {
       this.emit("chat", id, publicMsg);
     }
@@ -779,7 +788,7 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     const bidInfo = applyBidToState(state, teamCode, participantId, expected, () => {
-      if (!this.stagedBid) this.finalizeCurrent(id);
+      if (!this.mutation.bid) this.finalizeCurrent(id);
     });
     const isHuman = participantId !== SYSTEM_ACTOR;
     this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
@@ -973,7 +982,7 @@ export class AuctionEngine extends EventEmitter {
     if (!outcome) return;
     emitLotFinalizeBroadcasts(roomId, state, outcome, {
       emitPurchase: (purchase) => {
-        if (this.stagedGeneral?.roomId === roomId) this.stagedGeneral.purchases.push({ roomId, purchase });
+        if (this.mutation.general?.roomId === roomId) this.mutation.general.purchases.push({ roomId, purchase });
         else this.emit("purchase", roomId, purchase);
       },
       addEvent: (type, message, extra) => this.publication.addEvent(roomId, type, message, extra),
