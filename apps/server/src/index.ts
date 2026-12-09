@@ -186,16 +186,17 @@ const restoreInFlight = new Map<string, Promise<void>>();
 
 async function restoreRoom(roomId: string): Promise<void> {
   const id = roomId.trim().toUpperCase();
-  if (!/^[A-Z0-9-]{4,16}$/.test(id) || engine.hasRoom(id)) return;
-  if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) {
-    await cache.del("boundary:room:" + id);
-    return;
-  }
-  if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
+  if (!/^[A-Z0-9-]{4,16}$/.test(id)) return;
   const inflight = restoreInFlight.get(id);
   if (inflight) return inflight;
+  if (engine.hasRoom(id)) return;
+  if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
 
   const task = (async () => {
+    if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) {
+      await cache.del("boundary:room:" + id);
+      return;
+    }
     // Independent reads: preserve newest-version selection and existing recovery
     // semantics, but do not make the DB wait for a cache round-trip.
     const [redisRead, dbRead] = await Promise.allSettled([
@@ -211,27 +212,34 @@ async function restoreRoom(roomId: string): Promise<void> {
     }
     if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; await cache.del("boundary:room:"+id); return; }
     if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.del("boundary:room:"+id);return;}
-    const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
-    if (latest) {
-      engine.hydrateRoomSnapshot(latest);
-      if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
+    let latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
+    if (supabase.enabled && !latest) latest = await supabase.loadLatestCheckpoint?.<PersistedRoomSnapshot>(id) ?? null;
+    if (!latest) return;
+    const trailing: Awaited<ReturnType<typeof supabase.loadRoomEvents<PersistedRoomSnapshot>>> = [];
+    if (supabase.enabled && latest.state.status !== "complete") {
+      let cursor = latest.state.version ?? 0;
+      for (let page = 0; page < 10; page++) {
+        const events = await supabase.loadRoomEvents<PersistedRoomSnapshot>(id, cursor, 200);
+        trailing.push(...events);
+        if (events.length < 200) break;
+        const next = Math.max(...events.map(event => event.version));
+        if (next <= cursor || page === 9) throw new Error("Recovery event window exceeded; checkpoint required.");
+        cursor = next;
+      }
     }
-    if(supabase.enabled && latest?.state.status!=="complete"){
-      if(!engine.hasRoom(id)){
-        const checkpoint=await supabase.loadLatestCheckpoint?.<PersistedRoomSnapshot>(id);
-        if(checkpoint)engine.hydrateRoomSnapshot(checkpoint);
+    if (disbandedRooms.has(id) || await cache.isRoomDisbanded?.(id)) return;
+    if (engine.hasRoom(id)) return;
+    // No await between hydration and validated replay: no partial room is visible.
+    try {
+      engine.hydrateRoomSnapshot(latest);
+      const recovered = trailing.length > 0 && engine.replayRecoveryEvents(id, trailing);
+      if (supabase.enabled && (recovered || latest === fromRedis && (!fromSupabase || (latest.state.version ?? 0) > (fromSupabase.state.version ?? 0)))) {
+        const repaired = engine.exportRoomSnapshot(id, { omitDefaultQueue: true });
+        if (repaired) dirty.set(id, repaired);
       }
-      if(engine.hasRoom(id)){
-        // Read from the current version, not the first 200 events in room history.
-        let count=0;
-        for(let page=0;page<10;page++){
-          const prior=engine.getRoomVersion(id),events=await supabase.loadRoomEvents<PersistedRoomSnapshot>(id,prior,200);
-          if(!events.length)break;
-          if(engine.replayRecoveryEvents(id,events))count+=events.length;
-          if(events.length<200||engine.getRoomVersion(id)<=prior)break;
-        }
-        if(count){const repaired=engine.exportRoomSnapshot(id, { omitDefaultQueue: true });if(repaired)dirty.set(id,repaired);}
-      }
+    } catch (error) {
+      engine.evictRoom(id);
+      throw error;
     }
   })().finally(() => {
     restoreInFlight.delete(id);

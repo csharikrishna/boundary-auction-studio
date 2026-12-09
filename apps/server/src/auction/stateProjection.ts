@@ -91,12 +91,13 @@ export function replayTrailingAuditEvents(opts: {
 
   for (const ev of opts.events) {
     if (ev.version <= curVersion) continue;
-    if (ev.snapshot_json?.state && (ev.snapshot_json.state.version ?? 0) > curVersion) {
+    if (ev.snapshot_json?.state?.roomId === opts.roomId && ev.snapshot_json.state.version === ev.version && ev.version > curVersion) {
       opts.applySnapshot(ev.snapshot_json);
       curVersion = ev.snapshot_json.state.version ?? ev.version;
       recovered = true;
       continue;
     }
+    if (ev.version !== curVersion + 1) continue;
     const latestState = opts.getState();
     if (ev.event_type === "BID_PLACED" && latestState.status === "active" && latestState.currentAuction) {
       const p = ev.payload_json;
@@ -131,5 +132,6 @@ export function replayTrailingAuditEvents(opts: {
       recovered = true;
     }
   }
+  if (opts.events.some(ev => ev.version > curVersion)) throw new Error("Incomplete room audit history; a newer checkpoint is required.");
   return recovered;
 }

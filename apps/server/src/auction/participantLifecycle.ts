@@ -1,5 +1,26 @@
 import type { RoomState } from "../types.js";
 import { invalidateTeamTrades } from "./transfers.js";
+import { OPEN_ROOM_AUTO_START_MS, OPEN_ROOM_WAIT_DISBAND_MS, OPEN_ROOM_DISCONNECT_GRACE_MS } from "./engineTypes.js";
+
+export function reconcileOpenLobby(state: RoomState, now = Date.now()): void {
+  if (!state.settings.isOpenMatchmaking || state.status === "complete") return;
+  const connected = (state.participants ?? []).filter(p => p.connected).length;
+  if (connected > 0) {
+    state.allDisconnectedAt = null;
+    state.disbandAt = null;
+  } else if (state.status !== "waiting") {
+    state.allDisconnectedAt ??= now;
+    state.disbandAt ??= state.allDisconnectedAt + OPEN_ROOM_DISCONNECT_GRACE_MS;
+  }
+  if (state.status !== "waiting") return;
+  if (connected >= 2) {
+    state.waitingExpiresAt = null;
+    state.autoStartAt ??= now + OPEN_ROOM_AUTO_START_MS;
+  } else {
+    state.autoStartAt = null;
+    state.waitingExpiresAt ??= now + OPEN_ROOM_WAIT_DISBAND_MS;
+  }
+}
 
 /** Claims or updates a franchise seat for a participant, calibrating purse for mid-game joiners. */
 export function joinRoomParticipant(

@@ -251,11 +251,19 @@ test("Open room lifecycle: <2 humans disbands with durable tombstone, >=2 auto-s
   const p2Res = await post("/api/open-rooms/autojoin", { roomId: "LIVE01", managerName: "MgrTwo" });
   assert.equal(p2Res.status, 200);
   const p2 = await p2Res.json();
-  assert.ok(p2.autoStartAt && p2.autoStartAt > Date.now());
-  assert.equal(p2.waitingExpiresAt, null);
-
-  // Auto-start when countdown elapses.
-  await coordinator.withRoomMutation("LIVE01", () => engine.tickRoom("LIVE01", p2.autoStartAt + 100));
+  assert.equal(p2.autoStartAt, null, "HTTP registration alone must not start the room");
+  await coordinator.withRoomMutation("LIVE01", () => engine.setParticipantConnection("LIVE01", p1.participantCredential, true));
+  await coordinator.withRoomMutation("LIVE01", () => engine.setParticipantConnection("LIVE01", p2.participantCredential, true));
+  const countdown = engine.getState("LIVE01");
+  assert.ok(countdown.autoStartAt && countdown.autoStartAt > Date.now());
+  assert.equal(countdown.waitingExpiresAt, null);
+  // A disconnect cancels the countdown; reconnection starts a new one.
+  await coordinator.withRoomMutation("LIVE01", () => engine.setParticipantConnection("LIVE01", p2.participantCredential, false));
+  assert.equal(engine.getState("LIVE01").autoStartAt, null);
+  await coordinator.withRoomMutation("LIVE01", () => engine.setParticipantConnection("LIVE01", p2.participantCredential, true));
+  const restarted = engine.getState("LIVE01").autoStartAt!;
+  await coordinator.withRoomMutation("LIVE01", () => engine.tickRoom("LIVE01", restarted + 100));
+  await coordinator.withRoomMutation("LIVE01", () => engine.setParticipantConnection("LIVE01", p2.participantCredential, false));
   let liveState = engine.getState("LIVE01");
   assert.equal(liveState.status, "active");
   const initialActivityAt = liveState.lastMeaningfulActivityAt!;

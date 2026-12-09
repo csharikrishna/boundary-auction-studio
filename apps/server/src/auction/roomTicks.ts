@@ -20,8 +20,8 @@ export function needsRoomTick(s:RoomState|undefined,aiNextActionAt:ReadonlyMap<s
   if(s.settings.isOpenMatchmaking && s.status!=="complete"){
     if(s.disbandAt!=null && now>=s.disbandAt) return true;
     if(s.status==="waiting"){
-      if((s.participants?.length||0)>=2 && s.autoStartAt!=null && now>=s.autoStartAt) return true;
-      if((s.participants?.length||0)<2 && s.waitingExpiresAt!=null && now>=s.waitingExpiresAt) return true;
+      if((s.participants?.filter(p => p.connected).length||0)>=2 && s.autoStartAt!=null && now>=s.autoStartAt) return true;
+      if((s.participants?.filter(p => p.connected).length||0)<2 && s.waitingExpiresAt!=null && now>=s.waitingExpiresAt) return true;
     }
     if((s.status==="active"||s.status==="ready") && !s.paused && s.lastMeaningfulActivityAt!=null){
       const elapsed=now-s.lastMeaningfulActivityAt;
@@ -46,13 +46,13 @@ export function tickRoomState(state:RoomState|undefined,now:number,actions:TickA
       state.allDisconnectedAt = null;
     }
     if (state.status === "waiting") {
-      const humanCount = state.participants?.length || 0;
+      const humanCount = state.participants?.filter(p => p.connected).length || 0;
       if (humanCount >= 2 && state.autoStartAt != null && now >= state.autoStartAt) {
         actions.start(state.roomId, SYSTEM_ACTOR);
         return;
       }
       if (humanCount < 2 && state.waitingExpiresAt != null && now >= state.waitingExpiresAt) {
-        actions.disbandRoom(state.roomId, "Not enough human managers joined within 120 seconds.");
+        actions.disbandRoom(state.roomId, "Not enough human managers connected within 120 seconds.");
         return;
       }
     }

@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import type { Player, Purchase, RoomState } from "../types.js";
 import type { PersistedRoomSnapshot, PreparedGeneral } from "./engineTypes.js";
 import { buildQueue } from "./rules.js";
+import { reconcileOpenLobby } from "./participantLifecycle.js";
 
 export interface RoomMapSet {
   rooms: Map<string, RoomState>;
@@ -210,6 +211,7 @@ export function applySnapshotToMaps(
     if (state.participants) {
       for (const participant of state.participants) participant.connected = false;
     }
+    reconcileOpenLobby(state);
   }
   if (!state.transfers) state.transfers = [];
   if (!state.swaps) state.swaps = [];

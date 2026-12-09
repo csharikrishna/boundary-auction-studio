@@ -20,10 +20,8 @@ import {
   EMPTY_AI_PAUSE_MS,
   IDLE_ROOM_TTL_MS,
   MAX_ACTIVE_ROOMS,
-  OPEN_ROOM_AUTO_START_MS,
   OPEN_ROOM_DISCONNECT_GRACE_MS,
   OPEN_ROOM_INACTIVITY_PAUSE_MS,
-  OPEN_ROOM_WAIT_DISBAND_MS,
   type EngineAuditEvent,
   type PersistedRoomSnapshot,
   type PreparedBid,
@@ -48,7 +46,7 @@ import {
   storeNewRoomInMaps,
   type RoomMapSet,
 } from "./roomStoreBags.js";
-import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant } from "./participantLifecycle.js";
+import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant, reconcileOpenLobby } from "./participantLifecycle.js";
 import {
   emitCommittedBidOutputs,
   emitCommittedGeneralOutputs,
@@ -499,21 +497,7 @@ export class AuctionEngine extends EventEmitter {
     const id = state.roomId;
     const participantId = payload.participantId.trim();
     const { targetTeamCode, targetTeamName, calibratedPurseNote } = joinRoomParticipant(state, payload);
-    if (state.settings.isOpenMatchmaking) {
-      const now = Date.now();
-      state.allDisconnectedAt = null;
-      state.disbandAt = null;
-      if (state.status === "waiting") {
-        const humanCount = state.participants?.length || 0;
-        if (humanCount >= 2) {
-          state.waitingExpiresAt = null;
-          state.autoStartAt = state.autoStartAt ?? now + OPEN_ROOM_AUTO_START_MS;
-        } else {
-          state.autoStartAt = null;
-          state.waitingExpiresAt = state.waitingExpiresAt ?? now + OPEN_ROOM_WAIT_DISBAND_MS;
-        }
-      }
-    }
+    reconcileOpenLobby(state);
     this.publication.addEvent(id, "TEAM_SELECTED", `${payload.managerName.trim().replace(/\s+/g, " ")} selected ${targetTeamName} (${targetTeamCode}).${calibratedPurseNote}`, {
       teamCode: targetTeamCode,
     });
@@ -539,10 +523,7 @@ export class AuctionEngine extends EventEmitter {
       (raw) => this.getSeatId(raw),
     );
     for (const message of systemMessages) this.publication.addSystemChat(id, message);
-    if (state.settings.isOpenMatchmaking && state.status === "waiting" && (state.participants?.length || 0) < 2) {
-      state.autoStartAt = null;
-      state.waitingExpiresAt = state.waitingExpiresAt ?? Date.now() + OPEN_ROOM_WAIT_DISBAND_MS;
-    }
+    reconcileOpenLobby(state);
     this.aiScheduler.reschedule(state, 250, false);
     this.publication.publish(id);
     const actorSeat = typeof opts.actorParticipantId === "string" ? this.getSeatId(opts.actorParticipantId) : "system";
@@ -571,10 +552,7 @@ export class AuctionEngine extends EventEmitter {
     const id = state.roomId;
     const result = castVoteKick(state, opts, (raw) => this.getSeatId(raw));
     for (const msg of result.systemMessages) this.publication.addSystemChat(id, msg);
-    if (state.settings.isOpenMatchmaking && state.status === "waiting" && (state.participants?.length || 0) < 2) {
-      state.autoStartAt = null;
-      state.waitingExpiresAt = state.waitingExpiresAt ?? Date.now() + OPEN_ROOM_WAIT_DISBAND_MS;
-    }
+    reconcileOpenLobby(state);
     this.aiScheduler.reschedule(state, 250, false);
     this.publication.publish(id);
     this.publication.emitAudit(
@@ -614,6 +592,7 @@ export class AuctionEngine extends EventEmitter {
         state.disbandAt = now + OPEN_ROOM_DISCONNECT_GRACE_MS;
       }
     }
+    reconcileOpenLobby(state);
     if (outcome.autoHostMessage) this.publication.addSystemChat(state.roomId, outcome.autoHostMessage);
     this.publication.publishPresenceDelta(state.roomId);
   }
