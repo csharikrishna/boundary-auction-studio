@@ -54,7 +54,7 @@ export function willingness(b:Bidder,o:Observation,sortedFuture:readonly Opportu
   // Observed closing prices are market evidence, NOT cricket quality.
   const market=Math.max(o.lot.minimum,marketMedian??o.lot.minimum);
   const urgent=needed>0&&remainingSupply<needed;
-  const premium=urgent?1.35:needed>0?1.0:.58;
+  const premium=urgent?1.35:needed>0?1.0:(.78-.45*b.policy.selectivity);
   const spending=perSlot*premium*(1.2-.4*b.policy.discipline);
   const cap=Math.max(o.lot.minimum,Math.min(Math.max(market,spending),perSlot*(urgent?1.7:1.25)));
   if(b.holdings>=b.target&&needed===0)return 0;
