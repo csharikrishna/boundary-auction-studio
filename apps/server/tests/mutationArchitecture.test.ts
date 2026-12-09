@@ -84,3 +84,24 @@ test("engine rejects nested stages without poisoning the next valid transaction"
   e.commitPreparedBid(bid);
   assert.equal(e.getState(room).currentAuction?.highestTeamCode,"CSK");
 });
+
+test("custom player queues survive compact snapshot recovery and remain private metadata",()=>{
+  const original=setup();
+  const full=original.exportRoomSnapshot(room)!;
+  assert.ok(full.queue && full.queue.length>2);
+  // Legacy full snapshots may contain a non-default player queue without a marker.
+  const custom=structuredClone(full);
+  custom.queue![1]={...custom.queue![1],name:"Custom Player Alias"};
+  const restored=new AuctionEngine(data);
+  restored.hydrateRoomSnapshot(custom);
+  const compact=restored.exportRoomSnapshot(room,{omitDefaultQueue:true})!;
+  assert.equal(compact.customQueue,true);
+  assert.equal(compact.queue?.[1].name,"Custom Player Alias");
+  const again=new AuctionEngine(data);
+  again.hydrateRoomSnapshot(compact);
+  assert.equal(again.exportRoomSnapshot(room,{omitDefaultQueue:true})!.queue?.[1].name,"Custom Player Alias");
+  assert.ok(!("customQueue" in again.getState(room)));
+  const ordinary=new AuctionEngine(data);
+  ordinary.hydrateRoomSnapshot(full);
+  assert.equal(ordinary.exportRoomSnapshot(room,{omitDefaultQueue:true})!.queue,undefined);
+});

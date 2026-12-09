@@ -1,6 +1,7 @@
 import { needsRoomTick, tickRoomState } from "./roomTicks.js";
 import { EnginePublication } from "./enginePublication.js";
 import { MutationSession } from "./mutationSession.js";
+import { RoomSnapshots, type RecoveryEvent } from "./roomSnapshots.js";
 import { deliverWebhook } from "../infra/webhookDelivery.js";
 import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
 import { EventEmitter } from "node:events";
@@ -43,8 +44,6 @@ import {
 } from "./lotLifecycle.js";
 import {
   applyPreparedRoomMaps,
-  applySnapshotToMaps,
-  buildExportSnapshot,
   deleteRoomFromMaps,
   storeNewRoomInMaps,
   type RoomMapSet,
@@ -61,7 +60,7 @@ import { computeRoomStats, type PoolQueryOptions } from "./poolQuery.js";
 import { addExpansionFranchise, applyIdleSweep, queryCachedRoomPool, refreshRoomsPlayerImages, syncRoomsPlayerUpsert } from "./roomMaintenance.js";
 import { AiScheduler } from "./ai/scheduler.js";
 import { buildQueue } from "./rules.js";
-import { computeSeatId, replayTrailingAuditEvents, sanitizePublicRoomState } from "./stateProjection.js";
+import { computeSeatId, sanitizePublicRoomState } from "./stateProjection.js";
 import {
   buyTransferListingDirect,
   cancelTransferListing,
@@ -98,7 +97,11 @@ export class AuctionEngine extends EventEmitter {
   private roomCreatedAt = new Map<string, number>();
   private lastSweepAt = 0;
   private roomPasscodes = new Map<string, string>();
-  private customQueueRooms = new Set<string>();
+  private readonly snapshots = new RoomSnapshots({
+    maps: () => this.roomMaps, defaultPlayers: () => this.snapshot.players,
+    enrichPlayer: player => this.enrichPlayer(player),
+    invalidatePoolCache: id => this.invalidatePoolCache(id), touchRoom: id => this.touchRoom(id),
+  });
 
   private readonly aiScheduler = new AiScheduler({
     aiStepStartedAt: this.aiStepStartedAt, aiNextActionAt: this.aiNextActionAt,
@@ -253,7 +256,7 @@ export class AuctionEngine extends EventEmitter {
     if (id === "STARTER" || !this.rooms.has(id)) return false;
     deleteRoomFromMaps(this.roomMaps, id);
     this.publication.forgetRoom(id);
-    this.customQueueRooms.delete(id);
+    this.snapshots.forgetRoom(id);
     this.invalidatePoolCache(id);
     this.emit("evict", id);
     return true;
@@ -304,16 +307,11 @@ export class AuctionEngine extends EventEmitter {
   }
 
   exportRoomSnapshot(roomId: string, opts?: { omitDefaultQueue?: boolean }): PersistedRoomSnapshot | null {
-    return buildExportSnapshot(this.roomMaps, roomId.trim().toUpperCase(), this.customQueueRooms, opts);
+    return this.snapshots.export(roomId, opts);
   }
 
   hydrateRoomSnapshot(snapshotData: PersistedRoomSnapshot): void {
-    const state = snapshotData?.state;
-    if (!state?.roomId) return;
-    const id = state.roomId.toUpperCase();
-    if (this.rooms.has(id)) return;
-    if (this.rooms.size >= MAX_ACTIVE_ROOMS) throw new Error("Server room capacity reached.");
-    this.applySnapshotInternal(snapshotData, true);
+    this.snapshots.hydrate(snapshotData);
   }
 
   /**
@@ -337,7 +335,7 @@ export class AuctionEngine extends EventEmitter {
   commitPreparedTrade(prepared: Omit<PreparedTrade<unknown>, "snapshot" | "result"> & {snapshot: PersistedRoomSnapshot}, persistEvent = true): void {
     const id=prepared.snapshot.state.roomId;
     if(this.getRoomVersion(id)!==prepared.beforeVersion)throw new Error("Room changed during trade storage confirmation; recovery required.");
-    this.applySnapshotInternal(prepared.snapshot,false);
+    this.snapshots.apply(prepared.snapshot, false);
     if (prepared.aiNextActionAt !== undefined) this.aiNextActionAt.set(id, prepared.aiNextActionAt);
     if (prepared.aiStepStartedAt !== undefined) this.aiStepStartedAt.set(id, prepared.aiStepStartedAt);
     for(const event of prepared.events)this.emit("auditEvent",event);
@@ -405,49 +403,13 @@ export class AuctionEngine extends EventEmitter {
     );
   }
 
-  /** Replaces local room state if a shared coordinator observes a newer snapshot version from another node. */
+  /** Replaces local state only with a newer shared snapshot. */
   replaceRoomSnapshot(snapshotData: PersistedRoomSnapshot): void {
-    const state = snapshotData?.state;
-    if (!state?.roomId) return;
-    const id = state.roomId.toUpperCase();
-    const existing = this.rooms.get(id);
-    if (existing && (existing.version ?? 0) >= (state.version ?? 0)) return;
-    if (!existing && this.rooms.size >= MAX_ACTIVE_ROOMS) throw new Error("Server room capacity reached.");
-    this.applySnapshotInternal(snapshotData, false);
+    this.snapshots.replace(snapshotData);
   }
 
-  private applySnapshotInternal(snapshotData: PersistedRoomSnapshot, isColdRestore: boolean): void {
-    const id = applySnapshotToMaps(
-      this.roomMaps,
-      snapshotData,
-      isColdRestore,
-      this.snapshot.players,
-      (player) => this.enrichPlayer(player),
-    );
-    this.invalidatePoolCache(id);
-    this.touchRoom(id);
-  }
-
-  /** Replays trailing append-only audit events whose version is newer than the loaded room snapshot. */
-  replayRecoveryEvents(
-    roomId: string,
-    events: Array<{ version: number; event_type: string; payload_json: Record<string, unknown>; snapshot_json?: PersistedRoomSnapshot | null }>,
-  ): boolean {
-    const id = roomId.trim().toUpperCase();
-    const state = this.rooms.get(id);
-    if (!state || !events.length) return false;
-    const recovered = replayTrailingAuditEvents({
-      roomId: id,
-      initialVersion: state.version || 0,
-      events,
-      getState: () => this.rooms.get(state.roomId)!,
-      applySnapshot: (snap) => this.applySnapshotInternal(snap, true),
-      incrementTotalBids: () => {
-        this.totalBidsByRoom.set(state.roomId, (this.totalBidsByRoom.get(state.roomId) || 0) + 1);
-      },
-    });
-    if (recovered) this.invalidatePoolCache(state.roomId);
-    return recovered;
+  replayRecoveryEvents(roomId: string, events: RecoveryEvent[]): boolean {
+    return this.snapshots.replay(roomId, events);
   }
 
   getSeatId(rawParticipantId?: string | null): string | null {
@@ -496,7 +458,7 @@ export class AuctionEngine extends EventEmitter {
 
   /** Pushes newly created or edited canonical players across active auction rooms immediately. */
   syncUpsertedPlayer(player: Player, isNew = false): void {
-    syncRoomsPlayerUpsert(this.rooms, this.queues, this.purchases, this.customQueueRooms, player, isNew, this.resolveImage, (rid, f) => this.publication.publish(rid, f));
+    syncRoomsPlayerUpsert(this.rooms, this.queues, this.purchases, id => this.snapshots.markCustomQueue(id), player, isNew, this.resolveImage, (rid, f) => this.publication.publish(rid, f));
   }
 
   addExpansionTeam(
