@@ -15,6 +15,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 <!-- module-inventory:begin -->
 - architecture.test.mjs
 - archive-retention.sql
+- dependency-graph.test.mjs
 - edge-worker.test.mjs
 - image-ranking.test.mjs
 - orbital-layout.test.mjs

@@ -21,6 +21,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - finalRelease.test.ts
 - imageManifest.test.ts
 - infra.test.ts
+- mutationArchitecture.test.ts
 - openRoomsLifecycle.test.ts
 - performanceAndPool.test.ts
 - playerGallery.test.ts

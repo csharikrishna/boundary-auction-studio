@@ -5,7 +5,7 @@
 
 Reusable offline script utilities.
 
-architecture-check.mjs defines source classification and physical-line checks; image-ranking.mjs handles image candidates; player-evidence.mjs handles evidence preparation. Keep deterministic logic independently testable.
+architecture-check.mjs defines source classification and physical-line checks; dependency-graph.mjs extracts runtime imports, resolves tracked local modules and detects strongly connected components; image-ranking.mjs handles image candidates; player-evidence.mjs handles evidence preparation. Keep deterministic logic independently testable.
 
 See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instructions](../../AGENTS.md).
 
@@ -14,6 +14,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 
 <!-- module-inventory:begin -->
 - architecture-check.mjs
+- dependency-graph.mjs
 - image-ranking.mjs
 - player-evidence.mjs
 <!-- module-inventory:end -->
