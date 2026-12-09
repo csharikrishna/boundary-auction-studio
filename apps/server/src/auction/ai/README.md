@@ -14,6 +14,7 @@ See [repository architecture](../../../../../docs/ARCHITECTURE.md) and [agent in
 
 <!-- module-inventory:begin -->
 - ipl-adapter.ts
+- playerEvidence.ts
 - scheduler.ts
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->

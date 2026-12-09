@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { AuctionEngine } from "../src/auction/engine.js";
+import { createPlayerEvidenceProvider, getDefaultEvidenceProvider } from "../src/auction/ai/playerEvidence.js";
+import { observeIpl, decideIpl } from "../src/auction/ai/ipl-adapter.js";
+import { rankFranchises, selectBestPlayingXI } from "../src/auction/ranking.js";
+import { issueParticipantCredential } from "../src/infra/participantSession.js";
+import type { AuctionSnapshot, Purchase } from "../src/types.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const snapshot = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../data/auction-snapshot.json"), "utf8"),
+) as AuctionSnapshot;
+
+test("playerEvidence defaults to score-free unknown when no external evidence file is present", () => {
+  const provider = getDefaultEvidenceProvider();
+  assert.equal(provider.evaluate("pat-cummins").status, "unknown");
+  assert.equal(provider.evaluate("non-existent").status, "unknown");
+});
+
+test("createPlayerEvidenceProvider maps verified evidence cleanly and keeps unverified players unknown", () => {
+  const provider = createPlayerEvidenceProvider({
+    provenance: {
+      catalogSha256: "abcdef1234567890",
+      evidenceLicense: "Cricsheet Open Data (CC BY 4.0)",
+      cutoffMaxSeason: 2026,
+    },
+    records: {
+      "pat-cummins": {
+        playerId: "pat-cummins",
+        status: "verified_raw_evidence",
+        sampleEvents: 480,
+        uncertainty: 0.33,
+        valuation: { score: 0.82, confidence: 0.67, role: "bowl" },
+      },
+      "unknown-player": {
+        playerId: "unknown-player",
+        status: "unknown",
+      },
+    },
+  });
+
+  assert.equal(provider.sourceVersion, "abcdef123456");
+  const verified = provider.evaluate("pat-cummins");
+  assert.equal(verified.status, "verified");
+  if (verified.status === "verified") {
+    assert.equal(verified.score, 0.82);
+    assert.equal(verified.uncertainty, 0.33);
+    assert.equal(verified.sampleSize, 480);
+    assert.equal(verified.provenance, "Cricsheet Open Data (CC BY 4.0)");
+  }
+  assert.equal(provider.evaluate("unknown-player").status, "unknown");
+});
+
+test("ranking and observeIpl integrate verified evidence without using auction price as quality", () => {
+  const provider = createPlayerEvidenceProvider({
+    provenance: { catalogSha256: "deadbeef1234", evidenceLicense: "Cricsheet Open Data (CC BY 4.0)" },
+    records: {
+      p1: { playerId: "p1", status: "verified_raw_evidence", sampleEvents: 600, uncertainty: 0.1, valuation: { score: 0.9, confidence: 0.9, role: "bat" } },
+      p2: { playerId: "p2", status: "verified_raw_evidence", sampleEvents: 600, uncertainty: 0.1, valuation: { score: 0.2, confidence: 0.9, role: "bat" } },
+    },
+  });
+
+  // p2 cost 10x more in auction, but p1 has much higher verified cricket evidence
+  const mkPurchase = (id: string, priceLakh: number, role = "Batsman"): Purchase => ({
+    playerId: id,
+    playerName: id,
+    role,
+    nationality: "IND",
+    isOverseas: false,
+    isCapped: false,
+    auctionSet: "Set 1",
+    teamCode: "CSK",
+    teamName: "Chennai Super Kings",
+    managerLabel: "Host",
+    priceLakh,
+    lotNumber: 1,
+    timestamp: new Date().toISOString(),
+  });
+
+  const squad = [
+    mkPurchase("p1", 30),
+    mkPurchase("p2", 1500),
+    ...Array.from({ length: 10 }, (_, i) => mkPurchase(`fill-${i}`, 50, i < 2 ? "Wicketkeeper" : i < 5 ? "Bowler" : "All-Rounder")),
+  ];
+  const xi = selectBestPlayingXI(squad, 4, provider);
+  assert.equal(xi.some((p) => p.playerId === "p1"), true);
+
+  const engine = new AuctionEngine(snapshot);
+  engine.createRoom("EVID1", {
+    bidTimerSeconds: 20,
+    startingPurseLakh: 12000,
+    bidIncrementLakh: 20,
+    maxSquadSize: 25,
+    maxOverseasPlayers: 8,
+    auctionMode: "quick",
+    bidIncrementMode: "ipl",
+    aiBotsEnabled: true,
+    aiDifficulty: "elite",
+  });
+  const pHost = issueParticipantCredential("EVID1");
+  engine.joinRoom("EVID1", { participantId: pHost, managerName: "Host", teamCode: "CSK" });
+  engine.start("EVID1", pHost);
+  const state = engine.getState("EVID1");
+  const obs = observeIpl(state, engine.exportRoomSnapshot("EVID1", { omitDefaultQueue: false })!.queue!, [], 1234, Date.now(), { evidenceProvider: provider });
+  assert.ok(obs && obs.evidenceProvider === provider);
+  const dec = decideIpl(state, engine.exportRoomSnapshot("EVID1", { omitDefaultQueue: false })!.queue!, [], 1234, Date.now(), { evidenceProvider: provider });
+  assert.ok(dec.kind === "bid" || dec.kind === "wait" || dec.kind === "withdraw");
+
+  const ranked = rankFranchises(state.teams, 12000, provider);
+  assert.equal(ranked.length, state.teams.length);
+});

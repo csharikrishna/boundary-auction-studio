@@ -252,6 +252,107 @@ export function aggregateCricsheetMatches(matches, opts = {}) {
   };
 }
 
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function normalizeRoleKey(role = "") {
+  const value = String(role).toLowerCase();
+  if (value.includes("wicket") || value.includes("keeper") || value === "wk") return "wk";
+  if (value.includes("all") || value === "ar") return "ar";
+  if (value.includes("bowl")) return "bowl";
+  return "bat";
+}
+
+/** Role-aware statistical valuation in [0, 1] with sample-size shrinkage toward a neutral 0.5 prior. */
+export function computeRoleValuation(record) {
+  if (!record || record.status !== "verified_raw_evidence") return null;
+  const role = normalizeRoleKey(record.role);
+  const bat = record.batting || {};
+  const bowl = record.bowling || {};
+  const field = record.fielding || {};
+  const matches = Math.max(1, Number(record.matches || 1));
+
+  const batSr = Number(bat.strikeRate ?? 120);
+  const batAvg = Number(bat.average ?? 22);
+  const runsPerMatch = Number(bat.runs ?? 0) / matches;
+  const batScore = clamp01(0.42 * clamp01((batAvg - 10) / 35) + 0.38 * clamp01((batSr - 95) / 70) + 0.2 * clamp01(runsPerMatch / 40));
+
+  const econ = Number(bowl.economy ?? 8.5);
+  const wktsPerMatch = Number(bowl.wickets ?? 0) / matches;
+  const bowlSr = Number(bowl.strikeRate ?? 24);
+  const bowlScore = clamp01(0.42 * clamp01((10.5 - econ) / 4.5) + 0.35 * clamp01(wktsPerMatch / 1.8) + 0.23 * clamp01((30 - bowlSr) / 18));
+
+  const dismissalsPerMatch = ((field.catches ?? 0) + (field.stumpings ?? 0) * 1.5 + (field.runOuts ?? 0)) / matches;
+  const keepScore = clamp01(dismissalsPerMatch / 1.4);
+
+  let rawRoleScore = batScore;
+  if (role === "bowl") rawRoleScore = bowlScore;
+  else if (role === "ar") rawRoleScore = 0.52 * batScore + 0.48 * bowlScore;
+  else if (role === "wk") rawRoleScore = 0.78 * batScore + 0.22 * keepScore;
+
+  const uncertainty = Number(record.uncertainty ?? 1);
+  const confidence = clamp01(1 - uncertainty);
+  // Shrink small-sample players toward 0.5 so debutants/low-sample players are never unfairly penalized.
+  const shrunkScore = Number((0.5 + confidence * (rawRoleScore - 0.5)).toFixed(4));
+  return {
+    score: shrunkScore,
+    confidence: Number(confidence.toFixed(4)),
+    role,
+  };
+}
+
+/** Validates temporal holdout without future-data leakage (trains <= trainMaxSeason, evaluates on testSeason). */
+export function evaluateTemporalHoldout({ matches, registry, players, aliases = {}, trainMaxSeason, testSeason }) {
+  const trainAgg = aggregateCricsheetMatches(matches, { maxSeason: trainMaxSeason });
+  const testMatches = matches.filter((m) => {
+    const d = m?.info?.dates?.[0];
+    return typeof d === "string" && Number(d.slice(0, 4)) === testSeason;
+  });
+  const testAgg = aggregateCricsheetMatches(testMatches, { maxSeason: testSeason });
+  const resolved = matchPlayersToRegistry(players, registry, aliases);
+
+  let compared = 0;
+  let absErrorSum = 0;
+  for (const player of players) {
+    const m = resolved.matched.get(player.id);
+    if (!m) continue;
+    const tr = trainAgg.statsByRegistryId.get(m.registryId);
+    const te = testAgg.statsByRegistryId.get(m.registryId);
+    if (!tr || !te) continue;
+    const trainVal = computeRoleValuation({
+      status: "verified_raw_evidence",
+      role: player.role,
+      matches: tr.matchesSet.size,
+      uncertainty: 1 / Math.sqrt(1 + (tr.batting.legalBalls + tr.bowling.legalBalls) / 60),
+      batting: { runs: tr.batting.runs, strikeRate: tr.batting.legalBalls > 0 ? (tr.batting.runs * 100) / tr.batting.legalBalls : null, average: tr.batting.dismissals > 0 ? tr.batting.runs / tr.batting.dismissals : null },
+      bowling: { wickets: tr.bowling.wickets, economy: tr.bowling.legalBalls > 0 ? (tr.bowling.runsConceded * 6) / tr.bowling.legalBalls : null, strikeRate: tr.bowling.wickets > 0 ? tr.bowling.legalBalls / tr.bowling.wickets : null },
+      fielding: tr.fielding,
+    });
+    const testVal = computeRoleValuation({
+      status: "verified_raw_evidence",
+      role: player.role,
+      matches: te.matchesSet.size,
+      uncertainty: 1 / Math.sqrt(1 + (te.batting.legalBalls + te.bowling.legalBalls) / 60),
+      batting: { runs: te.batting.runs, strikeRate: te.batting.legalBalls > 0 ? (te.batting.runs * 100) / te.batting.legalBalls : null, average: te.batting.dismissals > 0 ? te.batting.runs / te.batting.dismissals : null },
+      bowling: { wickets: te.bowling.wickets, economy: te.bowling.legalBalls > 0 ? (te.bowling.runsConceded * 6) / te.bowling.legalBalls : null, strikeRate: te.bowling.wickets > 0 ? te.bowling.legalBalls / te.bowling.wickets : null },
+      fielding: te.fielding,
+    });
+    if (trainVal && testVal) {
+      compared += 1;
+      absErrorSum += Math.abs(trainVal.score - testVal.score);
+    }
+  }
+  return {
+    trainMaxSeason,
+    testSeason,
+    trainIncludedMatches: trainAgg.includedMatches,
+    testMatches: testAgg.includedMatches,
+    comparedPlayers: compared,
+    meanAbsoluteError: compared > 0 ? Number((absErrorSum / compared).toFixed(4)) : null,
+  };
+}
+
 /** Builds the complete evidence and coverage/missingness artifact for a player catalog. */
 export function buildEvidenceReport({ snapshot, snapshotRaw, registry, aliases = {}, matchAggregation = null, maxSeason = null }) {
   const players = snapshot.players || [];
@@ -312,6 +413,7 @@ export function buildEvidenceReport({ snapshot, snapshotRaw, registry, aliases =
       },
       fielding: agg.fielding,
     };
+    records[player.id].valuation = computeRoleValuation(records[player.id]);
   }
 
   return {
