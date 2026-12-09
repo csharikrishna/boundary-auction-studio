@@ -28,6 +28,8 @@ export interface PersistedRoomSnapshot {
   queue?: Player[];
   /** Explicit non-default queue; retained by compact recovery. */
   customQueue?: true;
+  /** Fingerprint of ordered auction-relevant catalogue fields. */
+  queueFingerprint?: string;
   aiStrategySeed?: number;
   aiPolicyVersion?: number;
   /** Deprecated snapshot field; never interpreted as player ability. */

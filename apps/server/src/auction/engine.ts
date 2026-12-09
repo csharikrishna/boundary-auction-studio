@@ -751,9 +751,9 @@ export class AuctionEngine extends EventEmitter {
     this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
     if (isHuman) this.recordMeaningfulActivity(state);
     if (state.settings.aiBotsEnabled) {
-      const now = Date.now();
-      this.aiStepStartedAt.set(id, now);
-      this.aiNextActionAt.set(id, now + 250);
+      const step = bidInfo.deadlineAt - state.settings.bidTimerSeconds * 1000;
+      this.aiStepStartedAt.set(id, step);
+      this.aiNextActionAt.set(id, step + 250);
     }
     this.publication.addEvent(id, "BID_PLACED", `${bidInfo.teamCode} bid ₹${(bidInfo.priceLakh / 100).toFixed(2)} Cr for ${bidInfo.playerName}.`, {
       teamCode: bidInfo.teamCode,

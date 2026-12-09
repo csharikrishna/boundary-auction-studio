@@ -285,15 +285,26 @@ export class RoomCoordinator {
         ? await this.deps.cache.readRoomForMutation<PersistedRoomSnapshot>(id, this.deps.engine.getRoomVersion(id))
         : undefined;
       const pending = sharedRead ? sharedRead.pending : await this.deps.cache.getPendingTrade?.<PersistedRoomSnapshot>(id);
-      if(pending){
-        const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
-        if(!isDeepStrictEqual(stored,pending))throw new Error("Trade outcome is uncertain. Room requires storage recovery before further mutations.");
-        if(this.deps.cache.commitRoomSnapshot){
-          if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,pending,6*3600))throw new Error("Shared trade recovery failed.");
-        }else await this.deps.cache.setJson(`boundary:room:${id}`,pending,6*3600);
-        this.deps.engine.replaceRoomSnapshot(pending);
-        if(!await this.deps.cache.clearPendingTrade?.(id,lockKey,lockToken))throw new Error("Shared trade recovery acknowledgement failed.");
-        this.deps.engine.emit("update",id,this.deps.engine.getState(id));
+      if (pending) {
+        const stored = await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
+        const exact = isDeepStrictEqual(stored, pending);
+        // Replay only the identical reserved candidate, never the original action.
+        // The durable RPC serializes against the room-code row and is idempotent.
+        let accepted: boolean | undefined = exact;
+        if (!exact) {
+          try { accepted = await this.deps.supabase.commitTradeSnapshot?.(id, (pending.state.version ?? 0) - 1, pending); }
+          catch { throw new Error("Trade outcome is uncertain. Room requires storage recovery before further mutations."); }
+        }
+        if (accepted === undefined) throw new Error("Trade outcome is uncertain. Room requires storage recovery before further mutations.");
+        if (accepted) {
+          if (this.deps.cache.commitRoomSnapshot) {
+            if (!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`, lockKey, lockToken, pending, 6*3600)) throw new Error("Shared trade recovery failed.");
+          } else await this.deps.cache.setJson(`boundary:room:${id}`, pending, 6*3600);
+          this.deps.engine.replaceRoomSnapshot(pending);
+        }
+        if (!await this.deps.cache.clearPendingTrade?.(id, lockKey, lockToken)) throw new Error("Shared trade recovery acknowledgement failed.");
+        if (accepted) this.deps.engine.emit("update", id, this.deps.engine.getState(id));
+        else throw new Error("Pending trade rejected by storage. Refresh the room before retrying.");
       }
       if (!opts?.skipPreRead) {
         const key=`boundary:room:${id}`;

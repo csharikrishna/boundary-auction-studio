@@ -217,3 +217,17 @@ test("specialized stages reject cross-room commands and commands outside their w
   e.commitPreparedBid(prepared);
   assert.equal(e.getState(room).currentAuction?.highestTeamCode,"CSK");
 });
+
+test("compact snapshots bind the catalogue and reconstruct replica AI timing", () => {
+  const e=setup();
+  const compact=e.exportRoomSnapshot(room,{omitDefaultQueue:true})!;
+  assert.ok(compact.queueFingerprint);
+  const replica=new AuctionEngine(data);
+  replica.replaceRoomSnapshot(compact);
+  assert.equal(timing(replica).aiStepStartedAt.get(room),timing(e).aiStepStartedAt.get(room));
+  assert.equal(timing(replica).aiNextActionAt.get(room),timing(e).aiNextActionAt.get(room));
+  const invalid={...compact,queueFingerprint:"invalid"};
+  const empty=new AuctionEngine(data);
+  assert.throws(()=>empty.hydrateRoomSnapshot(invalid),/catalogue mismatch/);
+  assert.equal(empty.hasRoom(room),false);
+});
