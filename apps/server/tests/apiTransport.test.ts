@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { request } from "../../web/lib/apiTransport.js";
+import { request, isPublicEdgePath } from "../../web/lib/apiTransport.js";
 import { ApiError } from "../../web/lib/api.js";
 import { ApiError as TransportError } from "../../web/lib/apiTransport.js";
 
@@ -112,4 +112,9 @@ test("room access token change or revocation does not reuse conditional pool ETa
   accessToken = null;
   assert.equal((await request<{ access: string | null }>(poolPath)).access, null);
   assert.equal(sentHeaders[3].get("If-None-Match"), null);
+});
+
+test("only explicit public edge routes are eligible; queries and private endpoints stay on origin",()=>{
+  for(const path of ["/api/dashboard","/api/teams","/api/player-images/status","/api/players/virat-kohli/images"])assert.ok(isPublicEdgePath(path));
+  for(const path of ["/api/rooms/ABCD","/api/admin/player-images","/api/players?q=x","/api/purchases?limit=12","/api/teams?x=1","/api/players/%2f/images"])assert.equal(isPublicEdgePath(path),false);
 });

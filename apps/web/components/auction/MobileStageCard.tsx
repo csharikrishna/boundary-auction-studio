@@ -123,16 +123,16 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
               </div>
             </div>
 
-            <div className="stage-bid-hero" key={auction.bidCount}>
+            <div className="stage-bid-hero mobile-bid-hero">
               <div className="stage-bid-hero-left">
                 <small>{auction.highestTeamCode ? "Current Bid" : "Opening Price"}</small>
-                <strong>{formatMoney(auction.currentBidLakh)}</strong>
+                <strong className="mobile-bid-value" key={auction.bidCount}>{formatMoney(auction.currentBidLakh)}</strong>
                 {leadingMeta ? (
                   <span className="leading-team-badge" style={{ background: leadingMeta.color }}>
                     {teamManagerLabel(leadingMeta.code,ctrl.teamLookup.get(leadingMeta.code))}
                   </span>
                 ) : (
-                  <span className="no-bid-tag hero-wait">Awaiting opening paddle</span>
+                  <span className="no-bid-tag hero-wait">Waiting for first bid</span>
                 )}
               </div>
               <AuctionTimerCircle

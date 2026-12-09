@@ -54,15 +54,15 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
 
       <div className={`arena-container ${showMobileDock ? "with-mobile-dock" : ""}`}>
         {!focusedTrade && (room.status === "active" || room.status === "ready") && (
-          <div className="mobile-quick-jump" aria-label="Quick section jump">
-            <button type="button" onClick={() => {if(focusedTrade)setActiveTab("activity");window.scrollTo({top:0,behavior:"smooth"});}}>
+          <div className="mobile-quick-jump" aria-label="Auction shortcuts">
+            <button type="button" onClick={() => {setActiveTab("activity");window.scrollTo({top:0,behavior:"auto"});}}>
               <Gavel size={12} /> Stage
             </button>
             <button
               type="button"
               onClick={() => {
                 ctrl.setActiveTab("trades");
-                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "auto", block: "start" });
               }}
             >
               <ArrowLeftRight size={12} /> Trades{ctrl.openTradeCount > 0 ? ` (${ctrl.openTradeCount})` : ""}
@@ -71,7 +71,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               type="button"
               onClick={() => {
                 ctrl.setActiveTab("pool");
-                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "auto", block: "start" });
               }}
             >
               <List size={12} /> Pool
@@ -80,7 +80,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               type="button"
               onClick={() => {
                 ctrl.setActiveTab("squads");
-                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                document.getElementById("room-tabs-anchor")?.scrollIntoView({ behavior: "auto", block: "start" });
               }}
             >
               <Award size={12} /> Teams
@@ -91,7 +91,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
 
         <div className={focusedTrade?"arena-single-col":room.status === "active" || room.status === "ready" ? "arena-workspace" : "arena-single-col"}>
           {!focusedTrade&&(room.status === "active" || room.status === "ready") && <MobileStageCard ctrl={ctrl} />}
-          {focusedTrade&&auction&&activePlayer&&<section className="arena-card trade-mobile-lot" aria-label="Current live auction"><div><small>LIVE LOT · {auction.status==="active"?"Bidding":auction.status}</small><strong>{activePlayer.name}</strong><small>{activePlayer.set}</small><small>{auction.highestTeamCode?teamManagerLabel(auction.highestTeamCode,ctrl.teamLookup.get(auction.highestTeamCode)):"Opening price"} · {formatMoney(auction.currentBidLakh||activePlayer.basePrice)}</small></div>{auction.status==="active"&&<AuctionTimerCircle deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active={true} clockOffsetMs={ctrl.clockOffsetMs} muted={ctrl.muted}/>}<button type="button" className="secondary-button" onClick={()=>{setActiveTab("activity");window.scrollTo({top:0,behavior:"smooth"});}}>Stage</button></section>}
+          {focusedTrade&&auction&&activePlayer&&<section className="arena-card trade-mobile-lot" aria-label="Current live auction"><div><small>LIVE LOT · {auction.status==="active"?"Bidding":auction.status}</small><strong>{activePlayer.name}</strong><small>{activePlayer.set}</small><small>{auction.highestTeamCode?teamManagerLabel(auction.highestTeamCode,ctrl.teamLookup.get(auction.highestTeamCode)):"Opening price"} · {formatMoney(auction.currentBidLakh||activePlayer.basePrice)}</small></div>{auction.status==="active"&&<AuctionTimerCircle deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active={true} clockOffsetMs={ctrl.clockOffsetMs} muted={ctrl.muted}/>}<button type="button" className="secondary-button" onClick={()=>{setActiveTab("activity");window.scrollTo({top:0,behavior:"auto"});}}>Stage</button></section>}
 
           {!focusedTrade&&room.status !== "waiting" && (
             <section className="live-totals-strip" aria-label="Live auction totals">
@@ -125,7 +125,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                     <strong>
                       {myTeam.squad.length} / {myTeam.maxSquadSize}
                     </strong>
-                    <small>Tap for WK · BAT · BOWL · AR</small>
+                    <small>View squad</small>
                   </button>
                   <button
                     type="button"
@@ -139,7 +139,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                     <strong>
                       {myOverseas} / {myTeam.maxOverseasPlayers} OS
                     </strong>
-                    <small>8 OS Limit · Safe {formatMoney(maxSafeBidLakh)}</small>
+                    <small>Safe bid {formatMoney(maxSafeBidLakh)}</small>
                   </button>
                 </>
               ) : (
@@ -235,7 +235,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                 className={`arena-tab ${activeTab === "squads" ? "active" : ""}`}
                 onClick={() => setActiveTab("squads")}
               >
-                <Award size={14} /> Squads &amp; Teams
+                <Award size={14} /> Teams
               </button>
               <button
                 type="button"
@@ -281,7 +281,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
             onClick={handleBid}
           >
             <Gavel size={14} />
-            <span>{bidBlockReason ? bidBlockReason : `Raise Paddle · ${formatMoney(nextBidLakh)} ${incrementLabel}`}</span>
+            <span>{bidBlockReason ? bidBlockReason : `Bid ${formatMoney(nextBidLakh)}`}</span>
           </button>
           <button
             type="button"

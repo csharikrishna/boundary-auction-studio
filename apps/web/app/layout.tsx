@@ -13,6 +13,7 @@ import "./styles/arena-mobile.css";
 import "./styles/arena-desktop.css";
 import "./styles/arena-orbital.css";
 import "./styles/trade-desk.css";
+import "./styles/mobile-experience.css";
 
 export const metadata: Metadata = {
   title: "Boundary — Auction Studio",

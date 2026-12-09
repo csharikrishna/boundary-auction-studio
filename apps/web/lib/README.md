@@ -18,6 +18,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - apiUrls.ts
 - auctionAnalytics.ts
 - auctionAudioEvents.ts
+- interactionFeedback.ts
 - orbitalLayout.ts
 - roomBootstrap.ts
 - scopedPoolCache.ts
