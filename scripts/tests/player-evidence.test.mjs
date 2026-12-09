@@ -173,3 +173,87 @@ test("role-aware valuation shrinks small samples toward 0.5 prior and validates 
   assert.equal(holdout.comparedPlayers, 2);
   assert.ok(holdout.meanAbsoluteError !== null && holdout.meanAbsoluteError >= 0);
 });
+
+test("aggregation excludes non-IPL matches, duplicates, super overs, penalty runs, and retired hurt dismissals", () => {
+  const iplMatch = {
+    info: {
+      event: { name: "Indian Premier League", match_number: 1 },
+      match_type: "T20",
+      season: "2009/10",
+      dates: ["2010-03-12"],
+      teams: ["Chennai Super Kings", "Mumbai Indians"],
+      registry: { people: { "V Kohli": "reg-vk", "J Bumrah": "reg-jb" } },
+    },
+    innings: [
+      {
+        overs: [
+          {
+            over: 0,
+            deliveries: [
+              { batter: "V Kohli", bowler: "J Bumrah", extras: { penalty: 5 }, runs: { batter: 0, extras: 5, total: 5 } },
+              {
+                batter: "V Kohli",
+                bowler: "J Bumrah",
+                runs: { batter: 0, extras: 0, total: 0 },
+                wickets: [{ kind: "retired hurt", player_out: "V Kohli" }],
+              },
+              {
+                batter: "V Kohli",
+                bowler: "J Bumrah",
+                runs: { batter: 0, extras: 0, total: 0 },
+                wickets: [{ kind: "caught and bowled", player_out: "V Kohli" }],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        super_over: true,
+        overs: [
+          {
+            over: 0,
+            deliveries: [{ batter: "V Kohli", bowler: "J Bumrah", runs: { batter: 6, extras: 0, total: 6 } }],
+          },
+        ],
+      },
+    ],
+  };
+
+  const nonIplMatch = {
+    info: {
+      event: { name: "Big Bash League", match_number: 1 },
+      match_type: "T20",
+      season: "2010",
+      dates: ["2010-01-10"],
+      registry: { people: { "V Kohli": "reg-vk", "J Bumrah": "reg-jb" } },
+    },
+    innings: [{ overs: [{ over: 0, deliveries: [{ batter: "V Kohli", bowler: "J Bumrah", runs: { batter: 6, extras: 0, total: 6 } }] }] }],
+  };
+
+  const undatedMatch = {
+    info: { event: { name: "Indian Premier League" }, match_type: "T20", registry: { people: { "V Kohli": "reg-vk" } } },
+    innings: [{ overs: [{ over: 0, deliveries: [{ batter: "V Kohli", bowler: "J Bumrah", runs: { batter: 6, extras: 0, total: 6 } }] }] }],
+  };
+
+  // maxSeason = 2009 must exclude 2009/10 (played in 2010) and undated matches
+  const cutoffAgg = aggregateCricsheetMatches([iplMatch, undatedMatch], { maxSeason: 2009, iplOnly: true });
+  assert.equal(cutoffAgg.includedMatches, 0);
+  assert.equal(cutoffAgg.skippedFutureMatches, 2);
+
+  // With maxSeason = 2010, duplicate iplMatch is deduplicated and nonIplMatch is skipped
+  const agg = aggregateCricsheetMatches([iplMatch, structuredClone(iplMatch), nonIplMatch], { maxSeason: 2010, iplOnly: true });
+  assert.equal(agg.includedMatches, 1);
+  assert.equal(agg.skippedNonIplMatches, 1);
+  assert.equal(agg.skippedDuplicateMatches, 1);
+  assert.deepEqual(agg.seasonsProcessed, [2010]);
+
+  const vk = agg.statsByRegistryId.get("reg-vk");
+  assert.equal(vk.batting.runs, 0); // super over 6 excluded
+  assert.equal(vk.batting.legalBalls, 3);
+  assert.equal(vk.batting.dismissals, 1); // retired hurt NOT counted; caught and bowled counted
+
+  const jb = agg.statsByRegistryId.get("reg-jb");
+  assert.equal(jb.bowling.runsConceded, 0); // 5 penalty runs & super over excluded
+  assert.equal(jb.bowling.wickets, 1);
+  assert.equal(jb.fielding.catches, 1); // caught and bowled with empty fielders credits bowler
+});

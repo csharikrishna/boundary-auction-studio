@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,52 +25,201 @@ export type PlayerEvidenceReport = {
   records?: Record<string, EvidenceReportRecord>;
 };
 
+export type PlayerEvidenceDiagnostics = {
+  status: "active" | "score_free_fallback" | "stale_catalog" | "malformed_artifact";
+  sourceVersion: string;
+  provenance: string;
+  catalogSha256Match: boolean | null;
+  cutoffMaxSeason: number | null;
+  totalRecords: number;
+  verifiedRecords: number;
+  unknownRecords: number;
+  invalidRecordsSkipped: number;
+};
+
+export interface PlayerEvidenceProviderWithDiagnostics extends PerformanceEvidenceProvider {
+  readonly diagnostics: PlayerEvidenceDiagnostics;
+}
+
+export type CreatePlayerEvidenceOptions = {
+  expectedCatalogSha256?: string | null;
+};
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_EVIDENCE_PATH = path.resolve(__dirname, "../../../../../data/player-evidence.json");
+const DEFAULT_SNAPSHOT_PATH = path.resolve(__dirname, "../../../../../data/auction-snapshot.json");
+const SCORE_FREE_PROVENANCE = "Score-free structural catalog only";
 
-/** Creates a PerformanceEvidenceProvider from an offline-generated evidence report. */
-export function createPlayerEvidenceProvider(report?: PlayerEvidenceReport | null): PerformanceEvidenceProvider {
-  const records = report?.records ?? {};
-  const provenance = report?.provenance?.evidenceLicense || "Score-free structural catalog only";
-  const sourceVersion = report?.provenance?.catalogSha256?.slice(0, 12) || "score-free-v1";
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
+function buildScoreFreeProvider(
+  status: PlayerEvidenceDiagnostics["status"],
+  catalogSha256Match: boolean | null = null,
+  totalRecords = 0,
+  invalidRecordsSkipped = 0,
+): PlayerEvidenceProviderWithDiagnostics {
+  const diagnostics: PlayerEvidenceDiagnostics = {
+    status,
+    sourceVersion: "score-free-v1",
+    provenance: SCORE_FREE_PROVENANCE,
+    catalogSha256Match,
+    cutoffMaxSeason: null,
+    totalRecords,
+    verifiedRecords: 0,
+    unknownRecords: totalRecords,
+    invalidRecordsSkipped,
+  };
   return {
-    sourceVersion,
-    evaluate(opportunityId: string): PerformanceEvidenceResult {
-      const rec = records[opportunityId];
-      if (!rec || rec.status !== "verified_raw_evidence" || !rec.valuation) {
-        return { status: "unknown" };
-      }
-      const rawScore = Number(rec.valuation.score);
-      const uncertainty = Number(rec.uncertainty ?? 1);
-      if (!Number.isFinite(rawScore) || !Number.isFinite(uncertainty)) {
-        return { status: "unknown" };
-      }
-      return {
-        status: "verified",
-        score: Math.max(0, Math.min(1, rawScore)),
-        uncertainty: Math.max(0, Math.min(1, uncertainty)),
-        sampleSize: Math.max(0, Math.floor(rec.sampleEvents ?? 0)),
-        provenance,
-      };
+    sourceVersion: diagnostics.sourceVersion,
+    diagnostics,
+    evaluate(): PerformanceEvidenceResult {
+      return { status: "unknown" };
     },
   };
 }
 
-let cachedDefaultProvider: PerformanceEvidenceProvider | null = null;
+/** Creates a PerformanceEvidenceProvider from an offline-generated evidence report with strict schema and catalog checks. */
+export function createPlayerEvidenceProvider(
+  report?: PlayerEvidenceReport | null,
+  options?: CreatePlayerEvidenceOptions,
+): PlayerEvidenceProviderWithDiagnostics {
+  if (report === null || report === undefined) {
+    return buildScoreFreeProvider("score_free_fallback");
+  }
+  if (!isPlainObject(report) || !isPlainObject(report.provenance) || !isPlainObject(report.records)) {
+    return buildScoreFreeProvider("malformed_artifact");
+  }
+
+  const catalogSha = typeof report.provenance.catalogSha256 === "string" ? report.provenance.catalogSha256.trim() : "";
+  if (!catalogSha) {
+    return buildScoreFreeProvider("malformed_artifact");
+  }
+
+  const expectedSha = options?.expectedCatalogSha256?.trim() || null;
+  const catalogSha256Match = expectedSha ? catalogSha === expectedSha : null;
+  if (expectedSha && !catalogSha256Match) {
+    const rawCount = Object.keys(report.records).length;
+    return buildScoreFreeProvider("stale_catalog", false, rawCount, 0);
+  }
+
+  const rawCutoff = report.provenance.cutoffMaxSeason;
+  const cutoffMaxSeason = typeof rawCutoff === "number" && Number.isFinite(rawCutoff) ? rawCutoff : null;
+  const provenance =
+    typeof report.provenance.evidenceLicense === "string" && report.provenance.evidenceLicense.trim()
+      ? report.provenance.evidenceLicense.trim()
+      : SCORE_FREE_PROVENANCE;
+  const sourceVersion = catalogSha.slice(0, 12);
+
+  const verifiedMap = new Map<string, Extract<PerformanceEvidenceResult, { status: "verified" }>>();
+  let totalRecords = 0;
+  let unknownRecords = 0;
+  let invalidRecordsSkipped = 0;
+
+  for (const [key, rawRec] of Object.entries(report.records)) {
+    totalRecords += 1;
+    if (!isPlainObject(rawRec)) {
+      invalidRecordsSkipped += 1;
+      unknownRecords += 1;
+      continue;
+    }
+    if (rawRec.status !== "verified_raw_evidence") {
+      unknownRecords += 1;
+      continue;
+    }
+    if (typeof rawRec.playerId === "string" && rawRec.playerId !== key) {
+      invalidRecordsSkipped += 1;
+      unknownRecords += 1;
+      continue;
+    }
+    if (!isPlainObject(rawRec.valuation)) {
+      invalidRecordsSkipped += 1;
+      unknownRecords += 1;
+      continue;
+    }
+
+    const rawScore = Number(rawRec.valuation.score);
+    const uncertainty = Number(rawRec.uncertainty);
+    const sampleEvents = Number(rawRec.sampleEvents);
+    const sampleSize = Math.floor(sampleEvents);
+
+    if (
+      !Number.isFinite(rawScore) ||
+      rawScore < 0 ||
+      rawScore > 1 ||
+      !Number.isFinite(uncertainty) ||
+      uncertainty < 0 ||
+      uncertainty > 1 ||
+      !Number.isFinite(sampleEvents) ||
+      sampleSize < 1
+    ) {
+      invalidRecordsSkipped += 1;
+      unknownRecords += 1;
+      continue;
+    }
+
+    verifiedMap.set(key, {
+      status: "verified",
+      score: rawScore,
+      uncertainty,
+      sampleSize,
+      provenance,
+    });
+  }
+
+  const diagnostics: PlayerEvidenceDiagnostics = {
+    status: "active",
+    sourceVersion,
+    provenance,
+    catalogSha256Match,
+    cutoffMaxSeason,
+    totalRecords,
+    verifiedRecords: verifiedMap.size,
+    unknownRecords,
+    invalidRecordsSkipped,
+  };
+
+  return {
+    sourceVersion,
+    diagnostics,
+    evaluate(opportunityId: string): PerformanceEvidenceResult {
+      return verifiedMap.get(opportunityId) ?? { status: "unknown" };
+    },
+  };
+}
+
+let cachedDefaultProvider: PlayerEvidenceProviderWithDiagnostics | null = null;
+
+function readExpectedCatalogSha256(): string | null {
+  if (!existsSync(DEFAULT_SNAPSHOT_PATH)) return null;
+  try {
+    const raw = readFileSync(DEFAULT_SNAPSHOT_PATH, "utf8");
+    return createHash("sha256").update(raw).digest("hex");
+  } catch {
+    return null;
+  }
+}
 
 /** Loads optional offline data/player-evidence.json once; never downloads external datasets at runtime. */
-export function getDefaultEvidenceProvider(): PerformanceEvidenceProvider {
+export function getDefaultEvidenceProvider(): PlayerEvidenceProviderWithDiagnostics {
   if (cachedDefaultProvider) return cachedDefaultProvider;
   if (existsSync(DEFAULT_EVIDENCE_PATH)) {
     try {
       const parsed = JSON.parse(readFileSync(DEFAULT_EVIDENCE_PATH, "utf8")) as PlayerEvidenceReport;
-      cachedDefaultProvider = createPlayerEvidenceProvider(parsed);
+      const expectedCatalogSha256 = readExpectedCatalogSha256();
+      cachedDefaultProvider = createPlayerEvidenceProvider(parsed, { expectedCatalogSha256 });
       return cachedDefaultProvider;
     } catch {
-      /* Fall back to score-free unknown provider if optional evidence file is unreadable. */
+      cachedDefaultProvider = buildScoreFreeProvider("malformed_artifact");
+      return cachedDefaultProvider;
     }
   }
-  cachedDefaultProvider = createPlayerEvidenceProvider(null);
+  cachedDefaultProvider = buildScoreFreeProvider("score_free_fallback");
   return cachedDefaultProvider;
+}
+
+/** Returns non-sensitive operational diagnostics for the default evidence provider. */
+export function getDefaultEvidenceDiagnostics(): PlayerEvidenceDiagnostics {
+  return getDefaultEvidenceProvider().diagnostics;
 }

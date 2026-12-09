@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AuctionEngine } from "../src/auction/engine.js";
-import { createPlayerEvidenceProvider } from "../src/auction/ai/playerEvidence.js";
+import { createPlayerEvidenceProvider, getDefaultEvidenceDiagnostics, getDefaultEvidenceProvider } from "../src/auction/ai/playerEvidence.js";
 import { observeIpl, decideIpl } from "../src/auction/ai/ipl-adapter.js";
 import { completeAuctionState } from "../src/auction/lotLifecycle.js";
 import { rankFranchises, selectBestPlayingXI } from "../src/auction/ranking.js";
+import { projectArchive } from "../src/exports/projection.js";
 import { issueParticipantCredential } from "../src/infra/participantSession.js";
 import type { AuctionSnapshot, Purchase } from "../src/types.js";
 
@@ -122,4 +123,63 @@ test("ranking and observeIpl integrate verified evidence without using auction p
   assert.equal(result.mvpSigning?.playerId, "p1");
   assert.deepEqual(completion.leaderboard, final);
   assert.equal(completion.status, "complete");
+
+  // Completed archives preserve completion-time rankings even if evidence updates later.
+  const updatedProvider = createPlayerEvidenceProvider({
+    provenance: { catalogSha256: "newsha999999", evidenceLicense: "Cricsheet Open Data (CC BY 4.0)" },
+    records: {
+      p1: { playerId: "p1", status: "verified_raw_evidence", sampleEvents: 600, uncertainty: 0.1, valuation: { score: 0.05, confidence: 0.9, role: "bat" } },
+      p2: { playerId: "p2", status: "verified_raw_evidence", sampleEvents: 600, uncertainty: 0.1, valuation: { score: 0.95, confidence: 0.9, role: "bat" } },
+    },
+  });
+  const preserved = completeAuctionState(completion, updatedProvider);
+  assert.deepEqual(preserved, final);
+  const archive = projectArchive(completion, new Date().toISOString(), null);
+  assert.equal(archive.rankings[0].code, final[0].teamCode);
+  assert.equal(archive.rankings[0].score, final[0].totalScore);
+});
+
+test("playerEvidence hardens against malformed/stale artifacts, invalid numbers, and exposes non-sensitive diagnostics", () => {
+  const malformed = createPlayerEvidenceProvider([] as unknown as null);
+  assert.equal(malformed.diagnostics.status, "malformed_artifact");
+  assert.equal(malformed.evaluate("virat-kohli").status, "unknown");
+
+  const stale = createPlayerEvidenceProvider(
+    {
+      provenance: { catalogSha256: "old-sha", evidenceLicense: "Cricsheet Open Data (CC BY 4.0)" },
+      records: {
+        "virat-kohli": { playerId: "virat-kohli", status: "verified_raw_evidence", sampleEvents: 500, uncertainty: 0.1, valuation: { score: 0.9, confidence: 0.9, role: "bat" } },
+      },
+    },
+    { expectedCatalogSha256: "current-sha" },
+  );
+  assert.equal(stale.diagnostics.status, "stale_catalog");
+  assert.equal(stale.diagnostics.catalogSha256Match, false);
+  assert.equal(stale.evaluate("virat-kohli").status, "unknown");
+
+  const badRecords = createPlayerEvidenceProvider({
+    provenance: { catalogSha256: "good-sha123456", evidenceLicense: "Cricsheet Open Data (CC BY 4.0)" },
+    records: {
+      nanScore: { playerId: "nanScore", status: "verified_raw_evidence", sampleEvents: 100, uncertainty: 0.2, valuation: { score: Number.NaN, confidence: 0.8, role: "bat" } },
+      zeroSample: { playerId: "zeroSample", status: "verified_raw_evidence", sampleEvents: 0, uncertainty: 0.2, valuation: { score: 0.8, confidence: 0.8, role: "bat" } },
+      outOfRange: { playerId: "outOfRange", status: "verified_raw_evidence", sampleEvents: 100, uncertainty: 1.5, valuation: { score: 0.8, confidence: 0.8, role: "bat" } },
+      mismatchId: { playerId: "other", status: "verified_raw_evidence", sampleEvents: 100, uncertainty: 0.2, valuation: { score: 0.8, confidence: 0.8, role: "bat" } },
+    },
+  });
+  assert.equal(badRecords.diagnostics.status, "active");
+  assert.equal(badRecords.diagnostics.invalidRecordsSkipped, 4);
+  assert.equal(badRecords.diagnostics.verifiedRecords, 0);
+  assert.equal(badRecords.evaluate("nanScore").status, "unknown");
+  assert.equal(badRecords.evaluate("zeroSample").status, "unknown");
+  assert.equal(badRecords.evaluate("outOfRange").status, "unknown");
+  assert.equal(badRecords.evaluate("mismatchId").status, "unknown");
+  assert.equal(badRecords.evaluate("toString").status, "unknown");
+
+  const defaultProvider = getDefaultEvidenceProvider();
+  const diag = getDefaultEvidenceDiagnostics();
+  assert.equal(diag.status, "active");
+  assert.equal(diag.catalogSha256Match, true);
+  assert.equal(diag.invalidRecordsSkipped, 0);
+  assert.ok(diag.verifiedRecords > 0);
+  assert.equal(defaultProvider.evaluate("unknown-nonexistent-player").status, "unknown");
 });

@@ -147,15 +147,58 @@ const BOWLER_CREDITED_DISMISSALS = new Set([
   "hit wicket",
 ]);
 
+const NON_DISMISSAL_WICKET_KINDS = new Set([
+  "retired hurt",
+  "retired not out",
+]);
+
+function extractSeasonYear(match) {
+  const dateYear = Number(String(match?.info?.dates?.[0] || "").slice(0, 4));
+  if (Number.isInteger(dateYear) && dateYear >= 1900) return dateYear;
+  const seasonYear = Number(String(match?.info?.season || "").slice(0, 4));
+  return Number.isInteger(seasonYear) && seasonYear >= 1900 ? seasonYear : 0;
+}
+
+function isIplMatch(match, iplOnly) {
+  const matchType = match?.info?.match_type;
+  if (matchType !== undefined && String(matchType).trim().toLowerCase() !== "t20") {
+    return false;
+  }
+  const eventName = match?.info?.event?.name;
+  if (eventName !== undefined) {
+    return String(eventName).trim().toLowerCase() === "indian premier league";
+  }
+  return !iplOnly;
+}
+
+function buildMatchDedupKey(match) {
+  const teams = Array.isArray(match?.info?.teams)
+    ? [...match.info.teams].map((t) => String(t).trim()).sort()
+    : null;
+  const matchNumber = match?.info?.event?.match_number ?? match?.info?.match_type_number ?? null;
+  return sha256Text(
+    JSON.stringify({
+      dates: match?.info?.dates ?? null,
+      teams,
+      matchNumber,
+      innings: match?.innings ?? null,
+    }),
+  );
+}
+
 /**
- * Aggregates Cricsheet JSON match data respecting season cutoffs (anti-future-leakage).
+ * Aggregates Cricsheet JSON match data respecting IPL filtering, deduplication, and season cutoffs (anti-future-leakage).
  */
 export function aggregateCricsheetMatches(matches, opts = {}) {
   const maxSeason = opts.maxSeason !== undefined ? Number(opts.maxSeason) : Infinity;
+  const iplOnly = Boolean(opts.iplOnly);
   const statsByRegistryId = new Map();
   const seasonsProcessed = new Set();
+  const seenMatches = new Set();
   let includedMatches = 0;
   let skippedFutureMatches = 0;
+  let skippedNonIplMatches = 0;
+  let skippedDuplicateMatches = 0;
 
   const ensure = (regId) => {
     let entry = statsByRegistryId.get(regId);
@@ -168,19 +211,31 @@ export function aggregateCricsheetMatches(matches, opts = {}) {
 
   for (let mIdx = 0; mIdx < matches.length; mIdx += 1) {
     const match = matches[mIdx];
-    const seasonYear = Number(String(match?.info?.season || "").slice(0, 4)) || Number((match?.info?.dates?.[0] || "").slice(0, 4)) || 0;
-    if (seasonYear > maxSeason) {
+    if (!isIplMatch(match, iplOnly)) {
+      skippedNonIplMatches += 1;
+      continue;
+    }
+    const seasonYear = extractSeasonYear(match);
+    if (seasonYear > maxSeason || (Number.isFinite(maxSeason) && seasonYear <= 0)) {
       skippedFutureMatches += 1;
       continue;
     }
+    const dedupKey = buildMatchDedupKey(match);
+    if (seenMatches.has(dedupKey)) {
+      skippedDuplicateMatches += 1;
+      continue;
+    }
+    seenMatches.add(dedupKey);
+
     includedMatches += 1;
     if (seasonYear > 0) seasonsProcessed.add(seasonYear);
 
     const people = match?.info?.registry?.people || {};
-    const matchKey = `${seasonYear}:${mIdx}`;
+    const matchKey = `${seasonYear}:${dedupKey.slice(0, 16)}`;
     const regOf = (playerName) => people[playerName] || null;
 
     for (const inning of match?.innings || []) {
+      if (inning?.super_over === true) continue;
       for (const overObj of inning?.overs || []) {
         const phase = phaseBucket(Number(overObj?.over ?? 0));
         for (const del of overObj?.deliveries || []) {
@@ -189,12 +244,13 @@ export function aggregateCricsheetMatches(matches, opts = {}) {
           const noballs = Number(extras.noballs || 0);
           const byes = Number(extras.byes || 0);
           const legbyes = Number(extras.legbyes || 0);
+          const penalty = Number(extras.penalty || 0);
           const batterRuns = Number(del?.runs?.batter || 0);
           const totalRuns = Number(del?.runs?.total || 0);
 
           const batterLegalBall = wides === 0 ? 1 : 0;
           const bowlerLegalBall = wides === 0 && noballs === 0 ? 1 : 0;
-          const bowlerConceded = Math.max(0, totalRuns - byes - legbyes);
+          const bowlerConceded = Math.max(0, totalRuns - byes - legbyes - penalty);
 
           const batId = regOf(del.batter);
           if (batId) {
@@ -223,17 +279,30 @@ export function aggregateCricsheetMatches(matches, opts = {}) {
           for (const w of del?.wickets || []) {
             const kind = String(w?.kind || "").toLowerCase();
             const outId = regOf(w?.player_out);
-            if (outId) {
-              ensure(outId).batting.dismissals += 1;
+            if (outId && !NON_DISMISSAL_WICKET_KINDS.has(kind)) {
+              const ost = ensure(outId);
+              ost.matchesSet.add(matchKey);
+              if (seasonYear > 0) ost.seasonsSet.add(seasonYear);
+              ost.batting.dismissals += 1;
             }
             if (bowlId && BOWLER_CREDITED_DISMISSALS.has(kind)) {
-              ensure(bowlId).bowling.wickets += 1;
-              ensure(bowlId).bowling.phases[phase].wickets += 1;
+              const bst = ensure(bowlId);
+              bst.bowling.wickets += 1;
+              bst.bowling.phases[phase].wickets += 1;
             }
-            for (const f of w?.fielders || []) {
+            const fielders = Array.isArray(w?.fielders) ? w.fielders : [];
+            if (kind === "caught and bowled" && fielders.length === 0 && bowlId) {
+              const bst = ensure(bowlId);
+              bst.matchesSet.add(matchKey);
+              if (seasonYear > 0) bst.seasonsSet.add(seasonYear);
+              bst.fielding.catches += 1;
+            }
+            for (const f of fielders) {
               const fId = regOf(f?.name);
               if (!fId) continue;
               const fst = ensure(fId);
+              fst.matchesSet.add(matchKey);
+              if (seasonYear > 0) fst.seasonsSet.add(seasonYear);
               if (kind === "caught" || kind === "caught and bowled") fst.fielding.catches += 1;
               else if (kind === "stumped") fst.fielding.stumpings += 1;
               else if (kind === "run out") fst.fielding.runOuts += 1;
@@ -247,6 +316,8 @@ export function aggregateCricsheetMatches(matches, opts = {}) {
   return {
     includedMatches,
     skippedFutureMatches,
+    skippedNonIplMatches,
+    skippedDuplicateMatches,
     seasonsProcessed: [...seasonsProcessed].sort((a, b) => a - b),
     statsByRegistryId,
   };
@@ -305,10 +376,7 @@ export function computeRoleValuation(record) {
 /** Validates temporal holdout without future-data leakage (trains <= trainMaxSeason, evaluates on testSeason). */
 export function evaluateTemporalHoldout({ matches, registry, players, aliases = {}, trainMaxSeason, testSeason }) {
   const trainAgg = aggregateCricsheetMatches(matches, { maxSeason: trainMaxSeason });
-  const testMatches = matches.filter((m) => {
-    const d = m?.info?.dates?.[0];
-    return typeof d === "string" && Number(d.slice(0, 4)) === testSeason;
-  });
+  const testMatches = matches.filter((m) => extractSeasonYear(m) === testSeason);
   const testAgg = aggregateCricsheetMatches(testMatches, { maxSeason: testSeason });
   const resolved = matchPlayersToRegistry(players, registry, aliases);
 
@@ -426,6 +494,8 @@ export function buildEvidenceReport({ snapshot, snapshotRaw, registry, aliases =
       seasonsCovered: matchAggregation?.seasonsProcessed ?? [],
       includedMatches: matchAggregation?.includedMatches ?? 0,
       skippedFutureMatches: matchAggregation?.skippedFutureMatches ?? 0,
+      skippedNonIplMatches: matchAggregation?.skippedNonIplMatches ?? 0,
+      skippedDuplicateMatches: matchAggregation?.skippedDuplicateMatches ?? 0,
     },
     coverage: {
       totalCatalogPlayers: players.length,
