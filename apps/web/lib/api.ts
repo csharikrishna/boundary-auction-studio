@@ -178,6 +178,14 @@ export const api = {
     if (state.participantCredential && typeof window !== "undefined") window.localStorage.setItem(`boundary-pid-${roomId.toUpperCase()}`, state.participantCredential);
     return state;
   },
+  rotateSession: async (roomId: string) => {
+    const code = roomId.trim().toUpperCase();
+    const res = await request<{ ok: boolean; participantCredential: string; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/rotate`, { method: "POST" });
+    if (res.participantCredential && typeof window !== "undefined") {
+      window.localStorage.setItem(`boundary-pid-${code}`, res.participantCredential);
+    }
+    return res;
+  },
   logoutSession: async (roomId: string) => {
     const code = roomId.trim().toUpperCase();
     const res = await request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/logout`, { method: "POST" });

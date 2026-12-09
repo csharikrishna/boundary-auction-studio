@@ -104,10 +104,27 @@ export function useAuctionRoom(roomId: string) {
 
     const pidKey = `boundary-pid-${normalizedRoomId}`;
     const pid = window.localStorage.getItem(pidKey) || "";
-    setParticipantId(/^p[12]\./.test(pid) ? pid : "");
+    const validFormat = /^p[12]\./.test(pid) ? pid : "";
+    setParticipantId(validFormat);
     setIdentityReadyRoom(normalizedRoomId);
     prefsReadyRef.current = true;
-    return attachAudioUnlockListeners();
+    const shouldRotate = validFormat.startsWith("p1.") || (() => {
+      const m = validFormat.match(/^p2\.(\d{9,12})\./);
+      return Boolean(m && Number(m[1]) - Math.floor(Date.now() / 1000) < 24 * 3600);
+    })();
+    let cancelled = false;
+    if (shouldRotate) {
+      void api.rotateSession(normalizedRoomId).then((res) => {
+        if (cancelled || !res.participantCredential) return;
+        setParticipantId(res.participantCredential);
+        if (res.state?.viewerSeatId) setViewerSeatId(res.state.viewerSeatId);
+      }).catch(() => {});
+    }
+    const detachAudio = attachAudioUnlockListeners();
+    return () => {
+      cancelled = true;
+      detachAudio();
+    };
   }, [normalizedRoomId]);
 
   useEffect(() => {

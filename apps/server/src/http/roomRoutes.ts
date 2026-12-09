@@ -14,6 +14,7 @@ import {
   hashRoomPasscodeAsync,
   issueParticipantCredential,
   issueRoomAccessToken,
+  shouldRotateCredential,
   verifyParticipantCredential,
   verifyRoomAccessToken,
   verifyRoomPasscodeAsync,
@@ -174,37 +175,46 @@ export function registerRoomRoutes(
       const existingCred = verifyParticipantCredential(targetId, existingRaw);
       const validExisting = existingCred && !(await coordinator?.isTokenRevoked(existingCred)) ? existingCred : "";
       let credential = issueParticipantCredential(targetId);
-      const state = await runMutate(targetId, () => {
-        const current = engine.getState(targetId);
-        if (!current.settings.isOpenMatchmaking || current.settings.isPrivate || current.settings.isTestRoom || current.status === "complete") {
-          const err = new Error("Room is no longer available.");
-          (err as Error & { code?: string }).code = "ROOM_UNAVAILABLE";
-          throw err;
-        }
-        const existingSeatId = validExisting ? engine.getSeatId(validExisting) : null;
-        const existingSeat = existingSeatId ? current.teams.find((t) => t.ownerParticipantId === existingSeatId) : undefined;
-        if (existingSeat && engine.hasParticipant(targetId, validExisting)) {
-          credential = validExisting;
-          return engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: existingSeat.code, connected: false });
-        }
-        if (current.status === "waiting" && (current.participants?.length || 0) < 2 && current.waitingExpiresAt != null && Date.now() >= current.waitingExpiresAt) {
-          const err = new Error("This open room has been disbanded.");
-          (err as Error & { code?: string }).code = "ROOM_DISBANDED";
-          throw err;
-        }
-        const free = current.teams.filter((team) => !team.ownerParticipantId);
-        if (!free.length) {
-          const err = new Error("This room is full.");
-          (err as Error & { code?: string }).code = "ROOM_FULL";
-          throw err;
-        }
-        const activePeers = current.teams.filter((t) => t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0);
-        const basis = activePeers.length ? activePeers : current.teams;
-        const average = basis.reduce((sum, team) => sum + team.purseLakh, 0) / basis.length;
-        free.sort((a, b) => Math.abs(a.purseLakh - average) - Math.abs(b.purseLakh - average));
-        return engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: free[0].code, connected: false });
-      });
-      return { ...state, participantCredential: credential };
+      const outcome = await runMutate(
+        targetId,
+        () => {
+          const current = engine.getState(targetId);
+          if (!current.settings.isOpenMatchmaking || current.settings.isPrivate || current.settings.isTestRoom || current.status === "complete") {
+            const err = new Error("Room is no longer available.");
+            (err as Error & { code?: string }).code = "ROOM_UNAVAILABLE";
+            throw err;
+          }
+          const existingSeatId = validExisting ? engine.getSeatId(validExisting) : null;
+          const existingSeat = existingSeatId ? current.teams.find((t) => t.ownerParticipantId === existingSeatId) : undefined;
+          if (existingSeat && engine.hasParticipant(targetId, validExisting)) {
+            if (shouldRotateCredential(validExisting)) {
+              const rotated = engine.rotateParticipantCredential(targetId, validExisting, credential);
+              const joined = engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: existingSeat.code, connected: false });
+              return { state: joined, revokedRawParticipantId: rotated.revokedRawParticipantId, revokedSeatId: rotated.revokedSeatId };
+            }
+            credential = validExisting;
+            return { state: engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: existingSeat.code, connected: false }) };
+          }
+          if (current.status === "waiting" && (current.participants?.length || 0) < 2 && current.waitingExpiresAt != null && Date.now() >= current.waitingExpiresAt) {
+            const err = new Error("This open room has been disbanded.");
+            (err as Error & { code?: string }).code = "ROOM_DISBANDED";
+            throw err;
+          }
+          const free = current.teams.filter((team) => !team.ownerParticipantId);
+          if (!free.length) {
+            const err = new Error("This room is full.");
+            (err as Error & { code?: string }).code = "ROOM_FULL";
+            throw err;
+          }
+          const activePeers = current.teams.filter((t) => t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0);
+          const basis = activePeers.length ? activePeers : current.teams;
+          const average = basis.reduce((sum, team) => sum + team.purseLakh, 0) / basis.length;
+          free.sort((a, b) => Math.abs(a.purseLakh - average) - Math.abs(b.purseLakh - average));
+          return { state: engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: free[0].code, connected: false }) };
+        },
+        { revokeReason: "Session rotated" },
+      );
+      return { ...outcome.state, participantCredential: credential };
     };
 
     if (requestedRoomId) {
@@ -684,15 +694,41 @@ export function registerRoomRoutes(
     try {
       const existingPid = await readValidParticipantId(req);
       let participantId = issueParticipantCredential(roomId);
-      const state = await runMutate(roomId, () => {
-        if (!hasRoomAccess(roomId, req, existingPid)) throw new Error("Room access required.");
-        if (engine.hasParticipant(roomId, existingPid)) participantId = existingPid;
-        return engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false });
-      });
+      const outcome = await runMutate(
+        roomId,
+        () => {
+          if (!hasRoomAccess(roomId, req, existingPid)) throw new Error("Room access required.");
+          if (engine.hasParticipant(roomId, existingPid)) {
+            if (shouldRotateCredential(existingPid)) {
+              const rotated = engine.rotateParticipantCredential(roomId, existingPid, participantId);
+              const joined = engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false });
+              return { state: joined, revokedRawParticipantId: rotated.revokedRawParticipantId, revokedSeatId: rotated.revokedSeatId };
+            }
+            participantId = existingPid;
+          }
+          return { state: engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false }) };
+        },
+        { revokeReason: "Session rotated" },
+      );
       res.setHeader("Cache-Control", "no-store");
-      res.json({ ...state, participantCredential: participantId });
+      res.json({ ...outcome.state, participantCredential: participantId });
     }
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
+  }));
+
+  app.post("/api/rooms/:roomId/sessions/rotate", asyncRoute(async (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const pid = await readValidParticipantId(req);
+    const nextCredential = issueParticipantCredential(roomId);
+    try {
+      const { state } = await runMutate(
+        roomId,
+        () => engine.rotateParticipantCredential(roomId, pid, nextCredential),
+        { revokeReason: "Session rotated" },
+      );
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ok: true, participantCredential: nextCredential, state });
+    } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
 
   app.post("/api/rooms/:roomId/sessions/logout", asyncRoute(async (req, res) => {

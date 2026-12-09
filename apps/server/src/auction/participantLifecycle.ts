@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RoomState } from "../types.js";
 import { invalidateTeamTrades } from "./transfers.js";
 import { OPEN_ROOM_AUTO_START_MS, OPEN_ROOM_WAIT_DISBAND_MS, OPEN_ROOM_DISCONNECT_GRACE_MS } from "./engineTypes.js";
@@ -273,4 +274,63 @@ export function castVoteKick(
     targetTeamCode: target.teamCode,
     systemMessages: [],
   };
+}
+
+/** Rotates a participant's credential in-place while preserving seat, host, franchise, and trade locks. */
+export function rotateRoomParticipant(
+  state: RoomState,
+  oldRawParticipantId: string,
+  newRawParticipantId: string,
+  seatId: (raw?: string | null) => string | null,
+): { teamCode: string; isHost: boolean } {
+  const oldPid = oldRawParticipantId.trim();
+  const newPid = newRawParticipantId.trim();
+  if (!oldPid || !newPid || oldPid === newPid) {
+    throw new Error("Invalid credential rotation request.");
+  }
+  const participants = state.participants || (state.participants = []);
+  const participant = participants.find((p) => p.id === oldPid);
+  if (!participant) {
+    throw new Error("Participant session not found in this room.");
+  }
+  const ownedTeam = state.teams.find((t) => t.ownerParticipantId === oldPid);
+  if (!ownedTeam) {
+    throw new Error("Participant franchise seat not found.");
+  }
+
+  participant.id = newPid;
+  if (state.hostParticipantId === oldPid) {
+    state.hostParticipantId = newPid;
+  }
+  for (const team of state.teams) {
+    if (team.ownerParticipantId === oldPid) {
+      team.ownerParticipantId = newPid;
+    }
+  }
+
+  const oldFp = createHash("sha256").update(oldPid).digest("hex");
+  const newFp = createHash("sha256").update(newPid).digest("hex");
+  for (const listing of state.transfers || []) {
+    if (listing.agreement) {
+      if (listing.agreement.sellerSeat === oldFp) listing.agreement.sellerSeat = newFp;
+      if (listing.agreement.buyerSeat === oldFp) listing.agreement.buyerSeat = newFp;
+    }
+  }
+  for (const swap of state.swaps || []) {
+    if (swap.fromSeat === oldFp) swap.fromSeat = newFp;
+    if (swap.toSeat === oldFp) swap.toSeat = newFp;
+  }
+
+  const oldSeat = seatId(oldPid);
+  const newSeat = seatId(newPid);
+  if (oldSeat && newSeat && oldSeat !== newSeat && state.kickVotes) {
+    const nextKickVotes: Record<string, string[]> = {};
+    for (const [target, voters] of Object.entries(state.kickVotes)) {
+      const nextTarget = target === oldSeat ? newSeat : target;
+      nextKickVotes[nextTarget] = voters.map((v) => (v === oldSeat ? newSeat : v));
+    }
+    state.kickVotes = nextKickVotes;
+  }
+
+  return { teamCode: ownedTeam.code, isHost: state.hostParticipantId === newPid };
 }

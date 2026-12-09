@@ -142,6 +142,7 @@ export function registerVoiceGateway(io: Server, deps: {
   async function identity(room: string, raw: string, access: unknown): Promise<Person> {
     if (!deps.engine.hasRoom(room)) await deps.restoreRoom(room);
     if (!deps.engine.hasRoom(room)) throw new Error("Room unavailable.");
+    if (raw && !verifyParticipantCredential(room, raw)) throw new Error("Voice session expired.");
     if (raw && await deps.coordinator.isTokenRevoked(raw)) throw new Error("Voice session revoked.");
     const identity = deps.engine.getVoiceIdentity(room, raw);
     if (!identity) throw new Error("Room or manager seat unavailable.");
@@ -368,7 +369,10 @@ export function registerVoiceGateway(io: Server, deps: {
           default: throw new Error("Unknown voice operation.");
         }
         ack({ ok: true, ...result });
-      } catch { ack({ ok: false, error: "Voice action failed. Check your connection or permissions." }); }
+      } catch {
+        ack({ ok: false, error: "Voice action failed. Check your connection or permissions." });
+        if (m.raw && !verifyParticipantCredential(m.room, m.raw)) socket.disconnect();
+      }
       finally { m.busy = false; finish(); m.operationDone = undefined; }
     });
     emitRoster(m.room);

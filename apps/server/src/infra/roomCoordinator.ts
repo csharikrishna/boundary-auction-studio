@@ -42,6 +42,8 @@ export class RoomCoordinator {
   private revocationRestore: Promise<void> | null = null;
   private tickLeasesUntil = new Map<string, number>();
   private tickBusyRooms = new Set<string>();
+  private lastPresenceSweepAt = new Map<string, number>();
+  private presenceBusyRooms = new Set<string>();
   private unsubscribeFanout: (() => Promise<void>) | null = null;
   private onLocalRevokeCallbacks = new Set<(tokenId: string, reason: string) => void>();
 
@@ -57,7 +59,7 @@ export class RoomCoordinator {
     },
   ) {
     this.instanceId = deps.instanceId || process.env.RENDER_INSTANCE_ID || randomUUID();
-    deps.engine.on("evict",(id:string)=>this.tickLeasesUntil.delete(id));
+    deps.engine.on("evict",(id:string)=>{this.tickLeasesUntil.delete(id);this.lastPresenceSweepAt.delete(id);});
   }
 
   private rememberRevokedToken(tokenId: string, ttlSeconds = 3600): void {
@@ -91,6 +93,31 @@ export class RoomCoordinator {
 
   async countActivePresence(roomId: string, participantId: string): Promise<number> {
     return (await this.deps.cache.countActivePresence?.(roomId, participantId)) ?? 0;
+  }
+
+  /** Reconciles participants whose distributed presence leases expired without a disconnect callback. */
+  async reconcilePresence(roomId: string): Promise<void> {
+    const id = roomId.trim().toUpperCase();
+    const connectedIds = this.deps.engine.getConnectedParticipantIds?.(id) ?? [];
+    if (!connectedIds.length) return;
+    for (const pid of connectedIds) {
+      const tracked = this.deps.cache.mode === "redis" || Boolean(this.deps.cache.wasPresenceTracked?.(id, pid));
+      if (!tracked) continue;
+      if ((await this.countActivePresence(id, pid)) > 0) continue;
+      await this.withRoomMutation(
+        id,
+        () => {
+          this.deps.engine.setParticipantConnection(id, pid, false);
+        },
+        {
+          authorize: async () => {
+            if ((await this.countActivePresence(id, pid)) > 0) {
+              throw new Error("Presence still active.");
+            }
+          },
+        },
+      ).catch(() => undefined);
+    }
   }
 
   private async ensureRevocationIndex(): Promise<void> {
@@ -522,6 +549,26 @@ export class RoomCoordinator {
         }
       })();
     }
+    for (const id of ids) {
+      if (this.presenceBusyRooms.has(id) || (now - (this.lastPresenceSweepAt.get(id) ?? 0)) < 10_000) continue;
+      if (!(this.deps.engine.getConnectedParticipantIds?.(id).length ?? 0)) continue;
+      this.lastPresenceSweepAt.set(id, now);
+      this.presenceBusyRooms.add(id);
+      void (async () => {
+        try {
+          const cachedLeaseUntil = this.tickLeasesUntil.get(id) || 0;
+          const granted = now < cachedLeaseUntil || await this.deps.cache.acquireOrRenewLease(`boundary:ticklease:${id}`, this.instanceId, 8000);
+          if (granted) {
+            if (now >= cachedLeaseUntil) this.tickLeasesUntil.set(id, Date.now() + 3000);
+            await this.reconcilePresence(id);
+          }
+        } catch {
+          /* ignore transient sweep errors */
+        } finally {
+          this.presenceBusyRooms.delete(id);
+        }
+      })();
+    }
     if(this.localChains.size===0){
       const autoPauseIds: string[] = [];
       this.deps.engine.sweepIdleRooms(now, {
@@ -545,5 +592,7 @@ export class RoomCoordinator {
     }
     this.localChains.clear();
     this.onLocalRevokeCallbacks.clear();
+    this.lastPresenceSweepAt.clear();
+    this.presenceBusyRooms.clear();
   }
 }

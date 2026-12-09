@@ -46,7 +46,7 @@ import {
   storeNewRoomInMaps,
   type RoomMapSet,
 } from "./roomStoreBags.js";
-import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant, reconcileOpenLobby } from "./participantLifecycle.js";
+import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant, reconcileOpenLobby, rotateRoomParticipant } from "./participantLifecycle.js";
 import {
   emitCommittedBidOutputs,
   emitCommittedGeneralOutputs,
@@ -312,6 +312,11 @@ export class AuctionEngine extends EventEmitter {
     return Boolean(rawId && state?.participants?.some(p => p.id === rawId && state.teams.some(t => t.code === p.teamCode && t.ownerParticipantId === rawId)));
   }
 
+  getConnectedParticipantIds(roomId: string): string[] {
+    const state = this.rooms.get(roomId.trim().toUpperCase());
+    return !state || state.status === "complete" ? [] : (state.participants ?? []).filter((p) => p.connected).map((p) => p.id);
+  }
+
   hasRoom(roomId: string): boolean {
     return this.rooms.has(roomId.trim().toUpperCase());
   }
@@ -515,6 +520,16 @@ export class AuctionEngine extends EventEmitter {
     this.publication.publish(id);
     this.publication.emitAudit(id, "PARTICIPANT_JOINED", this.getSeatId(participantId), { managerName: payload.managerName.trim().replace(/\s+/g, " "), teamCode: targetTeamCode }, true);
     return this.getState(id, participantId);
+  }
+
+  /** Rotates a participant's credential in-place while preserving seat, host, franchise, and trade locks. */
+  rotateParticipantCredential(roomId: string, oldParticipantId: string, newParticipantId: string) {
+    const state = this.requireRoom(roomId, "general");
+    const oldPid = oldParticipantId.trim(), newPid = newParticipantId.trim();
+    const { teamCode, isHost } = rotateRoomParticipant(state, oldPid, newPid, (raw) => this.getSeatId(raw));
+    this.publication.publish(state.roomId);
+    this.publication.emitAudit(state.roomId, "CREDENTIAL_ROTATED", this.getSeatId(newPid), { teamCode, isHost }, true);
+    return { revokedRawParticipantId: oldPid, revokedSeatId: this.getSeatId(oldPid) || "", state: this.getState(state.roomId, newPid) };
   }
 
   /** Revokes a participant's session (either self sign-out or host kick) and transfers host if needed. */

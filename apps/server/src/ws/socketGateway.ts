@@ -5,7 +5,7 @@ import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
 import {listSchema,updatePriceSchema,cancelSchema,buySchema,offerSchema,respondSchema,swapProposeSchema,swapRespondSchema} from "../auction/trading/schemas.js";
 
-type SocketAck = (res: { ok: boolean; error?: string; viewerSeatId?: string | null; disbanded?: boolean }) => void;
+type SocketAck = (res: { ok: boolean; error?: string; roomId?: string; version?: number; viewerSeatId?: string | null; disbanded?: boolean }) => void;
 
 export function registerSocketGateway(
   io: Server,
@@ -20,8 +20,9 @@ export function registerSocketGateway(
   coordinator?.onTokenRevoked((tokenId, reason) => {
     const victims = socketsByTokenId.get(tokenId);
     if (!victims) return;
+    const rotated = reason === "Session rotated";
     for (const victim of [...victims]) {
-      victim.emit("room:error", { message: reason || "Session revoked.", revoked: true });
+      victim.emit("room:error", rotated ? { message: "Session refreshed.", rotated: true } : { message: reason || "Session revoked.", revoked: true });
       victim.disconnect(true);
     }
     socketsByTokenId.delete(tokenId);
@@ -150,7 +151,13 @@ export function registerSocketGateway(
                 ? await coordinator.releasePresenceLease(room, pid, releasedSocketId)
                 : await coordinator.countActivePresence(room, pid);
               if (remaining > 0 || Boolean(presence.get(key)?.size)) return;
-              await coordinator.withRoomMutation(room, apply);
+              await coordinator.withRoomMutation(room, apply, {
+                authorize: async () => {
+                  if (Boolean(presence.get(key)?.size) || (await coordinator.countActivePresence(room, pid)) > 0) {
+                    throw new Error("Presence still active.");
+                  }
+                },
+              });
             }
           } else {
             apply();
@@ -245,18 +252,33 @@ export function registerSocketGateway(
           presence.set(key, sockets);
           setPresence(roomId,participantId,true);
           stopPresenceHeartbeat();
-          if (coordinator) {
-            presenceHeartbeatTimer = setInterval(() => {
-              if (!boundRoomId || !boundParticipantId) return;
-              void coordinator.renewPresenceLease(boundRoomId, boundParticipantId, socket.id, 45_000).catch(() => {});
-            }, 20_000);
-            presenceHeartbeatTimer.unref?.();
-          }
+          presenceHeartbeatTimer = setInterval(() => {
+            if (!boundRoomId || !boundParticipantId) return;
+            const activeRoom = boundRoomId;
+            const activePid = boundParticipantId;
+            void (async () => {
+              const expired = !verifyParticipantCredential(activeRoom, activePid);
+              const revoked = !expired && coordinator ? await coordinator.isTokenRevoked(activePid).catch(() => false) : false;
+              const missing = !expired && !revoked && engine.hasRoom(activeRoom) && !engine.hasParticipant(activeRoom, activePid);
+              if (expired || revoked || missing) {
+                if (boundRoomId === activeRoom && boundParticipantId === activePid) {
+                  socket.emit("room:error", { message: "Your session has expired or been revoked. Please rejoin the room.", revoked: true });
+                  socket.disconnect(true);
+                }
+                return;
+              }
+              if (coordinator) {
+                await coordinator.renewPresenceLease(activeRoom, activePid, socket.id, 45_000).catch(() => {});
+              }
+            })();
+          }, 20_000);
+          presenceHeartbeatTimer.unref?.();
         } else {
           trackSpectator(state.roomId, socket.id);
         }
-        socket.emit("room:state", { ...engine.getState(state.roomId, participantId || undefined), spectatorCount: spectators.get(state.roomId)?.size || 0 });
-        ack?.({ ok: true, viewerSeatId: engine.getSeatId(participantId) });
+        const fullState = { ...engine.getState(state.roomId, participantId || undefined), spectatorCount: spectators.get(state.roomId)?.size || 0 };
+        socket.emit("room:state", fullState);
+        ack?.({ ok: true, roomId: fullState.roomId, version: fullState.version, viewerSeatId: fullState.viewerSeatId ?? null });
       } catch (error) {
         const msg = getErrorMessage(error);
         socket.emit("room:error", { message: msg });
@@ -277,14 +299,19 @@ export function registerSocketGateway(
       try {
         const authorize = async () => {
           if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
+          if (pid && !verifyParticipantCredential(room, pid)) {
+            socket.emit("room:error", { message: "Session expired. Please rejoin the room.", revoked: true });
+            socket.disconnect(true);
+            throw new Error("Session expired.");
+          }
           if (pid && (!engine.hasParticipant(room,pid) || (coordinator && await coordinator.isTokenRevoked(pid)))) throw new Error("Session revoked.");
           if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
         };
-        const read = () => engine.getState(room, pid || undefined);
+        const read = () => ({ ...engine.getState(room, pid || undefined), spectatorCount: spectators.get(room)?.size || 0 });
         const state = coordinator ? await coordinator.withRoomRead(room, read, authorize) : (await authorize(), read());
         if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) return;
         socket.emit("room:state", state);
-        ack?.({ ok: true });
+        ack?.({ ok: true, roomId: state.roomId, version: state.version, viewerSeatId: state.viewerSeatId ?? null });
       } catch (error) {
         ack?.({ ok: false, error: getErrorMessage(error) });
       } finally {
@@ -298,13 +325,15 @@ export function registerSocketGateway(
       void (async () => {
         try {
           if (!boundRoomId || !boundParticipantId) throw new Error("Join a team before performing this action.");
-          if (coordinator && (await coordinator.isTokenRevoked(boundParticipantId))) {
-            socket.emit("room:error", { message: "Session revoked.", revoked: true });
-            socket.disconnect(true);
-            throw new Error("Session revoked.");
+          if (!verifyParticipantCredential(boundRoomId, boundParticipantId) || (coordinator && (await coordinator.isTokenRevoked(boundParticipantId)))) {
+            const msg = "Session expired or revoked.";
+            socket.emit("room:error", { message: msg, revoked: true });
+            ack?.({ ok: false, error: msg });
+            setTimeout(() => socket.disconnect(true), 20).unref?.();
+            return;
           }
           if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId, boundParticipantId))) throw new Error("Too many room actions.");
-          const authorize=async()=>{checkBinding();if(coordinator&&await coordinator.isTokenRevoked(pid))throw new Error("Session revoked.");};
+          const authorize=async()=>{checkBinding();if(!verifyParticipantCredential(room,pid)||(coordinator&&await coordinator.isTokenRevoked(pid)))throw new Error("Session revoked.");};
           const act=()=>{checkBinding();if(!engine.hasParticipant(room,pid))throw new Error("Session revoked.");fn();};
           if(coordinator){if(trade)await coordinator.withTradeMutation(room,act,authorize);else await coordinator.withRoomMutation(room,act,{authorize,bid});}
           else act();

@@ -37,6 +37,7 @@ export interface CacheClient {
   renewPresenceLease?(roomId: string, participantId: string, connectionId: string, workerId: string, ttlMs: number): Promise<number>;
   releasePresenceLease?(roomId: string, participantId: string, connectionId: string, workerId: string): Promise<number>;
   countActivePresence?(roomId: string, participantId: string): Promise<number>;
+  wasPresenceTracked?(roomId: string, participantId: string): boolean;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -118,8 +119,11 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     }
     localDisbanded.set(roomId, Math.max(localDisbanded.get(roomId) ?? 0, Date.now() + Math.max(60, ttlSeconds) * 1000));
   }
+  const localPresenceTracked = new Set<string>();
   function localRenewPresence(roomId: string, participantId: string, connectionId: string, workerId: string, ttlMs: number): number {
     const key = `${roomId}:${participantId}`;
+    if (localPresenceTracked.size >= 5000 && !localPresenceTracked.has(key)) localPresenceTracked.clear();
+    localPresenceTracked.add(key);
     const now = Date.now();
     let leases = localPresence.get(key);
     if (!leases) {
@@ -128,7 +132,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       localPresence.set(key, leases);
     }
     for (const [m, exp] of leases) if (exp <= now) leases.delete(m);
-    leases.set(`${workerId}:${connectionId}`, now + Math.max(5000, ttlMs));
+    leases.set(`${workerId}:${connectionId}`, now + Math.max(50, ttlMs));
     return leases.size;
   }
   function localReleasePresence(roomId: string, participantId: string, connectionId: string, workerId: string): number {
@@ -266,6 +270,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       async countActivePresence(roomId, participantId) {
         return localCountPresence(roomId.trim().toUpperCase(), participantId);
       },
+      wasPresenceTracked(roomId, participantId) {
+        return localPresenceTracked.has(`${roomId.trim().toUpperCase()}:${participantId}`);
+      },
       async ping() {
         return true;
       },
@@ -280,6 +287,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         localRevoked.clear();
         localOpenRooms.clear();
         localDisbanded.clear();
+        localPresence.clear();
+        localPresenceTracked.clear();
         localBus.removeAllListeners();
       },
     };
@@ -588,6 +597,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         "redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]); return redis.call('ZCARD',KEYS[1])",
         1, `boundary:presence:${id}:${participantId}`, now));
     },
+    wasPresenceTracked(roomId, participantId) {
+      return ready && client.status === "ready" ? true : localPresenceTracked.has(`${roomId.trim().toUpperCase()}:${participantId}`);
+    },
     async ping() {
       if (!ready || client.status !== "ready") return false;
       try {
@@ -608,6 +620,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       localDisbanded.clear();
       localOpenRooms.clear();
       localPresence.clear();
+      localPresenceTracked.clear();
       pendingTrades.clear();
       localBus.removeAllListeners();
       try {

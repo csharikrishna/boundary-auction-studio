@@ -14,7 +14,7 @@ function signature(prefix: string, roomId: string, nonce: string): string {
 export const DEFAULT_CREDENTIAL_TTL_SECONDS = 7 * 24 * 3600;
 
 export function issueParticipantCredential(roomId: string, ttlSeconds = DEFAULT_CREDENTIAL_TTL_SECONDS): string {
-  const expSec = Math.floor(Date.now() / 1000) + Math.max(60, Math.floor(ttlSeconds));
+  const expSec = Math.floor(Date.now() / 1000) + Math.max(1, Math.floor(ttlSeconds));
   const nonce = randomBytes(16).toString("hex");
   return `p2.${expSec}.${nonce}.${signature("p2", roomId, `${expSec}:${nonce}`)}`;
 }
