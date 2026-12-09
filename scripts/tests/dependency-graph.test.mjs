@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runtimeImports, resolveLocalModule, findCycles, forbiddenDependency, isProductionModule } from "../lib/dependency-graph.mjs";
+import { runtimeImports, analyzeRuntimeImports, resolveLocalModule, findCycles, forbiddenDependency, isProductionModule } from "../lib/dependency-graph.mjs";
 
 test("runtime graph ignores erased type imports but catches value imports and reexports",()=>{
   const source = `
@@ -38,4 +38,16 @@ test("production boundaries reject domain-to-transport and cross-deployable impo
   assert.equal(forbiddenDependency("apps/server/src/http/roomRoutes.ts","apps/server/src/auction/engine.ts"),undefined);
   assert.ok(isProductionModule("apps/web/app/page.tsx"));
   assert.ok(!isProductionModule("apps/server/tests/engine.test.ts"));
+});
+
+test("computed module loading is surfaced with source locations", () => {
+  const result = analyzeRuntimeImports("test.ts", [
+    'import("./literal.js");',
+    'import(variable);',
+    'require(`./${name}.js`);',
+    'require("./static.cjs");',
+    'import(`./also-static.js`);',
+  ].join("\n"));
+  assert.deepEqual(result.imports, ["./also-static.js","./literal.js","./static.cjs"]);
+  assert.deepEqual(result.computed,[2,3]);
 });
