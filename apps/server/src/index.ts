@@ -9,6 +9,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import multer from "multer";
 import { Server } from "socket.io";
 import { AuctionEngine, type EngineAuditEvent, type PersistedRoomSnapshot } from "./auction/engine.js";
+import { OPEN_ROOM_TOMBSTONE_TTL_SECONDS } from "./auction/engineTypes.js";
 import { DataRepository } from "./data/repository.js";
 import { registerImageRoutes } from "./http/imageRoutes.js";
 import { registerRoomRoutes } from "./http/roomRoutes.js";
@@ -74,13 +75,22 @@ const engine = new AuctionEngine(snapshot, resolvePrimary);
 const dirty = new Map<string, PersistedRoomSnapshot>();
 const inFlight = new Map<string, Promise<void>>();
 const lastPersistError = new Map<string, number>();
+const disbandedRooms = new Set<string>();
 async function flushRoom(roomId: string): Promise<void> {
+  if (disbandedRooms.has(roomId)) {
+    dirty.delete(roomId);
+    return;
+  }
   const current = inFlight.get(roomId);
   if (current) return current;
   const snap = dirty.get(roomId);
   if (!snap || !supabase.enabled) return;
   const work = (async () => {
     try {
+      if (disbandedRooms.has(roomId) || (await cache.isRoomDisbanded?.(roomId))) {
+        dirty.delete(roomId);
+        return;
+      }
       await supabase.saveRoomSnapshot(roomId, snap, snap.state.status);
       if (dirty.get(roomId) === snap) dirty.delete(roomId);
       lastPersistError.delete(roomId);
@@ -94,13 +104,25 @@ async function flushRoom(roomId: string): Promise<void> {
   return work;
 }
 engine.on("persist", (roomId: string, snap: PersistedRoomSnapshot | null, sharedCommitted = false) => {
-  if (!snap) return;
+  if (!snap || disbandedRooms.has(roomId)) return;
   const isTest = Boolean(snap.state.settings.isTestRoom) || roomId === "TEST";
   if (!sharedCommitted) void cache.setJson("boundary:room:" + roomId, snap, isTest ? 3600 : snap.state.status==="complete"?1200:6 * 3600);
+  if (snap.state.settings.isOpenMatchmaking) {
+    if (snap.state.status === "complete") void cache.unregisterOpenRoom?.(roomId);
+    else void cache.registerOpenRoom?.(roomId);
+  }
   if (supabase.enabled && !isTest) {
     dirty.set(roomId, snap);
     if (inFlight.size < 4 && !lastPersistError.has(roomId) && (snap.state.status === "ready" || snap.state.status === "complete")) void flushRoom(roomId);
   }
+});
+engine.on("disbanded", (roomId: string) => {
+  const id = roomId.trim().toUpperCase();
+  disbandedRooms.add(id);
+  dirty.delete(id);
+  lastPersistError.delete(id);
+  void cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
+  if (supabase.enabled) void supabase.disbandRoom?.(id).catch(() => undefined);
 });
 engine.on("evict", (roomId: string) => {
   // Residency is independent of durability. Never discard pending writes or a shared
@@ -166,6 +188,10 @@ const restoreInFlight = new Map<string, Promise<void>>();
 async function restoreRoom(roomId: string): Promise<void> {
   const id = roomId.trim().toUpperCase();
   if (!/^[A-Z0-9-]{4,16}$/.test(id) || engine.hasRoom(id)) return;
+  if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) {
+    await cache.del("boundary:room:" + id);
+    return;
+  }
   if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
   const inflight = restoreInFlight.get(id);
   if (inflight) return inflight;

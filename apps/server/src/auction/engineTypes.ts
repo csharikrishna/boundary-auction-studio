@@ -12,6 +12,14 @@ export const IDLE_ROOM_TTL_MS = 10 * 60 * 1000;
 export const EMPTY_AI_PAUSE_MS = 30 * 1000;
 export const MAX_ACTIVE_ROOMS = 250;
 
+// Open matchmaking room lifecycle constants (only applied when settings.isOpenMatchmaking === true)
+export const OPEN_ROOM_WAIT_DISBAND_MS = 120 * 1000;
+export const OPEN_ROOM_AUTO_START_MS = 15 * 1000;
+export const OPEN_ROOM_INACTIVITY_WARN_MS = 120 * 1000;
+export const OPEN_ROOM_INACTIVITY_PAUSE_MS = 180 * 1000;
+export const OPEN_ROOM_DISCONNECT_GRACE_MS = 120 * 1000;
+export const OPEN_ROOM_TOMBSTONE_TTL_SECONDS = 24 * 3600;
+
 export interface PersistedRoomSnapshot {
   state: RoomState;
   purchases: Purchase[];
@@ -68,6 +76,7 @@ export interface PreparedGeneral<T> {
   shouldPublish: boolean;
   broadcastUpdate: boolean;
   createdPersist?: PersistedRoomSnapshot | null;
+  disbandReason?: string;
 }
 
 export interface StagedGeneralBuffer {
@@ -82,4 +91,5 @@ export interface StagedGeneralBuffer {
   shouldPublish: boolean;
   broadcastUpdate: boolean;
   createdPersist?: PersistedRoomSnapshot | null;
+  disbandReason?: string;
 }

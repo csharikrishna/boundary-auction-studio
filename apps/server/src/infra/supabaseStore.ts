@@ -36,6 +36,8 @@ export interface SupabaseStore {
   loadArchive?<T>(id: string): Promise<{snapshot_json:T;completed_at:string;expires_at:string}|null>;
   cleanupArchives?(): Promise<string[]>;
   isRoomExpired?(id:string):Promise<boolean>;
+  disbandRoom?(roomId: string): Promise<void>;
+  listOpenRooms?(): Promise<Array<{ room_id: string; status: string; snapshot_json: unknown }>>;
   loadLatestCheckpoint?<T>(id:string):Promise<T|null>;
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
   commitTradeSnapshot?(roomId:string,expectedVersion:number,snapshot:unknown):Promise<boolean>;
@@ -153,6 +155,21 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     async isRoomExpired(id) {
       const res=await checkedFetch(restRoot+'/rpc/is_auction_room_expired',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:id})});
       return (await res.json())===true;
+    },
+    async disbandRoom(roomId) {
+      const res = await checkedFetch(restRoot + "/rpc/disband_auction_room", {
+        method: "POST",
+        headers: headers(),
+        body: JSON.stringify({ p_room_id: roomId.trim().toUpperCase() }),
+      });
+      await res.body?.cancel();
+    },
+    async listOpenRooms() {
+      const res = await checkedFetch(
+        `${restRoot}/auction_rooms?status=in.(waiting,active,ready)&select=room_id,status,snapshot_json&order=updated_at.desc&limit=50`,
+        { method: "GET", headers: headers() },
+      );
+      return (await res.json()) as Array<{ room_id: string; status: string; snapshot_json: unknown }>;
     },
     async loadLatestCheckpoint<T>(id:string) {
       const res=await checkedFetch(restRoot+`/auction_room_events?room_id=eq.${encodeURIComponent(id)}&snapshot_json=not.is.null&select=snapshot_json&order=version.desc,id.desc&limit=1`,{headers:headers()});

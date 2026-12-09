@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-import { Check, Copy, Eye, Gavel, Link2, Play, Plus, Share2, UserX } from "lucide-react";
+import Link from "next/link";
+import { Check, Clock, Copy, Eye, Gavel, Link2, Play, Plus, Share2, UserX } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
 import { EXPANSION_TEAM_PRESETS, formatMoney, getTeamMeta } from "../../lib/teams";
@@ -40,6 +41,13 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
 
   const [linkCopied, setLinkCopied] = useState(false);
   const [entryChoice, setEntryChoice] = useState<"prompt" | "play" | "spectate">("prompt");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!room || room.status !== "waiting" || !room.settings.isOpenMatchmaking) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [room?.status, room?.settings.isOpenMatchmaking]);
 
   const openTeams = room ? room.teams.filter((t) => !t.ownerParticipantId) : [];
   const hasOpenTeam = openTeams.length > 0;
@@ -149,9 +157,20 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                   {isLiveVisitor
                     ? `${openTeams.length} open ${openTeams.length === 1 ? "team" : "teams"} available in Room ${room.roomId}.`
                     : `Pick an open team and set your unique manager name for Room ${room.roomId}.`}
-                  {fairMidJoinLakh !== null && ` Mid-game fairness: untouched teams start with ${formatMoney(fairMidJoinLakh)}.`}
+                  {fairMidJoinLakh !== null &&
+                    ` Fair purse rule: untouched teams start at ${formatMoney(fairMidJoinLakh)} (room average remaining purse) so mid-auction joins stay balanced.`}
                 </p>
               </div>
+              {!hasOpenTeam && (
+                <div className="open-lifecycle-banner is-warning" role="status" style={{ marginBottom: 12 }}>
+                  <Clock size={16} aria-hidden="true" />
+                  <div>
+                    <strong>Room is currently full</strong>
+                    <p>All franchise seats are claimed. You can browse other tables in Open Rooms or wait for a seat to open.</p>
+                  </div>
+                  <Link href="/open-rooms" className="secondary-button">Open Rooms</Link>
+                </div>
+              )}
               <form onSubmit={handleJoinTeam} className="join-gate-form">
                 <div className="lobby-field">
                   <label htmlFor="join-manager-name">YOUR UNIQUE MANAGER NAME</label>
@@ -233,6 +252,9 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                 <span className={`waiting-meta-pill ${room.settings.aiBotsEnabled ? "is-ai" : "is-friends"}`}>
                   {room.settings.aiBotsEnabled ? "AI Rivals Optional" : "Friends Only"}
                 </span>
+                {room.settings.isOpenMatchmaking && (
+                  <span className="waiting-meta-pill is-open-match">Open Matchmaking</span>
+                )}
                 {room.settings.isPrivate && (
                   <span className="waiting-meta-pill">Private Passcode</span>
                 )}
@@ -249,6 +271,41 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
               </button>
             )}
           </div>
+
+          {room.settings.isOpenMatchmaking && (() => {
+            const serverNow = nowMs + (ctrl.clockOffsetMs || 0);
+            const autoStartSec = room.autoStartAt ? Math.max(0, Math.ceil((room.autoStartAt - serverNow) / 1000)) : null;
+            const disbandSec = room.waitingExpiresAt ? Math.max(0, Math.ceil((room.waitingExpiresAt - serverNow) / 1000)) : null;
+            if (autoStartSec !== null) {
+              return (
+                <div className="open-lifecycle-banner is-starting" role="status" aria-live="polite">
+                  <Clock size={16} aria-hidden="true" />
+                  <div>
+                    <strong>Auto-starting in {autoStartSec}s</strong>
+                    <p>
+                      {liveManagers} managers are ready. The auction begins automatically when the timer hits zero.
+                      If a manager leaves before start, the room returns to waiting for a 2nd manager.
+                    </p>
+                  </div>
+                </div>
+              );
+            }
+            if (disbandSec !== null) {
+              return (
+                <div className="open-lifecycle-banner is-warning" role="status" aria-live="polite">
+                  <Clock size={16} aria-hidden="true" />
+                  <div>
+                    <strong>Waiting for a 2nd manager · Disbands in {disbandSec}s</strong>
+                    <p>
+                      Open matchmaking rooms need at least 2 human managers to start. Share the link below or wait for
+                      someone from Open Rooms—if no 2nd manager joins within 120 seconds, this room closes automatically.
+                    </p>
+                  </div>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           <div className={`share-box kinetic-invite-box ${linkCopied ? "is-copied" : ""}`}>
             <button

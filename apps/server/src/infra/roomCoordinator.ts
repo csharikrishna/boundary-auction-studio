@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
 import type { Server } from "socket.io";
+import { OPEN_ROOM_TOMBSTONE_TTL_SECONDS } from "../auction/engineTypes.js";
 import type { AuctionEngine, EngineAuditEvent, PersistedRoomSnapshot } from "../auction/engine.js";
 import { getParticipantTokenId } from "./participantSession.js";
 import type { CacheClient } from "./redisCache.js";
@@ -10,7 +11,7 @@ const FANOUT_CHANNEL = "boundary:ws:fanout";
 
 export type CoordinatorFanoutMessage = {
   originInstanceId: string;
-  type: "update" | "bidTick" | "lotDelta" | "presence" | "chat" | "revoke";
+  type: "update" | "bidTick" | "lotDelta" | "presence" | "chat" | "revoke" | "disbanded";
   roomId: string;
   payload: unknown;
 };
@@ -127,6 +128,7 @@ export class RoomCoordinator {
         else if (msg.type === "lotDelta") io.to(msg.roomId).emit("room:lot_delta", msg.payload);
         else if (msg.type === "presence") io.to(msg.roomId).emit("room:presence", msg.payload);
         else if (msg.type === "chat") io.to(msg.roomId).emit("room:chat", msg.payload);
+        else if (msg.type === "disbanded") io.to(msg.roomId).emit("room:disbanded", msg.payload);
       } catch {
         /* ignore malformed pubsub message */
       }
@@ -140,6 +142,10 @@ export class RoomCoordinator {
   onTokenRevoked(cb: (tokenId: string, reason: string) => void): () => void {
     this.onLocalRevokeCallbacks.add(cb);
     return () => { this.onLocalRevokeCallbacks.delete(cb); };
+  }
+
+  async isRoomDisbanded(roomId: string): Promise<boolean> {
+    return Boolean(await this.deps.cache.isRoomDisbanded?.(roomId.trim().toUpperCase()));
   }
 
   async publishFanout(type: CoordinatorFanoutMessage["type"], roomId: string, payload: unknown): Promise<void> {
@@ -265,6 +271,9 @@ export class RoomCoordinator {
 
     try {
       if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
+      if (!opts?.skipPreRead && await this.deps.cache.isRoomDisbanded?.(id)) {
+        throw new Error("This open room has been disbanded.");
+      }
       // Shared recovery barrier: a different node must not overwrite a committed trade
       // if its original worker crashed before advancing the Redis snapshot.
       const sharedRead = !opts?.skipPreRead && this.deps.cache.readRoomForMutation
@@ -341,6 +350,16 @@ export class RoomCoordinator {
         return prepared.result;
       }
       const prepared = this.deps.engine.prepareGeneralMutation(id, fn as () => T);
+      if (prepared.disbandReason) {
+        await this.deps.cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
+        if (this.deps.supabase.enabled) {
+          await this.deps.supabase.disbandRoom?.(id).catch((err) => {
+            console.error("Supabase disband tombstone failed:", id, err instanceof Error ? err.message : err);
+          });
+        }
+        this.deps.engine.commitPreparedGeneral(prepared, true);
+        return prepared.result;
+      }
       const updated = prepared.snapshot;
       if (updated) {
         // Finalization must reach durable storage before reporting success.
@@ -348,6 +367,10 @@ export class RoomCoordinator {
         const ttl=updated.state.status==="complete"?1200:6*3600;
         if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,updated,ttl))throw new Error("Shared state confirmation failed; refresh before retrying.");}
         else await this.deps.cache.setJson(`boundary:room:${id}`,updated,ttl);
+        if (updated.state.settings.isOpenMatchmaking) {
+          if (updated.state.status === "complete") await this.deps.cache.unregisterOpenRoom?.(id);
+          else await this.deps.cache.registerOpenRoom?.(id);
+        }
       }
       this.deps.engine.commitPreparedGeneral(prepared, Boolean(updated));
       return prepared.result;

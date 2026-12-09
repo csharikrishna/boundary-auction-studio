@@ -31,6 +31,7 @@ export function normalizeRoomSettings(normalizedId: string, settings: RoomSettin
     autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,
     aiBotsEnabled: Boolean(settings.aiBotsEnabled),
     isPrivate: Boolean(settings.isPrivate),
+    isOpenMatchmaking: Boolean(settings.isOpenMatchmaking) && !Boolean(settings.isPrivate) && !Boolean(settings.isTestRoom) && normalizedId !== "TEST" && normalizedId !== "STARTER",
     isTestRoom: Boolean(settings.isTestRoom) || normalizedId === "TEST",
     webhookUrl: isAllowedWebhookDestination(settings.webhookUrl) ? settings.webhookUrl : undefined,
   };
@@ -274,6 +275,8 @@ export function buildInitialRoomState(
   queue: Player[],
   teams: Franchise[],
 ): RoomState {
+  const now = Date.now();
+  const isOpen = Boolean(normalizedSettings.isOpenMatchmaking);
   return {
     roomId: normalizedId,
     status: "waiting",
@@ -281,7 +284,15 @@ export function buildInitialRoomState(
     poolVersion: 1,
     paused: false,
     pausedRemainingMs: null,
+    pausedReason: null,
     readyAdvanceAt: null,
+    waitingExpiresAt: isOpen ? now + 120 * 1000 : null,
+    autoStartAt: null,
+    ...(isOpen ? { lastMeaningfulActivityAt: now } : {}),
+    inactivityWarningAt: null,
+    inactivityPauseAt: null,
+    allDisconnectedAt: null,
+    disbandAt: null,
     settings: normalizedSettings,
     currentPlayerIndex: -1,
     currentAuction: null,
@@ -304,7 +315,14 @@ export function completeAuctionState(state: RoomState) {
   state.status = "complete";
   state.paused = false;
   state.pausedRemainingMs = null;
+  state.pausedReason = null;
   state.readyAdvanceAt = null;
+  state.waitingExpiresAt = null;
+  state.autoStartAt = null;
+  state.inactivityWarningAt = null;
+  state.inactivityPauseAt = null;
+  state.allDisconnectedAt = null;
+  state.disbandAt = null;
   state.currentAuction = null;
   cancelOpenTradesOnComplete(state);
   const leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh);

@@ -120,6 +120,7 @@ export function runPreparedGeneralMutation<T>(
     broadcastUpdate: false,
     bidDelta: undefined as PreparedGeneral<T>["bidDelta"],
     createdPersist: undefined as PreparedGeneral<T>["createdPersist"],
+    disbandReason: undefined as string | undefined,
   };
   setStagedGeneral(stage);
   try {
@@ -156,6 +157,7 @@ export function runPreparedGeneralMutation<T>(
       shouldPublish: stage.shouldPublish,
       broadcastUpdate: stage.broadcastUpdate,
       createdPersist: stage.createdPersist,
+      disbandReason: stage.disbandReason,
     };
   } finally {
     setStagedGeneral(null);

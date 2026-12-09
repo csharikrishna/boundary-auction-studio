@@ -2,6 +2,7 @@ import type {
   AdminPlayerImagesResponse,
   CustomTeamConfig,
   DashboardSummary,
+  OpenRoomSummary,
   Player,
   PlayerImageCollection,
   PlayerImageStatus,
@@ -16,22 +17,30 @@ const ENV_API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 const ENV_SOCKET_URL = (process.env.NEXT_PUBLIC_SOCKET_URL || "").replace(/\/$/, "");
 const ENV_CDN_URL = (process.env.NEXT_PUBLIC_CDN_URL || "").replace(/\/$/, "");
 
-export function resolveApiUrl(): string {
+function resolveLocalUrlWithPort(envUrl: string, fallbackUrl?: string): string {
   if (typeof window !== "undefined") {
-    const isLocalDefault = !ENV_API_URL || ENV_API_URL.includes("localhost") || ENV_API_URL.includes("127.0.0.1");
-    if (!isLocalDefault) return ENV_API_URL;
-    return `${window.location.protocol}//${window.location.hostname}:4000`;
+    if (!envUrl) {
+      return fallbackUrl || `${window.location.protocol}//${window.location.hostname}:4000`;
+    }
+    try {
+      const parsed = new URL(envUrl);
+      const isLocalHost = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+      if (!isLocalHost) return envUrl;
+      const port = parsed.port || "4000";
+      return `${window.location.protocol}//${window.location.hostname}:${port}`;
+    } catch {
+      return envUrl;
+    }
   }
-  return ENV_API_URL || "http://localhost:4000";
+  return envUrl || fallbackUrl || "http://localhost:4000";
+}
+
+export function resolveApiUrl(): string {
+  return resolveLocalUrlWithPort(ENV_API_URL);
 }
 
 export function resolveSocketUrl(): string {
-  if (typeof window !== "undefined") {
-    const isLocalDefault = !ENV_SOCKET_URL || ENV_SOCKET_URL.includes("localhost") || ENV_SOCKET_URL.includes("127.0.0.1");
-    if (!isLocalDefault) return ENV_SOCKET_URL;
-    return resolveApiUrl();
-  }
-  return ENV_SOCKET_URL || resolveApiUrl();
+  return resolveLocalUrlWithPort(ENV_SOCKET_URL, resolveApiUrl());
 }
 
 /** Optional Cloudflare Image Cache / CDN base URL (falls back to same-origin/API when unset). */
@@ -66,11 +75,19 @@ export class ApiError extends Error {
   status: number;
   requiresPasscode?: boolean;
   revoked?: boolean;
-  constructor(message: string, status: number, extra?: { requiresPasscode?: boolean; revoked?: boolean }) {
+  code?: string;
+  disbanded?: boolean;
+  constructor(
+    message: string,
+    status: number,
+    extra?: { requiresPasscode?: boolean; revoked?: boolean; code?: string; disbanded?: boolean },
+  ) {
     super(message);
     this.status = status;
     this.requiresPasscode = extra?.requiresPasscode;
     this.revoked = extra?.revoked;
+    this.code = extra?.code;
+    this.disbanded = extra?.disbanded;
   }
 }
 
@@ -162,6 +179,8 @@ async function executeRequest<T>(path: string, init?: RequestInit): Promise<T> {
         throw new ApiError(body.error || `Request failed (${response.status})`, response.status, {
           requiresPasscode: Boolean(body.requiresPasscode),
           revoked: Boolean(body.revoked),
+          code: typeof body.code === "string" ? body.code : undefined,
+          disbanded: Boolean(body.disbanded) || response.status === 410,
         });
       }
       if (poolKey) {
@@ -200,6 +219,22 @@ async function edgeRequest<T>(path: string): Promise<T> {
 export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{id?:string;kind?:"cash"|"swap";player:string;from:string;to:string;cashPayer?:string;cashRecipient?:string;priceLakh:number;at:string}>};
 let pendingCreate: {body:string;key:string;expiresAt:number}|undefined;
 export const api = {
+  openRooms: () => request<{ rooms: OpenRoomSummary[] }>("/api/open-rooms"),
+  autoJoinOpenRoom: async (managerName: string, roomId?: string) => {
+    const existingPid =
+      roomId && typeof window !== "undefined"
+        ? window.localStorage.getItem(`boundary-pid-${roomId.trim().toUpperCase()}`) || undefined
+        : undefined;
+    const state = await request<RoomState>("/api/open-rooms/autojoin", {
+      method: "POST",
+      body: JSON.stringify({ managerName, roomId, participantId: existingPid }),
+    });
+    if (state.participantCredential && typeof window !== "undefined") {
+      window.localStorage.setItem(`boundary-pid-${state.roomId}`, state.participantCredential);
+      window.localStorage.setItem("boundary-manager-name", managerName);
+    }
+    return state;
+  },
   archive: (id:string)=>request<ArchiveResult>(`/api/rooms/${encodeURIComponent(id)}/archive`),
   saveLineup: (id:string,code:string,playerIds:string[])=>request<RoomState>(`/api/rooms/${encodeURIComponent(id)}/teams/${encodeURIComponent(code)}/playing-xi`,{method:"PUT",body:JSON.stringify({playerIds})}),
   exportArchive: async(id:string,format:"pdf"|"xlsx")=>{
@@ -291,6 +326,7 @@ export const api = {
     autoAdvanceSeconds: number;
     aiBotsEnabled: boolean;
     isPrivate?: boolean;
+    isOpenMatchmaking?: boolean;
     isTestRoom?: boolean;
     roomPasscode?: string;
     webhookUrl?: string;

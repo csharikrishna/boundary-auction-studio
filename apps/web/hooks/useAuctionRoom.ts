@@ -33,6 +33,8 @@ export function useAuctionRoom(roomId: string) {
   }, []);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [disbandedReason, setDisbandedReason] = useState("");
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [identityReadyRoom, setIdentityReadyRoom] = useState("");
   const [requiresPasscode, setRequiresPasscode] = useState(false);
@@ -136,6 +138,8 @@ export function useAuctionRoom(roomId: string) {
     if (current?.roomId === state.roomId && (state.version ?? 0) < (current.version ?? 0)) return;
     if(reset)prevStateRef.current=audioBaseline(state);
     setNotFound(false);
+    setDisbandedReason("");
+    setStorageUnavailable(false);
     setLoadError("");
     if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
     setRoom(state);
@@ -156,13 +160,18 @@ export function useAuctionRoom(roomId: string) {
     showToast(message || "Your session was revoked.");
   }, [normalizedRoomId, showToast]);
 
+  const handleRoomDisbanded = useCallback((reason: string) => {
+    setDisbandedReason(reason || "This open room was disbanded.");
+  }, []);
+
   const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,
     participantId,
-    enabled: identityReadyRoom === normalizedRoomId && room?.roomId===normalizedRoomId && room?.status!=="complete" && !requiresPasscode,
+    enabled: identityReadyRoom === normalizedRoomId && room?.roomId===normalizedRoomId && room?.status!=="complete" && !requiresPasscode && !disbandedReason,
     applyRoomState,
     onViewerSeatId: setViewerSeatId,
     onSessionRevoked: handleSessionRevoked,
+    onRoomDisbanded: handleRoomDisbanded,
     setRoom,
     getRoomState,
     showToast,
@@ -172,6 +181,8 @@ export function useAuctionRoom(roomId: string) {
     const sequence = ++loadSequence.current;
     setLoading(true);
     setNotFound(false);
+    setDisbandedReason("");
+    setStorageUnavailable(false);
     setLoadError("");
     setRequiresPasscode(false);
     try {
@@ -184,8 +195,13 @@ export function useAuctionRoom(roomId: string) {
       if (sequence !== loadSequence.current) return;
       if (err instanceof ApiError && err.requiresPasscode) {
         setRequiresPasscode(true);
+      } else if (err instanceof ApiError && (err.status === 410 || err.disbanded)) {
+        setDisbandedReason(err.message || "This open room was disbanded.");
       } else if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
+      } else if (err instanceof ApiError && err.status === 503) {
+        setStorageUnavailable(true);
+        setLoadError(err.message || "Room storage is temporarily unavailable. Your seat is safe — please retry in a moment.");
       } else {
         setLoadError(err instanceof Error ? err.message : "Unable to reach the auction server.");
       }
@@ -229,7 +245,12 @@ export function useAuctionRoom(roomId: string) {
         const state = await api.room(normalizedRoomId);
         if (!stopped) applyRoomState(state);
         failures = 0;
-      } catch {
+      } catch (err) {
+        if (!stopped && err instanceof ApiError && (err.status === 410 || err.disbanded)) {
+          setDisbandedReason(err.message || "This open room was disbanded.");
+          stopped = true;
+          return;
+        }
         failures++;
       } finally {
         running = false;
@@ -603,7 +624,11 @@ export function useAuctionRoom(roomId: string) {
   const bidBlockReason = !myTeam
     ? "Claim a team first"
     : room?.paused
-      ? "Paused by host"
+      ? room.pausedReason === "inactivity"
+        ? "Paused for inactivity"
+        : room.pausedReason === "disconnect"
+          ? "Paused — managers away"
+          : "Paused by host"
       : !auction || auction.status !== "active"
         ? "Waiting"
         : isLeadingBid
@@ -656,7 +681,7 @@ export function useAuctionRoom(roomId: string) {
   );
 
   return {
-    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, loadError, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected,
+    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, disbandedReason, storageUnavailable, loadError, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected,
     clockOffsetMs, participantId, joinName, setJoinName, joinTeam, setJoinTeam, joinBusy,
     newTeamCode, setNewTeamCode, newTeamName, setNewTeamName, newTeamColor, setNewTeamColor,
     busy, setBusy, applyRoomState, activeTab, setActiveTab, desktopSection, setDesktopSection,

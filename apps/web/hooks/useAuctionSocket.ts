@@ -5,7 +5,7 @@ import { io, type Socket } from "socket.io-client";
 import { api, resolveSocketUrl } from "../lib/api";
 import type { BidTickDelta, ChatMessage, LotStateDelta, PresenceDelta, RoomState } from "../lib/types";
 
-type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null };
+type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null; disbanded?: boolean };
 
 interface UseAuctionSocketArgs {
   normalizedRoomId: string;
@@ -14,6 +14,7 @@ interface UseAuctionSocketArgs {
   applyRoomState: (state: RoomState, reset?: boolean) => void;
   onViewerSeatId?: (seatId: string) => void;
   onSessionRevoked?: (message: string) => void;
+  onRoomDisbanded?: (reason: string) => void;
   setRoom: React.Dispatch<React.SetStateAction<RoomState | null>>;
   getRoomState: () => RoomState | null;
   showToast: (msg: string) => void;
@@ -26,6 +27,7 @@ export function useAuctionSocket({
   applyRoomState,
   onViewerSeatId,
   onSessionRevoked,
+  onRoomDisbanded,
   setRoom,
   getRoomState,
   showToast,
@@ -39,12 +41,14 @@ export function useAuctionSocket({
   const applyRoomStateRef = useRef(applyRoomState);
   const onViewerSeatIdRef = useRef(onViewerSeatId);
   const onSessionRevokedRef = useRef(onSessionRevoked);
+  const onRoomDisbandedRef = useRef(onRoomDisbanded);
   const showToastRef = useRef(showToast);
 
   participantIdRef.current = participantId;
   applyRoomStateRef.current = applyRoomState;
   onViewerSeatIdRef.current = onViewerSeatId;
   onSessionRevokedRef.current = onSessionRevoked;
+  onRoomDisbandedRef.current = onRoomDisbanded;
   showToastRef.current = showToast;
 
   const readAccessToken = useCallback(
@@ -96,6 +100,7 @@ export function useAuctionSocket({
           }
           // Retry lost acknowledgements only, not authorization failures.
           if (error) joinTimer = window.setTimeout(joinActiveRoom, 1500 + Math.random() * 1000);
+          else if (ack?.disbanded) onRoomDisbandedRef.current?.(ack.error || "This open room was disbanded.");
           else showToastRef.current(ack?.error || "Could not join live room.");
         });
     };
@@ -259,6 +264,10 @@ export function useAuctionSocket({
         return;
       }
       if (err?.message) showToastRef.current(err.message);
+    });
+    socket.on("room:disbanded", (payload: { roomId?: string; reason?: string }) => {
+      if (payload?.roomId && payload.roomId !== normalizedRoomId) return;
+      onRoomDisbandedRef.current?.(payload?.reason || "This open room was disbanded because not enough managers remained.");
     });
 
     return () => {

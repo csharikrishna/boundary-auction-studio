@@ -38,6 +38,8 @@ const roomCreateSchema = z.object({
   autoAdvanceSeconds: z.number().int().min(0).max(15).default(3),
   aiBotsEnabled: z.boolean().default(false),
   isPrivate: z.boolean().default(false),
+  isOpenMatchmaking: z.boolean().optional(),
+  openRoom: z.boolean().optional(),
   isTestRoom: z.boolean().default(false),
   roomPasscode: z.string().trim().min(4).max(32).optional().or(z.literal("")),
   webhookUrl: z
@@ -156,6 +158,219 @@ export function registerRoomRoutes(
     res.json(payload);
   }));
 
+  const discoverOpenRooms = async () => {
+    const candidateIds = new Set<string>(engine.listRoomIds());
+    const [cachedIds, dbRows] = await Promise.all([
+      cache.listOpenRoomIds ? cache.listOpenRoomIds().catch(() => []) : Promise.resolve([]),
+      supabase.enabled && supabase.listOpenRooms ? supabase.listOpenRooms().catch(() => []) : Promise.resolve([]),
+    ]);
+    for (const id of cachedIds) candidateIds.add(id.trim().toUpperCase());
+    for (const row of dbRows) {
+      const snap = row.snapshot_json as { state?: { settings?: { isOpenMatchmaking?: boolean } } } | null;
+      if (snap?.state?.settings?.isOpenMatchmaking) candidateIds.add(row.room_id.trim().toUpperCase());
+    }
+    const now = Date.now();
+    const rooms = [];
+    for (const id of candidateIds) {
+      if (!id || id === "STARTER" || id === "TEST") continue;
+      if (await cache.isRoomDisbanded?.(id)) {
+        void cache.unregisterOpenRoom?.(id);
+        continue;
+      }
+      if (!engine.hasRoom(id)) {
+        try { await restoreRoom(id); } catch { continue; }
+      }
+      if (!engine.hasRoom(id)) {
+        void cache.unregisterOpenRoom?.(id);
+        continue;
+      }
+      const room = engine.getState(id);
+      if (!room.settings.isOpenMatchmaking || room.settings.isPrivate || room.settings.isTestRoom || room.status === "complete") continue;
+      const players = room.participants?.length || 0;
+      if (room.status === "waiting" && players < 2 && room.waitingExpiresAt != null && now >= room.waitingExpiresAt) continue;
+      if (room.disbandAt != null && now >= room.disbandAt) continue;
+      const freeTeams = room.teams.filter((team) => !team.ownerParticipantId);
+      if (!freeTeams.length) continue;
+      const activePeers = room.teams.filter((t) => t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0);
+      const purseBasis = activePeers.length ? activePeers : room.teams;
+      const averagePurseLakh = Math.round(purseBasis.reduce((sum, team) => sum + team.purseLakh, 0) / purseBasis.length);
+      const connectedPlayers = (room.participants || []).filter((p) => p.connected).length;
+      rooms.push({
+        roomId: id,
+        status: room.status,
+        players,
+        connectedPlayers,
+        capacity: room.teams.length,
+        freeTeams: freeTeams.length,
+        averagePurseLakh,
+        startingPurseLakh: room.settings.startingPurseLakh,
+        auctionMode: room.settings.auctionMode || "mega",
+        currentLot: room.currentPlayerIndex + 1,
+        isOpenMatchmaking: true as const,
+        waitingExpiresAt: room.waitingExpiresAt ?? null,
+        autoStartAt: room.autoStartAt ?? null,
+        paused: Boolean(room.paused),
+        pausedReason: room.pausedReason ?? null,
+      });
+    }
+    return rooms.sort((a, b) => b.players - a.players || b.connectedPlayers - a.connectedPlayers);
+  };
+
+  app.get("/api/open-rooms", asyncRoute(async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ rooms: await discoverOpenRooms() });
+  }));
+
+  app.post("/api/open-rooms/autojoin", asyncRoute(async (req, res) => {
+    const parsed = z.object({
+      managerName: z.string().trim().min(2).max(24),
+      roomId: z.string().optional(),
+      participantId: z.string().max(120).optional(),
+    }).safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Enter a manager name with 2–24 characters." });
+    const clientIp = String(req.ip || req.socket.remoteAddress || "unknown");
+    if (!(await cache.consumeRateLimit("autojoin:" + clientIp, 12, 60_000))) {
+      return res.status(429).json({ error: "Please wait before joining another room." });
+    }
+
+    const requestedRoomId = parsed.data.roomId?.trim().toUpperCase();
+    const tryJoinRoom = async (targetId: string) => {
+      if (await cache.isRoomDisbanded?.(targetId)) {
+        const err = new Error("This open room has been disbanded.");
+        (err as Error & { code?: string }).code = "ROOM_DISBANDED";
+        throw err;
+      }
+      if (!engine.hasRoom(targetId)) await restoreRoom(targetId);
+      if (!engine.hasRoom(targetId)) {
+        const err = new Error("Room is no longer available.");
+        (err as Error & { code?: string }).code = "ROOM_UNAVAILABLE";
+        throw err;
+      }
+      const existingRaw = req.headers?.["x-participant-id"] || parsed.data.participantId;
+      const existingCred = verifyParticipantCredential(targetId, existingRaw);
+      const validExisting = existingCred && !(await coordinator?.isTokenRevoked(existingCred)) ? existingCred : "";
+      const credential = validExisting || issueParticipantCredential(targetId);
+      const state = await runMutate(targetId, () => {
+        const current = engine.getState(targetId);
+        if (!current.settings.isOpenMatchmaking || current.settings.isPrivate || current.settings.isTestRoom || current.status === "complete") {
+          const err = new Error("Room is no longer available.");
+          (err as Error & { code?: string }).code = "ROOM_UNAVAILABLE";
+          throw err;
+        }
+        const existingSeatId = validExisting ? engine.getSeatId(validExisting) : null;
+        const existingSeat = existingSeatId ? current.teams.find((t) => t.ownerParticipantId === existingSeatId) : undefined;
+        if (existingSeat) {
+          return engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: existingSeat.code, connected: false });
+        }
+        if (current.status === "waiting" && (current.participants?.length || 0) < 2 && current.waitingExpiresAt != null && Date.now() >= current.waitingExpiresAt) {
+          const err = new Error("This open room has been disbanded.");
+          (err as Error & { code?: string }).code = "ROOM_DISBANDED";
+          throw err;
+        }
+        const free = current.teams.filter((team) => !team.ownerParticipantId);
+        if (!free.length) {
+          const err = new Error("This room is full.");
+          (err as Error & { code?: string }).code = "ROOM_FULL";
+          throw err;
+        }
+        const activePeers = current.teams.filter((t) => t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0);
+        const basis = activePeers.length ? activePeers : current.teams;
+        const average = basis.reduce((sum, team) => sum + team.purseLakh, 0) / basis.length;
+        free.sort((a, b) => Math.abs(a.purseLakh - average) - Math.abs(b.purseLakh - average));
+        return engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: free[0].code, connected: false });
+      });
+      return { ...state, participantCredential: credential };
+    };
+
+    if (requestedRoomId) {
+      try {
+        const joined = await tryJoinRoom(requestedRoomId);
+        res.setHeader("Cache-Control", "no-store");
+        return res.json(joined);
+      } catch (error) {
+        const msg = getErrorMessage(error);
+        const code = (error as { code?: string })?.code;
+        if (code === "ROOM_DISBANDED" || msg.toLowerCase().includes("disbanded")) {
+          return res.status(410).json({ error: msg, code: "ROOM_DISBANDED", disbanded: true });
+        }
+        if (code === "ROOM_FULL" || msg.toLowerCase().includes("full")) {
+          return res.status(409).json({ error: msg, code: "ROOM_FULL" });
+        }
+        if (code === "ROOM_UNAVAILABLE") {
+          return res.status(404).json({ error: msg, code: "ROOM_UNAVAILABLE" });
+        }
+        if (msg.includes("Storage") || msg.includes("coordination") || msg.includes("unavailable")) {
+          return res.status(503).json({ error: msg, code: "STORAGE_UNAVAILABLE" });
+        }
+        return res.status(409).json({ error: msg });
+      }
+    }
+
+    const candidates = await discoverOpenRooms();
+    for (const candidate of candidates) {
+      try {
+        const joined = await tryJoinRoom(candidate.roomId);
+        res.setHeader("Cache-Control", "no-store");
+        return res.json(joined);
+      } catch { /* A seat may fill or disband between discovery and join. Try the next room. */ }
+    }
+
+    // No suitable open room found: create a new open matchmaking room with quick-play defaults.
+    if ((deps.persistenceStatus?.().pending ?? 0) >= 500) {
+      return res.status(503).json({ error: "Room creation paused while storage recovers.", code: "STORAGE_UNAVAILABLE" });
+    }
+    try {
+      let newRoomId = generateRoomCode();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        if (!engine.hasRoom(newRoomId) && !(await cache.isRoomDisbanded?.(newRoomId))) break;
+        newRoomId = generateRoomCode();
+      }
+      if (supabase.enabled) {
+        if (!supabase.reserveRoomCode) throw new Error("Room reservation unavailable.");
+        let reserved = false;
+        for (let i = 0; i < 5; i++) {
+          if (await supabase.reserveRoomCode(newRoomId)) { reserved = true; break; }
+          newRoomId = generateRoomCode();
+        }
+        if (!reserved) throw new Error("Unable to reserve open room code; retry shortly.");
+      }
+      const credential = issueParticipantCredential(newRoomId);
+      const createdState = await runMutate(
+        newRoomId,
+        () => {
+          engine.createRoom(newRoomId, {
+            bidTimerSeconds: 10,
+            startingPurseLakh: 12000,
+            bidIncrementLakh: 20,
+            maxSquadSize: 25,
+            maxOverseasPlayers: 8,
+            auctionMode: "quick",
+            bidIncrementMode: "ipl",
+            autoAdvanceSeconds: 3,
+            aiBotsEnabled: false,
+            isPrivate: false,
+            isOpenMatchmaking: true,
+            isTestRoom: false,
+          });
+          return engine.joinRoom(newRoomId, {
+            participantId: credential,
+            managerName: parsed.data.managerName,
+            teamCode: DEFAULT_TEAMS[0].code,
+            connected: false,
+          });
+        },
+        { skipPreRead: true },
+      );
+      await cache.registerOpenRoom?.(newRoomId);
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(201).json({ ...createdState, participantCredential: credential, created: true });
+    } catch (error) {
+      const msg = getErrorMessage(error);
+      const status = msg.includes("Storage") || msg.includes("coordination") || msg.includes("unavailable") ? 503 : 409;
+      return res.status(status).json({ error: msg, ...(status === 503 ? { code: "STORAGE_UNAVAILABLE" } : {}) });
+    }
+  }));
+
   app.get("/api/teams", (_req, res) => {
     res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
     res.json(repository.get().teams);
@@ -239,6 +454,9 @@ export function registerRoomRoutes(
       if(await supabase.isRoomExpired?.(roomId.toUpperCase()))return res.status(404).json({error:"Auction archive expired."});
     }
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
+    if (!engine.hasRoom(roomId) && (await cache.isRoomDisbanded?.(roomId.toUpperCase()))) {
+      return res.status(410).json({ error: "This open room was disbanded.", code: "ROOM_DISBANDED", disbanded: true });
+    }
     if (engine.hasRoom(roomId) && !hasRoomAccess(roomId, req, validPid)) {
       return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
     }
@@ -354,7 +572,14 @@ export function registerRoomRoutes(
     try {
       const roomId = String(req.params.roomId || "");
       if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
-      if (!engine.hasRoom(roomId)) { res.status(404).json({ error: "Room not found." }); return; }
+      if (!engine.hasRoom(roomId)) {
+        if (await cache.isRoomDisbanded?.(roomId.toUpperCase())) {
+          res.status(410).json({ error: "This open room was disbanded.", code: "ROOM_DISBANDED", disbanded: true });
+          return;
+        }
+        res.status(404).json({ error: "Room not found." });
+        return;
+      }
       if (req.path === "/join" && !hasRoomAccess(roomId, req, validPid)) {
         res.status(403).json({ error: "This room is private. Enter the room passcode first.", requiresPasscode: true });
         return;
@@ -440,6 +665,7 @@ export function registerRoomRoutes(
       }
       const mutationStarted = performance.now();
       const isTestRoom = Boolean(parsed.data.isTestRoom) || roomId.trim().toUpperCase() === "TEST";
+      const isOpenMatchmaking = Boolean(parsed.data.isOpenMatchmaking ?? parsed.data.openRoom) && !parsed.data.isPrivate && !isTestRoom;
       if (supabase.enabled && !isTestRoom) {
         if (!supabase.reserveRoomCode) throw new Error("Room reservation unavailable.");
         let reserved=false;
@@ -464,6 +690,7 @@ export function registerRoomRoutes(
               autoAdvanceSeconds: parsed.data.autoAdvanceSeconds,
               aiBotsEnabled: parsed.data.aiBotsEnabled,
               isPrivate: parsed.data.isPrivate,
+              isOpenMatchmaking,
               isTestRoom,
               webhookUrl: parsed.data.webhookUrl || undefined,
               extraTeams: parsed.data.extraTeams,
@@ -479,6 +706,7 @@ export function registerRoomRoutes(
         },
         { skipPreRead: true },
       );
+      if (isOpenMatchmaking) await cache.registerOpenRoom?.(roomId.trim().toUpperCase());
       if (idemCacheKey) {
         if (localIdempotency.size >= 500) localIdempotency.clear();
         localIdempotency.set(idemCacheKey, { expiresAt: Date.now() + 60_000, fingerprint, payload: out as Record<string, unknown> });
