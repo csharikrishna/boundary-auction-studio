@@ -108,16 +108,16 @@ with sync_playwright() as p:
         if outage["active"] and route.request.method=="GET": route.abort()
         else: route.continue_()
     page.route(api,route_room_read)
-    page.wait_for_function("document.querySelector('.live-dot.on') !== null",timeout=20000)
+    expect(page.locator(".live-dot.on").first).to_be_attached(timeout=20000)
     outage["active"]=True
     for connection in live_routes[:]:
         try: connection.close()
         except Exception: pass
-    page.wait_for_function("document.querySelector('.live-dot.on') === null",timeout=20000)
+    expect(page.locator(".live-dot.on")).to_have_count(0,timeout=20000)
     missed=context.request.post(api+"/chat",headers=headers,data={"message":"Recovery QA missed event"})
     assert missed.ok,missed.text()
     outage["active"]=False
-    page.wait_for_function("document.querySelector('.live-dot.on') !== null",timeout=30000)
+    expect(page.locator(".live-dot.on").first).to_be_attached(timeout=30000)
     expect(page.locator(".feed-scroll").get_by_text("Recovery QA missed event",exact=True)).to_be_visible(timeout=20000)
     authoritative=context.request.get(api,headers=headers).json()
     assert sum(msg["message"]=="Recovery QA missed event" for msg in authoritative["chat"])==1

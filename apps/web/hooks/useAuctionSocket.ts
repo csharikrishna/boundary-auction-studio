@@ -92,6 +92,7 @@ export function useAuctionSocket({
       const snapshotAtJoin = acceptedSnapshots;
       const attempt = ++generation;
       pendingIdentity = identity;
+      joinedIdentity = null;
       resyncing = false;
       staleRef.current = true;
       setConnected(false);
@@ -115,7 +116,7 @@ export function useAuctionSocket({
     };
     joinRef.current = joinActiveRoom;
     const resync = () => {
-      if (disposed || resyncing || !socket.connected) return;
+      if (disposed || resyncing || !socket.connected || !joinedIdentity || pendingIdentity) return;
       resyncing = true;
       staleRef.current = true;
       setConnected(false);
