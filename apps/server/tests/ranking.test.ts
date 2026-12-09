@@ -226,3 +226,24 @@ test("rankFranchises rewards balanced 18-player squads over single-star teams", 
   assert.equal(ranked[0].bestXI.length, 11);
   assert.ok(ranked[0].totalScore > ranked[1].totalScore);
 });
+
+test("XI selects a feasible role mix under overseas cap and ignores bid inflation", () => {
+  const make = (id: string, role: string, overseas = false, capped = false) => ({
+    playerId: id, playerName: id, role, isOverseas: overseas, isCapped: capped,
+    auctionSet: "regular", priceLakh: 100, bidCount: 1, teamCode: "MI",
+  }) as Franchise["squad"][number];
+  const squad = [
+    make("wk", "WK"), ...[1,2,3,4].map(i=>make("bat"+i,"BAT",true,true)),
+    ...[1,2,3].map(i=>make("local"+i,"BAT")),
+    make("ar1","AR",true,true), make("ar2","AR",true,true),
+    ...[1,2,3].map(i=>make("bowl"+i,"BOWL")),
+  ];
+  const team = { code:"MI", name:"Mumbai", squad, purseLakh:10000, spentLakh:2000, maxOverseasPlayers:8 } as Franchise;
+  const before = rankFranchises([team],12000)[0];
+  const inflated = rankFranchises([{...team,squad:squad.map(p=>({...p,priceLakh:p.priceLakh*100,bidCount:100}))}],12000)[0];
+  assert.equal(before.bestXI.length,11);
+  assert.ok(before.bestXI.filter(p=>p.isOverseas).length<=4);
+  assert.ok(before.bestXI.filter(p=>p.role==="AR").length>=2);
+  assert.deepEqual(before.bestXI.map(p=>p.playerId),inflated.bestXI.map(p=>p.playerId));
+  assert.equal(before.breakdown.starXI,inflated.breakdown.starXI);
+});
