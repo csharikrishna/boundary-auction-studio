@@ -1,12 +1,14 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { useEffect } from "react";
 import Link from "next/link";
 import { useAuctionRoom } from "../hooks/useAuctionRoom";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { ArenaModals } from "./auction/ArenaModals";
-import { ArchivedRoomView } from "./archive/ArchivedRoomView";
 import { VoiceRoomProvider } from "./voice/VoiceControls";
+
+const ArchivedRoomView = dynamic(() => import("./archive/ArchivedRoomView").then(m => m.ArchivedRoomView), { ssr: false });
 
 const DesktopArenaView = dynamic(
   () => import("./auction/DesktopArenaView").then((m) => m.DesktopArenaView),
@@ -20,6 +22,13 @@ const MobileArenaView = dynamic(
 export default function AuctionRoom({ roomId }: { roomId: string }) {
   const ctrl = useAuctionRoom(roomId);
   const { matches: isDesktop, mounted } = useMediaQuery("(min-width: 1200px)");
+
+  useEffect(() => {
+    if (!mounted) return;
+    // Warm only the selected arena while the authorized room snapshot is loading.
+    if (isDesktop) void import("./auction/DesktopArenaView").catch(() => {});
+    else void import("./auction/MobileArenaView").catch(() => {});
+  }, [mounted, isDesktop]);
 
   if (ctrl.loading || !mounted) {
     return (

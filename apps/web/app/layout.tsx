@@ -22,9 +22,14 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const nonce = (await headers()).get("x-nonce") || undefined;
+  // Preconnect only to configured HTTPS origins; no speculative private fetches.
+  const origins = [...new Set([process.env.NEXT_PUBLIC_API_URL, process.env.NEXT_PUBLIC_CDN_URL].flatMap(raw => {
+    try { const url = new URL(raw || ""); return url.protocol === "https:" ? [url.origin] : []; } catch { return []; }
+  }))];
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {origins.map(origin => <link key={origin} rel="preconnect" href={origin} crossOrigin="anonymous" />)}
         <script
           nonce={nonce}
           dangerouslySetInnerHTML={{

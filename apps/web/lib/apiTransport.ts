@@ -49,7 +49,7 @@ function savePoolValidator(key: string, etag: string, body: string) {
 
 /** Capture identity once, so retries cannot silently change the caller's credentials. */
 function captureRequestHeaders(path: string, init?: RequestInit): Headers {
-  const headers = new Headers({ "Content-Type": "application/json" });
+  const headers = new Headers(init?.body ? { "Content-Type": "application/json" } : undefined);
   const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
   if (roomMatch && typeof window !== "undefined") {
     const roomId = decodeURIComponent(roomMatch[1]).toUpperCase();
@@ -141,17 +141,36 @@ async function executeRequest<T>(
   throw lastError instanceof Error ? lastError : new Error("Network request failed.");
 }
 
-export async function edgeRequest<T>(path: string): Promise<T> {
-  if (ENV_CDN_URL && path.startsWith("/api/")) {
-    try {
-      const edgePath = path.replace(/^\/api/, "/edge-api");
-      const response = await fetch(`${ENV_CDN_URL}${edgePath}`, {
-        headers: { Accept: "application/json" },
-      });
-      if (response.ok) return (await response.json()) as T;
-    } catch {
-      /* Fall back to origin API when edge cache is unreachable. */
-    }
+// Shared browser-only public route policy. Do not proxy arbitrary API paths or
+// query-dependent resources through a cache that canonicalizes queries.
+const edgeInFlight = new Map<string, Promise<unknown>>();
+let edgeCooldownUntil = 0;
+export function isPublicEdgePath(path: string): boolean {
+  return /^\/api\/(?:dashboard|teams|player-images\/status|players\/[a-z0-9-]{1,100}\/images)$/i.test(path);
+}
+
+export async function edgeRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (!ENV_CDN_URL || !isPublicEdgePath(path) || Date.now() < edgeCooldownUntil) {
+    return request<T>(path, signal ? { signal } : undefined);
   }
-  return request<T>(path);
+  const run = async () => {
+    try {
+      const response = await fetch(`${ENV_CDN_URL}${path.replace(/^\/api/, "/edge-api")}`, {
+        headers: { Accept: "application/json" }, credentials: "omit",
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(1800)]) : AbortSignal.timeout(1800),
+      });
+      if (response.ok) return await response.json() as T;
+      if (response.status === 429 || response.status >= 500) edgeCooldownUntil = Date.now() + 30000;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      edgeCooldownUntil = Date.now() + 30000;
+    }
+    return request<T>(path, signal ? { signal } : undefined);
+  };
+  if (signal || typeof window === "undefined") return run();
+  const existing = edgeInFlight.get(path);
+  if (existing) return existing as Promise<T>;
+  const promise = run().finally(() => edgeInFlight.delete(path));
+  edgeInFlight.set(path, promise);
+  return promise;
 }

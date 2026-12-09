@@ -56,14 +56,14 @@ test("stale public reads refresh once and preserve bounded stale on origin failu
   assert.equal((await worker.fetch(req,env,ctx)).headers.get("X-Edge-Cache"),"MISS");
   assert.equal(calls,3);
 });
-test("public misses coalesce and unsafe responses are not cached",async t=>{
+test("unsafe public responses fail closed and are not cached",async t=>{
   const stored=new Map();let calls=0;
   const previous=globalThis.caches;globalThis.caches={default:{async match(k){return stored.get(k.url)?.clone()},async put(k,r){stored.set(k.url,r.clone())}}};
   t.after(()=>{if(previous===undefined)delete globalThis.caches;else globalThis.caches=previous});
   t.mock.method(globalThis,"fetch",async()=>{calls++;await new Promise(r=>setTimeout(r,5));return new Response("{}",{headers:{"Content-Type":"application/json","Cache-Control":"private","Set-Cookie":"secret=1"}})});
   const env={API_ORIGIN:"https://origin.invalid"},ctx={waitUntil(){}},req=new Request("https://edge.invalid/edge-api/dashboard");
   const results=await Promise.all([worker.fetch(req,env,ctx),worker.fetch(req,env,ctx)]);
-  assert.equal(calls,1);assert.equal(stored.size,0);assert.ok(results.every(r=>!r.headers.has("Set-Cookie")&&r.headers.get("Cache-Control")==="no-store"));
+  assert.equal(calls,2);assert.equal(stored.size,0);assert.ok(results.every(r=>r.status===502&&!r.headers.has("Set-Cookie")&&r.headers.get("Cache-Control")==="no-store"));
   assert.equal((await worker.fetch(new Request(req.url,{headers:{"x-room-access":"secret"}}),env,ctx)).status,403);
 });
 test("image fallback forwards ranges and rejects non-image bodies",async t=>{

@@ -10,7 +10,7 @@ const HASHED = /-[a-f0-9]{10,64}\.(?:webp|png|jpe?g|avif)$/i;
 const AUTH = ["authorization","cookie","x-admin-key","x-participant-id","x-room-access"];
 const MAX_JSON_BYTES = 512 * 1024;
 const MAX_IN_FLIGHT = 16;
-const inFlight = new Map();
+const refreshing = new Set();
 const cors = { "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff" };
 const fail = (message,status) => new Response(message,{status,headers:{...cors,"Cache-Control":"no-store"}});
 function safeOrigin(env) {
@@ -76,7 +76,7 @@ async function fetchPublic(url, origin, rule, cache, key, head=false) {
     if(head) return new Response(null,{status:r.status,headers:{...Object.fromEntries(headers),"Cache-Control":"no-store"}});
     const bytes=await readBounded(r);
     if(!bytes) return fail("Public response too large",502);
-    if(!cacheable(r)) {headers.set("Cache-Control","no-store");return new Response(bytes,{status:r.status,headers});}
+    if(!cacheable(r)) return fail("Origin response is not explicitly public",502);
     // Retain the body through a bounded stale window; expose only remaining fresh TTL.
     const maxAge=Number((r.headers.get("Cache-Control")||"").match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? rule[1]);
     const ttl=Math.min(rule[1],maxAge);
@@ -90,13 +90,11 @@ async function fetchPublic(url, origin, rule, cache, key, head=false) {
     return stored;
   }catch{return fail("Public origin temporarily unavailable",503);}
 }
-function refresh(url,origin,rule,cache,key) {
-  const existing=inFlight.get(key.url);
-  if(existing) return existing.then(r=>r.clone());
-  if(inFlight.size>=MAX_IN_FLIGHT) return Promise.resolve(fail("Edge refresh capacity reached",503));
-  const task=fetchPublic(url,origin,rule,cache,key).finally(()=>inFlight.delete(key.url));
-  inFlight.set(key.url,task);
-  return task.then(r=>r.clone());
+// Only coordinate admission; never share a fetch/Response across request contexts.
+function refreshStale(url,origin,rule,cache,key,ctx) {
+  if(refreshing.has(key.url)||refreshing.size>=MAX_IN_FLIGHT)return;
+  refreshing.add(key.url);
+  ctx.waitUntil(fetchPublic(url,origin,rule,cache,key).then(r=>r.body?.cancel()).catch(()=>{}).finally(()=>refreshing.delete(key.url)));
 }
 async function publicRead(request,url,env,ctx,rule,cache) {
   const origin=safeOrigin(env);
@@ -109,10 +107,10 @@ async function publicRead(request,url,env,ctx,rule,cache) {
   const now=Date.now();
   if(stored && Number(stored.headers.get("X-Boundary-Fresh-Until"))>now) return exposed(stored,"HIT",head);
   if(stored && Number(stored.headers.get("X-Boundary-Stale-Until"))>now) {
-    if(!head)ctx.waitUntil(refresh(url,origin,rule,cache,key).then(r=>r.body?.cancel()).catch(()=>{}));
+    if(!head)refreshStale(url,origin,rule,cache,key,ctx);
     return exposed(stored,"STALE",head,true);
   }
-  const result=head?await fetchPublic(url,origin,rule,null,key,true):await refresh(url,origin,rule,cache,key);
+  const result=head?await fetchPublic(url,origin,rule,null,key,true):await fetchPublic(url,origin,rule,cache,key);
   return exposed(result,result.headers.has("X-Boundary-Fresh-Until")?"MISS":"BYPASS",head);
 }
 async function imageRead(request,url,env,ctx,cache) {
