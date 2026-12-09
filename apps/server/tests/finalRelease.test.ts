@@ -103,3 +103,15 @@ test("mid-game joiner purse is calibrated to active peers average and test rooms
  assert.deepEqual(engine.sweepIdleRooms(future,{testTtlMs:60*60*1000}),["TEST"]);
  assert.equal(engine.hasRoom("TEST"),false);
 });
+
+test("maximum supported trade history renders complete PDF and spreadsheet within output budget",async()=>{
+ const engine=new AuctionEngine(await new DataRepository().load());engine.endAuction("STARTER",SYSTEM_ACTOR);
+ const a=projectArchive(engine.exportRoomSnapshot("STARTER")!.state,null,null);
+ a.trades=Array.from({length:4000},(_,i)=>({id:"trade-"+i,kind:"cash" as const,player:"Player "+i,from:"CSK",to:"MI",cashPayer:"MI",cashRecipient:"CSK",priceLakh:250,at:"2026-01-01T00:00:00.000Z"}));
+ const start=performance.now(),pdf=renderPdf(a),xlsx=renderXlsx(a);
+ assert.equal(workbookSheets(a).find(s=>s.name==="Trades")!.rows.length,4001);
+ assert.ok(pdf.toString().includes("startxref"));
+ assert.equal(xlsx.readUInt32LE(),0x04034b50);
+ assert.ok(pdf.length<10*1024*1024 && xlsx.length<10*1024*1024);
+ console.log("4000-trade render sample",{ms:Math.round(performance.now()-start),pdfBytes:pdf.length,xlsxBytes:xlsx.length});
+});

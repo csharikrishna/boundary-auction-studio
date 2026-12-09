@@ -334,3 +334,29 @@ test("durable trade barrier survives a worker losing its cache acknowledgement",
  assert.equal(b.getState("STARTER").transfers?.length,1);
  assert.equal(await cache.getPendingTrade!("STARTER"),null);
 });
+
+test("durable revocation survives cache acknowledgement failure",async t=>{
+ const snap=await new DataRepository().load(),cache=await createCacheClient("");
+ t.after(()=>cache.close());
+ const a=new AuctionEngine(snap),b=new AuctionEngine(snap);
+ a.joinRoom("STARTER",{participantId:"host",managerName:"Host",teamCode:"CSK"});
+ a.joinRoom("STARTER",{participantId:"guest",managerName:"Guest",teamCode:"MI"});
+ const before=a.exportRoomSnapshot("STARTER")!;
+ b.replaceRoomSnapshot(before);
+ await cache.setJson("boundary:room:STARTER",before);
+ let stored:PersistedRoomSnapshot|null=null, commits=0;
+ const db={...createSupabaseStore("",""),enabled:true,
+  async commitRevocationSnapshot(_id:string,_version:number,value:unknown){stored=JSON.parse(JSON.stringify(value));commits++;return true;},
+  async loadRoomSnapshot<T>(){return stored as T|null;}
+ };
+ const first=new RoomCoordinator({engine:a,cache:{...cache,async markRevoked(){throw new Error("injected revocation cache failure");}},supabase:db});
+ const second=new RoomCoordinator({engine:b,cache,supabase:db});
+ await assert.rejects(first.withRoomMutation("STARTER",()=>a.revokeParticipant("STARTER",{actorParticipantId:"host",targetSeatId:a.getSeatId("guest")!}),{revokeReason:"Removed"}),/injected revocation cache failure/);
+ assert.ok(a.hasParticipant("STARTER","guest"));
+ assert.ok(await cache.getPendingTrade!("STARTER"));
+ await second.withRoomRead("STARTER",()=>b.getState("STARTER"));
+ assert.equal(b.hasParticipant("STARTER","guest"),false);
+ assert.equal(await second.isTokenRevoked("guest"),true);
+ assert.equal(await cache.getPendingTrade!("STARTER"),null);
+ assert.equal(commits,2);
+});
