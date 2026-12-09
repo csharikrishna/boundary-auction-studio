@@ -47,48 +47,57 @@ function savePoolValidator(key: string, etag: string, body: string) {
   poolValidatorBytes += bytes;
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const method = (init?.method || "GET").toUpperCase();
-  if (method === "GET" && typeof window !== "undefined" && !init?.signal) {
-    const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
-    const pid = roomMatch ? window.localStorage.getItem(`boundary-pid-${decodeURIComponent(roomMatch[1]).toUpperCase()}`) || "" : "";
-    const access = roomMatch ? window.sessionStorage.getItem(`boundary-access-${decodeURIComponent(roomMatch[1]).toUpperCase()}`) || "" : "";
-    const dedupKey = `${resolveApiUrl()}|${path}|${pid}|${access}`;
-    const active = inFlightGets.get(dedupKey);
-    if (active) return active as Promise<T>;
-    const promise = executeRequest<T>(path, init).finally(() => {
-      if (inFlightGets.get(dedupKey) === promise) inFlightGets.delete(dedupKey);
-    });
-    inFlightGets.set(dedupKey, promise);
-    return promise;
+/** Capture identity once, so retries cannot silently change the caller's credentials. */
+function captureRequestHeaders(path: string, init?: RequestInit): Headers {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
+  if (roomMatch && typeof window !== "undefined") {
+    const roomId = decodeURIComponent(roomMatch[1]).toUpperCase();
+    const participant = window.localStorage.getItem(`boundary-pid-${roomId}`);
+    const access = window.sessionStorage.getItem(`boundary-access-${roomId}`);
+    if (participant) headers.set("x-participant-id", participant);
+    if (access) headers.set("x-room-access", access);
   }
-  return executeRequest<T>(path, init);
+  new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
+  return headers;
 }
 
-async function executeRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method || "GET").toUpperCase();
+  const origin = resolveApiUrl();
+  const headers = captureRequestHeaders(path, init);
+  // Only coalesce standard GETs. Custom fetch options and caller-provided
+  // validators can alter the response. Include ALL explicit headers (e.g.
+  // admin keys), not just room identity. Never log this private key.
+  const standardGet = method === "GET" && typeof window !== "undefined" &&
+    Object.keys(init ?? {}).every(key => key === "method" || key === "headers") &&
+    !headers.has("if-none-match");
+  const requestKey = standardGet ? JSON.stringify([origin, path, [...headers.entries()]]) : "";
+  const run = () => executeRequest<T>(path, origin, method, headers, requestKey, init);
+  if (!requestKey) return run();
+  const active = inFlightGets.get(requestKey);
+  if (active) return active as Promise<T>;
+  const promise = run().finally(() => {
+    if (inFlightGets.get(requestKey) === promise) inFlightGets.delete(requestKey);
+  });
+  inFlightGets.set(requestKey, promise);
+  return promise;
+}
+
+async function executeRequest<T>(
+  path: string, origin: string, method: string, capturedHeaders: Headers, requestKey: string, init?: RequestInit,
+): Promise<T> {
   const maxAttempts = method === "GET" ? 3 : 1;
+  const isRoomRead = /^\/api\/rooms\/[^/?#]+$/i.test(path);
+  const poolKey = requestKey && (isRoomRead || /^\/api\/rooms\/[^/?#]+\/pool(?:\?|$)/i.test(path)) ? requestKey : "";
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      const roomMatch = path.match(/^\/api\/rooms\/([^/?#]+)/i);
-      const pidHeaders: Record<string, string> = {};
-      if (roomMatch && typeof window !== "undefined") {
-        const roomKey = decodeURIComponent(roomMatch[1]).toUpperCase();
-        const pid = window.localStorage.getItem(`boundary-pid-${roomKey}`);
-        if (pid) pidHeaders["x-participant-id"] = pid;
-        const access = window.sessionStorage.getItem(`boundary-access-${roomKey}`);
-        if (access) pidHeaders["x-room-access"] = access;
-      }
-      const headers = new Headers({ "Content-Type": "application/json", ...pidHeaders });
-      new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
-      const isRoomRead = /^\/api\/rooms\/[^/?#]+$/i.test(path);
-      const poolKey = method === "GET" && typeof window !== "undefined" && (isRoomRead || /^\/api\/rooms\/[^/?#]+\/pool(?:\?|$)/i.test(path))
-        ? JSON.stringify([resolveApiUrl(), path, headers.get("x-participant-id"), headers.get("x-room-access")]) : "";
+      const headers = new Headers(capturedHeaders);
       const cached = poolKey ? poolValidators.get(poolKey) : undefined;
       if (cached) headers.set("If-None-Match", cached.etag);
-      const response = await fetch(`${resolveApiUrl()}${path}`, {
+      const response = await fetch(`${origin}${path}`, {
         ...init,
         headers,
         cache: "no-store",
