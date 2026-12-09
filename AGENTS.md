@@ -45,6 +45,7 @@ From repository root (Node 22, npm 10):
 npm ci
 npm run verify:docs
 npm run verify:architecture
+npm run verify:routes
 npm run verify:data
 npm run typecheck
 npm test
