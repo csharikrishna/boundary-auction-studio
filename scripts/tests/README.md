@@ -22,5 +22,6 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 - player-evidence.test.mjs
 - service-worker.test.mjs
 - source-contracts.test.mjs
+- verify-routes.test.mjs
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->

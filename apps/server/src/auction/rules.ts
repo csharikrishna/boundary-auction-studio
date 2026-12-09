@@ -85,7 +85,3 @@ export function poolCategoryMask(item:Pick<RoomPoolItem,"role"|"specialization"|
   const spec=`${item.specialization||""} ${item.bowlingCategory||""}`.toLowerCase();
   return Number(role.includes("bat"))|Number(role.includes("bowl"))<<1|Number(role.includes("all"))<<2|Number(role.includes("wicket")||role.includes("keeper"))<<3|Number(spec.includes("spin")||spec.includes("orthodox"))<<4|Number(spec.includes("fast")||spec.includes("seam")||spec.includes("swing")||spec.includes("pace"))<<5;
 }
-export function matchesPoolCategory(item: RoomPoolItem, category: string): boolean {
-  const index=POOL_CATEGORIES.indexOf(category as typeof POOL_CATEGORIES[number]);
-  return index<0||Boolean(poolCategoryMask(item)&(1<<index));
-}

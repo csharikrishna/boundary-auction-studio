@@ -9,6 +9,7 @@ Useful commands from the repository root:
 
 ```bash
 npm run verify:data
+npm run verify:routes
 npm run test:images
 npm run verify:images
 npm run images:scrape -- --player "Virat Kohli" --dry-run
@@ -47,6 +48,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - verify-docs.mjs
 - verify-export-files.mjs
 - verify-player-images.mjs
+- verify-routes.mjs
 - verify-seed.mjs
 - voice-p2p-browser-check.py
 <!-- module-inventory:end -->

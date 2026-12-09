@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import { api, resolveSocketUrl } from "../lib/api";
+import { ApiError, api, resolveSocketUrl } from "../lib/api";
 import type { BidTickDelta, ChatMessage, LotStateDelta, PresenceDelta, RoomState } from "../lib/types";
 
-type WsAck = { ok: boolean; error?: string; viewerSeatId?: string | null; disbanded?: boolean };
+type WsAck = {
+  ok: boolean;
+  error?: string;
+  roomId?: string;
+  version?: number;
+  viewerSeatId?: string | null;
+  disbanded?: boolean;
+};
 
 interface UseAuctionSocketArgs {
   normalizedRoomId: string;
@@ -75,11 +82,23 @@ export function useAuctionSocket({
     let resyncing = false;
     let initial = true;
     let generation = 0;
+    let acceptedSnapshots = 0;
+    let lastSnapshotRoomId = "";
+    let lastSnapshotVersion = -1;
+    let lastSnapshotViewerSeatId: string | null = null;
     let joinTimer: number | undefined;
     let recoveryTimer: number | undefined;
     let recoveryAttempts = 0;
     let pendingIdentity: string | null = null;
     let joinedIdentity: string | null = null;
+    const isCorrelatedSnapshot = (baseline: number, ack?: WsAck) => {
+      if (acceptedSnapshots <= baseline) return false;
+      if (lastSnapshotRoomId !== normalizedRoomId) return false;
+      if (ack?.roomId && ack.roomId !== normalizedRoomId) return false;
+      if (typeof ack?.version === "number" && lastSnapshotVersion < ack.version) return false;
+      if (ack && "viewerSeatId" in ack && (ack.viewerSeatId ?? null) !== lastSnapshotViewerSeatId) return false;
+      return true;
+    };
     const joinActiveRoom = () => {
       if (disposed || !socket.connected) return;
       const pid = participantIdRef.current;
@@ -87,8 +106,11 @@ export function useAuctionSocket({
       const identity = JSON.stringify([pid, access]);
       if (pendingIdentity === identity || joinedIdentity === identity) return;
       window.clearTimeout(joinTimer);
+      window.clearTimeout(recoveryTimer);
+      const snapshotAtJoin = acceptedSnapshots;
       const attempt = ++generation;
       pendingIdentity = identity;
+      joinedIdentity = null;
       resyncing = false;
       staleRef.current = true;
       setConnected(false);
@@ -97,7 +119,7 @@ export function useAuctionSocket({
         (error: Error | null, ack?: WsAck) => {
           if (disposed || attempt !== generation || !socket.connected) return;
           pendingIdentity = null;
-          if (!error && ack?.ok) {
+          if (!error && ack?.ok && isCorrelatedSnapshot(snapshotAtJoin, ack)) {
             joinedIdentity = identity;
             staleRef.current = false;
             setConnected(true);
@@ -105,22 +127,23 @@ export function useAuctionSocket({
             return;
           }
           // Retry lost acknowledgements only, not authorization failures.
-          if (error) joinTimer = window.setTimeout(joinActiveRoom, 1500 + Math.random() * 1000);
+          if (error || ack?.ok) joinTimer = window.setTimeout(joinActiveRoom, 1500 + Math.random() * 1000);
           else if (ack?.disbanded) onRoomDisbandedRef.current?.(ack.error || "This open room was disbanded.");
           else showToastRef.current(ack?.error || "Could not join live room.");
         });
     };
     joinRef.current = joinActiveRoom;
     const resync = () => {
-      if (disposed || resyncing || !socket.connected) return;
+      if (disposed || resyncing || !socket.connected || !joinedIdentity || pendingIdentity) return;
       resyncing = true;
       staleRef.current = true;
       setConnected(false);
       window.clearTimeout(recoveryTimer);
       const attempt = generation;
+      const snapshotAtRequest = acceptedSnapshots;
       socket.timeout(5000).emit("room:resync", { roomId: normalizedRoomId }, (error: Error | null, ack?: WsAck) => {
         if (disposed || attempt !== generation) return;
-        if (!error && ack?.ok) {
+        if (!error && ack?.ok && socket.connected && isCorrelatedSnapshot(snapshotAtRequest, ack)) {
           resyncing = false;
           recoveryAttempts = 0;
           staleRef.current = false;
@@ -133,9 +156,11 @@ export function useAuctionSocket({
           const current = getRoomState();
           if (state.roomId !== normalizedRoomId || (current?.version ?? 0) > (state.version ?? 0)) throw new Error("Stale recovery snapshot");
           applyRoomStateRef.current(state, true);
-          recoveryAttempts = 0;
+          // REST proves a usable snapshot, not a healthy live subscription.
           staleRef.current = false;
-          setConnected(true);
+          setConnected(false);
+          recoveryAttempts++;
+          recoveryTimer = window.setTimeout(resync, Math.min(15000, 1000 * 2 ** Math.min(recoveryAttempts, 4)));
         }).catch(() => {
           if (disposed || attempt !== generation) return;
           setConnected(false);
@@ -163,6 +188,10 @@ export function useAuctionSocket({
       const current = getRoomState();
       if (state.roomId !== normalizedRoomId || (current?.roomId === state.roomId && (state.version ?? 0) < (current.version ?? 0))) return;
       applyRoomStateRef.current(state, initial);
+      acceptedSnapshots++;
+      lastSnapshotRoomId = state.roomId;
+      lastSnapshotVersion = state.version ?? 0;
+      lastSnapshotViewerSeatId = state.viewerSeatId ?? null;
       initial = false;
     });
     socket.on("room:bid_tick", (delta: BidTickDelta) => {
@@ -308,7 +337,11 @@ export function useAuctionSocket({
       if (payload?.roomId !== normalizedRoomId || typeof payload.spectatorCount !== "number") return;
       setRoom((prev) => (prev && prev.roomId === normalizedRoomId ? { ...prev, spectatorCount: payload.spectatorCount } : prev));
     });
-    socket.on("room:error", (err: { message?: string; revoked?: boolean }) => {
+    socket.on("room:error", (err: { message?: string; revoked?: boolean; rotated?: boolean }) => {
+      if (err?.rotated) {
+        joinRef.current?.();
+        return;
+      }
       if (err?.revoked) {
         onSessionRevokedRef.current?.(err.message || "Your session was revoked.");
         return;
@@ -343,7 +376,12 @@ export function useAuctionSocket({
       if (staleRef.current) {
         if (socket?.connected) resyncRef.current?.();
         else {
-          try { applyRoomState(await api.room(normalizedRoomId), true); }
+          try {
+            const state = await api.room(normalizedRoomId);
+            const current = getRoomState();
+            if (state.roomId !== normalizedRoomId || (current?.roomId === state.roomId && (state.version ?? 0) < (current.version ?? 0))) throw new Error("Stale recovery snapshot");
+            applyRoomState(state, true);
+          }
           catch { showToast("Room state unavailable. Reconnect before retrying."); return false; }
           staleRef.current = false;
         }
@@ -378,13 +416,27 @@ export function useAuctionSocket({
         applyRoomState(await restFallback());
         return true;
       } catch (err) {
+        if (err instanceof ApiError) {
+          if (err.revoked) {
+            onSessionRevokedRef.current?.(err.message || "Your session was revoked.");
+            return false;
+          }
+          if (err.disbanded) {
+            onRoomDisbandedRef.current?.(err.message || "This open room was disbanded.");
+            return false;
+          }
+        }
+        if (!(err instanceof ApiError) || err.status >= 500) {
+          staleRef.current = true;
+          resyncRef.current?.();
+        }
         showToast(err instanceof Error ? err.message : "Action failed.");
         return false;
       } finally {
         setBusy(false);
       }
     },
-    [applyRoomState, showToast, normalizedRoomId, participantId, connected, readAccessToken],
+    [applyRoomState, showToast, normalizedRoomId, participantId, connected, readAccessToken, getRoomState],
   );
 
   const sendChatWsOrRest = useCallback(

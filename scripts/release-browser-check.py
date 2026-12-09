@@ -9,6 +9,20 @@ with sync_playwright() as p:
     browser=p.chromium.launch()
     context=browser.new_context(viewport={"width":1440,"height":900},accept_downloads=True)
     page=context.new_page()
+    # Keep normal Socket.IO forwarding, but allow a deterministic local transport outage.
+    outage={"active":False}
+    live_routes=[]
+    def route_socket(ws):
+        if outage["active"]:
+            ws.close()
+            return
+        ws.connect_to_server()
+        live_routes.append(ws)
+    def route_polling(route):
+        if outage["active"]: route.abort()
+        else: route.continue_()
+    page.route_web_socket("**/socket.io/**",route_socket)
+    page.route("**/socket.io/**",route_polling)
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.goto(root,wait_until="domcontentloaded")
@@ -88,6 +102,27 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading",name="Auction analytics",exact=True)).to_be_visible()
     page.screenshot(path=str(out/"analytics-empty.png"))
     page.get_by_role("button",name="Live Auction",exact=True).click()
+    # AUD-08: lose live transport and REST reads together, miss an authoritative
+    # event, then recover the real room without a page reload or duplicate mutation.
+    def route_room_read(route):
+        if outage["active"] and route.request.method=="GET": route.abort()
+        else: route.continue_()
+    page.route(api,route_room_read)
+    expect(page.locator(".live-dot.on").first).to_be_attached(timeout=20000)
+    outage["active"]=True
+    for connection in live_routes[:]:
+        try: connection.close()
+        except Exception: pass
+    expect(page.locator(".live-dot.on")).to_have_count(0,timeout=20000)
+    missed=context.request.post(api+"/chat",headers=headers,data={"message":"Recovery QA missed event"})
+    assert missed.ok,missed.text()
+    outage["active"]=False
+    expect(page.locator(".live-dot.on").first).to_be_attached(timeout=30000)
+    expect(page.locator(".feed-scroll").get_by_text("Recovery QA missed event",exact=True)).to_be_visible(timeout=20000)
+    authoritative=context.request.get(api,headers=headers).json()
+    assert sum(msg["message"]=="Recovery QA missed event" for msg in authoritative["chat"])==1
+    page.unroute(api,route_room_read)
+    page.screenshot(path=str(out/"recovered-after-outage.png"))
     # Fill the docked chat, scroll away, and ensure subsequent activity never yanks it back.
     for i in range(24):
         msg=context.request.post(api+"/chat",headers=headers,data={"message":f"Playtest message {i:02d}"})

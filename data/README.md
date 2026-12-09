@@ -12,6 +12,7 @@
 | `team-summary.json` | 10 | Historical franchise results and purse reconciliation |
 | `unsold-players.json` | 55 | Players actually reached but not sold |
 | `not-reached-players.json` | 180 | Players after the captured auction stopping point |
+| `player-evidence.json` | 466 | Offline Cricsheet (CC BY 4.0) IPL evidence report (83 verified, 383 unknown) |
 | `playauctiongame_R6Y88C_full_auction_results.xlsx` | Workbook | Original workbook supplied as a reference and validation sample |
 
 ## Important interpretation
@@ -40,6 +41,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - auction-snapshot.json
 - not-reached-players.json
 - playauctiongame_R6Y88C_full_auction_results.xlsx
+- player-evidence.json
 - player-images/
 - player-pool.csv
 - player-pool.json

@@ -15,7 +15,7 @@ items are merge blockers until assessed and resolved or explicitly accepted.
 | AUD-05 | Implemented | Versioned chat, terminal replay checkpoints, system-chat snapshot publication, and monotonic event-version regression coverage (`coreIntegrityHardening.test.ts`). |
 | AUD-06 | Implemented | Lot and bid deltas carry/apply lifecycle and activity fields. Full snapshot-vs-delta equivalence tests outstanding. |
 | AUD-07 | Implemented | Presence deltas carry/apply disconnect, disband and lobby timer fields. Contract coverage needs expansion. |
-| AUD-08 | Partial | Stale state action guard plus retry and polling recovery; outage and reconnect browser tests remain. |
+| AUD-08 | Implemented | PR #18 requires an accepted snapshot before declaring socket join/resync healthy, keeps REST recovery distinct from live transport, and fences stale REST command recovery. Verified by `recoveryAuthHardening.test.ts` (join/resync ACK correlation, live socket expiry revalidation, and end-to-end credential rotation across REST/WS/Voice) plus browser dual transport/REST outage regression. |
 | AUD-09 | Implemented | Pending recovery retries only the reserved snapshot, recognizes definite rejection and clears the barrier; crash interleavings still require broader integration testing. |
 | AUD-10 | Implemented | Explicit coordinated read avoids asynchronous staged mutation violation and backlog admission; socket resync regression coverage. |
 | AUD-11 | Implemented | Collect recovery events before hydration; synchronous replay, evict failed recoveries, single in-flight restore. Crash/concurrency testing outstanding. |

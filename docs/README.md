@@ -5,7 +5,7 @@
 - [System architecture](ARCHITECTURE.md), [module contracts](MODULE-CONTRACTS.md), [decision records](decisions/README.md), [API and socket contracts](API.md), [data dictionary](DATA_DICTIONARY.md).
 - [Adaptive AI](ADAPTIVE-AUCTION-INTELLIGENCE.md), [trading](TRADING-SYSTEM.md), [voice](VOICE-ENGINE.md), [player images](PLAYER-IMAGES.md), [UI system](UI_SYSTEM.md).
 - [Deployment](CLOUD-DEPLOYMENT.md), [operations](OPERATIONS.md), [security](SECURITY.md), [bandwidth](BANDWIDTH-BUDGET.md), [edge and mobile experience](EDGE-MOBILE-EXPERIENCE.md), [technology stack](TECH_STACK.md), [environment configuration](ENVIRONMENT.md).
-- [Core integrity audit register](CORE-INTEGRITY-AUDIT.md).
+- [Core integrity audit register](CORE-INTEGRITY-AUDIT.md) and [release acceptance](RELEASE-ACCEPTANCE.md).
 - [Implementation guide](IMPLEMENTATION_GUIDE.md), [launch checklist](LAUNCH-CHECKLIST.md), [contributing](../CONTRIBUTING.md).
 
 ## Historical and contextual material
@@ -40,6 +40,7 @@ Reports describe specific historical states. For current behavior, verify implem
 - PLAYTEST-RELEASE.md
 - PRODUCTION-HARDENING.md
 - REFERENCE_UI.md
+- RELEASE-ACCEPTANCE.md
 - ROADMAP.md
 - SECURITY.md
 - TECH_STACK.md

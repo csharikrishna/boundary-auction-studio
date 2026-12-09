@@ -32,7 +32,7 @@ if (cricsheetDir) {
   const dir = path.resolve(cricsheetDir);
   const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
   const matches = files.map((f) => JSON.parse(readFileSync(path.join(dir, f), "utf8")));
-  matchAggregation = aggregateCricsheetMatches(matches, { maxSeason: maxSeason ?? Infinity });
+  matchAggregation = aggregateCricsheetMatches(matches, { maxSeason: maxSeason ?? Infinity, iplOnly: true });
 }
 
 const report = buildEvidenceReport({

@@ -21,6 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run verify:docs
       - run: npm run verify:architecture
+      - run: npm run verify:routes
       - run: npm run verify:data
       - run: npm run typecheck
       - run: npm test

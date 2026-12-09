@@ -31,6 +31,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - playerGallery.test.ts
 - productionHardening.test.ts
 - ranking.test.ts
+- recoveryAuthHardening.test.ts
 - roomBootstrap.test.ts
 - roomSchemas.test.ts
 - runtimeOptimization.test.ts

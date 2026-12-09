@@ -17,6 +17,8 @@ import {
   MAX_TEAMS_PER_ROOM,
 } from "./rules.js";
 import { rankFranchises } from "./ranking.js";
+import { getDefaultEvidenceProvider } from "./ai/playerEvidence.js";
+import type { PerformanceEvidenceProvider } from "../auction-intelligence/decision.js";
 
 /** Normalizes incoming room configuration within enforced bounds. */
 export function normalizeRoomSettings(normalizedId: string, settings: RoomSettings): RoomSettings {
@@ -317,7 +319,10 @@ export function buildInitialRoomState(
 }
 
 /** Marks a room complete, closes open trades, and computes final franchise rankings. */
-export function completeAuctionState(state: RoomState) {
+export function completeAuctionState(state: RoomState, evidenceProvider: PerformanceEvidenceProvider = getDefaultEvidenceProvider()) {
+  const existingLeaderboard = state.status === "complete" && Array.isArray(state.leaderboard) && state.leaderboard.length > 0
+    ? state.leaderboard
+    : null;
   state.status = "complete";
   state.paused = false;
   state.pausedRemainingMs = null;
@@ -331,7 +336,8 @@ export function completeAuctionState(state: RoomState) {
   state.disbandAt = null;
   state.currentAuction = null;
   cancelOpenTradesOnComplete(state);
-  const leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh);
+  if (existingLeaderboard) return existingLeaderboard;
+  const leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh, evidenceProvider);
   state.leaderboard = leaderboard;
   return leaderboard;
 }

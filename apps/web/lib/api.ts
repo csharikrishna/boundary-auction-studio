@@ -14,7 +14,7 @@ import type {
 } from "./types";
 
 import { resolveApiUrl } from "./apiUrls";
-import { request, edgeRequest } from "./apiTransport";
+import { request, edgeRequest, requestDeadline } from "./apiTransport";
 
 // Keep the existing public import surface stable for application callers.
 export { resolveApiUrl, resolveSocketUrl, resolveCdnUrl, API_URL, SOCKET_URL, STOCK_PLAYER_IMAGE_PATH, resolvePlayerImageSrc, resolveStockPlayerImageSrc } from "./apiUrls";
@@ -45,9 +45,18 @@ export const api = {
     const key=id.toUpperCase(), headers:Record<string,string>={};
     const pid=localStorage.getItem("boundary-pid-"+key),access=sessionStorage.getItem("boundary-access-"+key);
     if(pid)headers["x-participant-id"]=pid;if(access)headers["x-room-access"]=access;
-    const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",signal:AbortSignal.timeout(20000)});
-    if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Export failed.");}
-    const url=URL.createObjectURL(await response.blob());const link=document.createElement("a");link.href=url;link.download=`Boundary-${key}.${format}`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const deadline = requestDeadline(20000);
+    try {
+      const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",signal:deadline.signal});
+      if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Export failed.");}
+      const url=URL.createObjectURL(await response.blob());
+      try {
+        const link=document.createElement("a");
+        link.href=url;link.download=`Boundary-${key}.${format}`;
+        document.body.appendChild(link);
+        try { link.click(); } finally { link.remove(); }
+      } finally { setTimeout(()=>URL.revokeObjectURL(url),1000); }
+    } finally { deadline.dispose(); }
   },
   health: () => request<{ ok: boolean; service: string; status: string }>("/health"),
   summary: () => edgeRequest<DashboardSummary>("/api/dashboard"),
@@ -168,6 +177,14 @@ export const api = {
     const state = await request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify({ managerName: payload.managerName, teamCode: payload.teamCode }) });
     if (state.participantCredential && typeof window !== "undefined") window.localStorage.setItem(`boundary-pid-${roomId.toUpperCase()}`, state.participantCredential);
     return state;
+  },
+  rotateSession: async (roomId: string) => {
+    const code = roomId.trim().toUpperCase();
+    const res = await request<{ ok: boolean; participantCredential: string; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/rotate`, { method: "POST" });
+    if (res.participantCredential && typeof window !== "undefined") {
+      window.localStorage.setItem(`boundary-pid-${code}`, res.participantCredential);
+    }
+    return res;
   },
   logoutSession: async (roomId: string) => {
     const code = roomId.trim().toUpperCase();
