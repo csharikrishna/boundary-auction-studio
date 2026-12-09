@@ -10,6 +10,10 @@ CashListingCard, CashMarket, ListingComposer, SwapMarketplace, review and histor
 See [repository architecture](../../../../../docs/ARCHITECTURE.md) and [agent instructions](../../../../../AGENTS.md).
 
 
+## Change guide
+
+The listing owns draft state, review dialogs receive focused props, and cashTradeCommands passes the same price/revision/actor payload to socket and REST. Financial previews are advisory; the server validates all commands. Do not bypass acknowledgement recovery, revisions or two-party confirmation. See [command regressions](../../../../server/tests/cashTradeCommands.test.ts) and [module contracts](../../../../../docs/MODULE-CONTRACTS.md).
+
 ## Direct module inventory
 
 <!-- module-inventory:begin -->

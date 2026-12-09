@@ -2,7 +2,7 @@
 # Documentation index
 
 ## Current technical references
-- [System architecture](ARCHITECTURE.md), [decision records](decisions/README.md), [API and socket contracts](API.md), [data dictionary](DATA_DICTIONARY.md).
+- [System architecture](ARCHITECTURE.md), [module contracts](MODULE-CONTRACTS.md), [decision records](decisions/README.md), [API and socket contracts](API.md), [data dictionary](DATA_DICTIONARY.md).
 - [Adaptive AI](ADAPTIVE-AUCTION-INTELLIGENCE.md), [trading](TRADING-SYSTEM.md), [voice](VOICE-ENGINE.md), [player images](PLAYER-IMAGES.md), [UI system](UI_SYSTEM.md).
 - [Deployment](CLOUD-DEPLOYMENT.md), [operations](OPERATIONS.md), [security](SECURITY.md), [bandwidth](BANDWIDTH-BUDGET.md), [technology stack](TECH_STACK.md), [environment configuration](ENVIRONMENT.md).
 - [Implementation guide](IMPLEMENTATION_GUIDE.md), [launch checklist](LAUNCH-CHECKLIST.md), [contributing](../CONTRIBUTING.md).
@@ -29,6 +29,7 @@ Reports describe specific historical states. For current behavior, verify implem
 - GAME-OPTIMIZATION.md
 - IMPLEMENTATION_GUIDE.md
 - LAUNCH-CHECKLIST.md
+- MODULE-CONTRACTS.md
 - OPEN-ROOMS-AND-TRADES-PLAN.md
 - OPERATIONS.md
 - PLAYER-IMAGE-UX.md

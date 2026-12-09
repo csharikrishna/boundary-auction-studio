@@ -1,7 +1,7 @@
 <!-- boundary-docs:begin -->
 # Contributing
 
-Read [AGENTS.md](AGENTS.md) and the relevant folder README before making changes.
+Read [AGENTS.md](AGENTS.md) and [module contracts](docs/MODULE-CONTRACTS.md) and the relevant folder README before making changes.
 
 1. Start from the requested base; inspect existing PRs and preserve unrelated work.
 2. Capture baseline behavior and relevant measurements. Split changes by responsibility; preserve public contracts.
