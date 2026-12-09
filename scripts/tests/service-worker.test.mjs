@@ -10,7 +10,7 @@ function fixture(network) {
   const cache={async match(r){return stored.get(key(r))?.clone()},async put(r,v){stored.set(key(r),v.clone())},async delete(r){return stored.delete(key(r))},async keys(){return [...stored.keys()].map(k=>new Request(k))},async add(){}};
   const scope={self:{location:{origin:"https://app.invalid"},addEventListener:(k,cb)=>callbacks[k]=cb},URL,Request,Response,Headers,Date,Promise,Map,Number,Math,navigator:{storage:{estimate:async()=>({usage:0})}},caches:{open:async()=>cache,keys:async()=>[],delete:async()=>{},match:r=>cache.match(r)},fetch:async r=>{calls++;return network(r)}};
   vm.runInNewContext(source,scope);
-  return {stored,get calls(){return calls},async dispatch(url,opts){let result;callbacks.fetch({request:new Request(url,opts),respondWith:p=>result=p});return result},callbacks};
+  return {stored,get calls(){return calls},async dispatch(url,opts){let result;const pending=[];callbacks.fetch({request:new Request(url,opts),respondWith:p=>result=p,waitUntil:p=>pending.push(p)});if(!result)return undefined;const response=await result;await Promise.all(pending);return response},callbacks};
 }
 test("service worker ignores private, remote, query, range and non-raster paths",async()=>{
   const f=fixture(()=>new Response("x"));
@@ -25,4 +25,18 @@ test("only bounded public hashed images cache; mutable stock and non-image respo
   await f.dispatch("https://app.invalid/player-images/_stock/no-image-available.webp");
   await f.dispatch("https://app.invalid/player-images/player/bad-abcdef1234.webp");
   assert.equal(f.stored.size,1);
+});
+
+test("actual streamed size is bounded even when Content-Length lies",async()=>{
+  const f=fixture(()=>new Response(new Uint8Array(256*1024+1),{headers:{"Content-Type":"image/webp","Content-Length":"4","Cache-Control":"public, max-age=3600"}}));
+  const response=await f.dispatch("https://app.invalid"+image);
+  assert.equal((await response.arrayBuffer()).byteLength,256*1024+1);
+  assert.equal(f.stored.size,0);
+});
+test("private and revalidation-only image responses never enter service worker cache",async()=>{
+  for(const policy of ["private, max-age=60","public, no-cache","max-age=60"]){
+    const f=fixture(()=>new Response("1234",{headers:{"Content-Type":"image/webp","Content-Length":"4","Cache-Control":policy}}));
+    await f.dispatch("https://app.invalid"+image);
+    assert.equal(f.stored.size,0);
+  }
 });
