@@ -307,6 +307,11 @@ export class AuctionEngine extends EventEmitter {
     this.publication.publishLotDelta(id);
   }
 
+  hasParticipant(roomId: string, rawId: string): boolean {
+    const state = this.rooms.get(roomId.trim().toUpperCase());
+    return Boolean(rawId && state?.participants?.some(p => p.id === rawId && state.teams.some(t => t.code === p.teamCode && t.ownerParticipantId === rawId)));
+  }
+
   hasRoom(roomId: string): boolean {
     return this.rooms.has(roomId.trim().toUpperCase());
   }

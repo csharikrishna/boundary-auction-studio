@@ -184,7 +184,8 @@ export function registerSocketGateway(
           ack?.({ ok: false, error: msg, disbanded: true });
           return;
         }
-        const participantId = rawPid && coordinator && (await coordinator.isTokenRevoked(rawPid)) ? "" : rawPid;
+        const member = () => engine.hasParticipant(roomId, rawPid);
+        const participantId = rawPid && !(await coordinator?.isTokenRevoked(rawPid)) && (coordinator ? await coordinator.withRoomRead(roomId, member) : member()) ? rawPid : "";
         if (rawPid && !participantId) {
           const msg = "Your session has been revoked. Please rejoin the room.";
           socket.emit("room:error", { message: msg, revoked: true });
@@ -242,7 +243,7 @@ export function registerSocketGateway(
       try {
         const authorize = async () => {
           if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
-          if (pid && coordinator && await coordinator.isTokenRevoked(pid)) throw new Error("Session revoked.");
+          if (pid && (!engine.hasParticipant(room,pid) || (coordinator && await coordinator.isTokenRevoked(pid)))) throw new Error("Session revoked.");
           if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
         };
         const read = () => engine.getState(room, pid || undefined);
@@ -270,7 +271,7 @@ export function registerSocketGateway(
           }
           if (!allowBurst(actionTimestamps, 30, 5000) || !allowParticipant(presenceKey(boundRoomId, boundParticipantId))) throw new Error("Too many room actions.");
           const authorize=async()=>{checkBinding();if(coordinator&&await coordinator.isTokenRevoked(pid))throw new Error("Session revoked.");};
-          const act=()=>{checkBinding();fn();};
+          const act=()=>{checkBinding();if(!engine.hasParticipant(room,pid))throw new Error("Session revoked.");fn();};
           if(coordinator){if(trade)await coordinator.withTradeMutation(room,act,authorize);else await coordinator.withRoomMutation(room,act,{authorize,bid});}
           else act();
           ack?.({ ok: true });

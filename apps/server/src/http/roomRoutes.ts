@@ -173,7 +173,7 @@ export function registerRoomRoutes(
       const existingRaw = req.headers?.["x-participant-id"] || parsed.data.participantId;
       const existingCred = verifyParticipantCredential(targetId, existingRaw);
       const validExisting = existingCred && !(await coordinator?.isTokenRevoked(existingCred)) ? existingCred : "";
-      const credential = validExisting || issueParticipantCredential(targetId);
+      let credential = issueParticipantCredential(targetId);
       const state = await runMutate(targetId, () => {
         const current = engine.getState(targetId);
         if (!current.settings.isOpenMatchmaking || current.settings.isPrivate || current.settings.isTestRoom || current.status === "complete") {
@@ -183,7 +183,8 @@ export function registerRoomRoutes(
         }
         const existingSeatId = validExisting ? engine.getSeatId(validExisting) : null;
         const existingSeat = existingSeatId ? current.teams.find((t) => t.ownerParticipantId === existingSeatId) : undefined;
-        if (existingSeat) {
+        if (existingSeat && engine.hasParticipant(targetId, validExisting)) {
+          credential = validExisting;
           return engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: existingSeat.code, connected: false });
         }
         if (current.status === "waiting" && (current.participants?.length || 0) < 2 && current.waitingExpiresAt != null && Date.now() >= current.waitingExpiresAt) {
@@ -358,7 +359,7 @@ export function registerRoomRoutes(
 
   const hasRoomAccess = (roomId: string, req: { headers?: Record<string, unknown> }, validPid: string) => {
     if (!engine.hasRoom(roomId) || !engine.isPrivateRoom(roomId)) return true;
-    if (validPid) return true;
+    if (engine.hasParticipant(roomId, validPid)) return true;
     return verifyRoomAccessToken(roomId, req.headers?.["x-room-access"]);
   };
 
@@ -508,7 +509,7 @@ export function registerRoomRoutes(
         res.status(403).json({ error: "This room is private. Enter the room passcode first.", requiresPasscode: true });
         return;
       }
-      if (req.path !== "/join" && !validPid) {
+      if (req.path !== "/join" && !engine.hasParticipant(roomId, validPid)) {
         res.status(401).json({ error: readParticipantId(req) ? "Session revoked. Rejoin the room to continue." : "Join the room before performing this action." });
         return;
       }
@@ -682,8 +683,12 @@ export function registerRoomRoutes(
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     try {
       const existingPid = await readValidParticipantId(req);
-      const participantId = existingPid || issueParticipantCredential(roomId);
-      const state = await runMutate(roomId, () => engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false }));
+      let participantId = issueParticipantCredential(roomId);
+      const state = await runMutate(roomId, () => {
+        if (!hasRoomAccess(roomId, req, existingPid)) throw new Error("Room access required.");
+        if (engine.hasParticipant(roomId, existingPid)) participantId = existingPid;
+        return engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false });
+      });
       res.setHeader("Cache-Control", "no-store");
       res.json({ ...state, participantCredential: participantId });
     }

@@ -108,6 +108,9 @@ export type Observation = {
   totalContenders?: number;
   poolSummary?: PoolSummary;
   evidenceProvider?: PerformanceEvidenceProvider;
+  /** Deterministic maximum estimated detailed-planning work units, not elapsed milliseconds. */
+  computeWorkBudget?: number;
+  /** Legacy compatibility: zero explicitly disables detailed planning. */
   computeBudgetMs?: number;
 };
 

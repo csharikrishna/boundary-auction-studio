@@ -93,7 +93,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       const now = Date.now();
       for (const [k, exp] of localRevoked) if (exp <= now) localRevoked.delete(k);
     }
-    localRevoked.set(tokenId, Date.now() + Math.max(60, ttlSeconds) * 1000);
+    localRevoked.set(tokenId, Math.max(localRevoked.get(tokenId) ?? 0, Date.now() + Math.max(60, ttlSeconds) * 1000));
   }
 
   function localIsRevoked(tokenId: string): boolean {

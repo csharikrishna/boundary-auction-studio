@@ -52,10 +52,11 @@ export function selectTacticalDecision(o: Observation): Decision {
     return { kind: "withdraw" };
   }
 
-  // Deterministic degradation for an explicitly disabled detailed budget; never split bidders by elapsed CPU time.
-  const useFallback = o.computeBudgetMs === 0;
-
   const poolSummary: PoolSummary = o.poolSummary ?? getPoolSummary(o.future, o.lot.id);
+  // Budget the same estimated work for every bidder; never use wall-clock time or bidder order.
+  const requested = o.computeWorkBudget ?? 100_000;
+  const budget = Number.isFinite(requested) ? Math.max(0, Math.min(100_000, requested)) : 100_000;
+  const useFallback = o.computeBudgetMs === 0 || o.bidders.length * (64 + 4 * o.future.length) > budget;
   const catSupply = poolSummary.byCategory[o.lot.category]?.total ?? 0;
   const beliefs: RoomMarketBeliefs = buildMarketBeliefs(o, catSupply);
 
