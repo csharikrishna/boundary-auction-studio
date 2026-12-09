@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomInt } from "node:crypto";
 import type {
   CurrentAuction,
   Franchise,
@@ -78,12 +78,12 @@ export function buildInitialTeams(settings: RoomSettings, extraTeams?: RoomSetti
   return teams;
 }
 
-/** Opens the current queue lot into RoomState and seeds AI valuation if enabled. */
+/** Opens the current queue lot into RoomState and initializes AI scheduling if enabled. */
 export function openLotIntoState(
   state: RoomState,
   queue: Player[],
   enrichPlayer: (player: Player) => Player,
-  aiValuations: Map<string, number>,
+  aiStrategySeeds: Map<string, number>,
   aiNextActionAt: Map<string, number>,
 ): boolean {
   const rawPlayer = queue[state.currentPlayerIndex];
@@ -102,11 +102,8 @@ export function openLotIntoState(
   state.currentAuction = auction;
 
   if (state.settings.aiBotsEnabled) {
-    const capMultiplier = player.isCapped ? 3.8 : 2.1;
-    const marqueeBoost = player.set.toLowerCase().includes("marquee") ? 2.0 : 1.0;
-    const randomFactor = 0.75 + Math.random() * 1.1;
-    aiValuations.set(state.roomId, Math.round(player.basePrice * capMultiplier * marqueeBoost * randomFactor));
-    aiNextActionAt.set(state.roomId, Date.now() + 1400 + Math.floor(Math.random() * 1800));
+    if (!aiStrategySeeds.has(state.roomId)) aiStrategySeeds.set(state.roomId, randomInt(0, 2**32));
+    aiNextActionAt.set(state.roomId, Date.now() + 250);
   }
   return true;
 }
