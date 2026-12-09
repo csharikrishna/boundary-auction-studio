@@ -23,7 +23,7 @@ function safeOrigin(env) {
 function keyFor(url, origin) {
   const key = new URL(url);
   key.search = "";
-  key.searchParams.set("__boundary_cache","v3");
+  key.searchParams.set("__boundary_cache", "v4");
   key.searchParams.set("origin",origin || "assets");
   return new Request(key,{method:"GET"});
 }
@@ -71,7 +71,13 @@ async function fetchPublic(url, origin, rule, cache, key, head=false) {
     const r=await fetch(origin+url.pathname.replace(/^\/edge-api/,"/api"),{
       method:head?"HEAD":"GET",headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(3500),
     });
-    if(!r.ok) return fail("Public data unavailable",r.status);
+    if (!r.ok) {
+      if ([401, 403, 404, 410].includes(r.status)) {
+        try { await cache?.delete(key); } catch {}
+      }
+      void r.body?.cancel().catch(() => {});
+      return fail("Public data unavailable", r.status);
+    }
     const headers=new Headers({...cors,"Content-Type":r.headers.get("Content-Type")||"application/json","X-Robots-Tag":"noindex, nofollow"});
     if(head) return new Response(null,{status:r.status,headers:{...Object.fromEntries(headers),"Cache-Control":"no-store"}});
     if(!cacheable(r)) { await r.body?.cancel(); try{await cache?.delete(key);}catch{} return fail("Origin response is not explicitly public",502); }
@@ -79,14 +85,22 @@ async function fetchPublic(url, origin, rule, cache, key, head=false) {
     if(!bytes) return fail("Public response too large",502);
     // Retain the body through a bounded stale window; expose only remaining fresh TTL.
     const maxAge=Number((r.headers.get("Cache-Control")||"").match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? 0);
-    const ttl=Math.min(rule[1],maxAge);
+    const cappedFresh = Math.min(rule[1], maxAge);
     const originStale=Number((r.headers.get("Cache-Control")||"").match(/(?:^|,)\s*stale-while-revalidate=(\d+)/i)?.[1] ?? 0);
-    const stale=Math.min(rule[2],originStale);
-    headers.set("Cache-Control","public, max-age="+(ttl+stale));
+    const ageHeader = r.headers.get("Age");
+    const age = ageHeader === null ? 0 : /^\d+$/.test(ageHeader) ? Number(ageHeader) : Infinity;
+    const ttl = Math.max(0, cappedFresh - age);
+    const stale = Math.max(0, cappedFresh + Math.min(rule[2], originStale) - age - ttl);
+    headers.set("Cache-Control", "public, max-age=" + (ttl + stale));
     headers.set("X-Boundary-Fresh-Until",String(Date.now()+ttl*1000));
     headers.set("X-Boundary-Stale-Until",String(Date.now()+(ttl+stale)*1000));
     const stored=new Response(bytes,{headers});
-    if(cache && ttl>0) {try{await cache.put(key,stored.clone());}catch{}}
+    if (cache) {
+      try {
+        if (ttl > 0) await cache.put(key, stored.clone());
+        else await cache.delete(key);
+      } catch {}
+    }
     return stored;
   }catch{return fail("Public origin temporarily unavailable",503);}
 }
@@ -123,10 +137,10 @@ async function imageRead(request,url,env,ctx,cache) {
   try {
     let r=await env.ASSETS.fetch(new Request(canonical,options));
     if(r.status===404 && origin) r=await fetch(origin+url.pathname,{...options,redirect:"error",signal:AbortSignal.timeout(4000)});
-    if(!r.ok)return fail("Image unavailable",r.status);
+    if (!r.ok) { void r.body?.cancel().catch(() => {}); return fail("Image unavailable", r.status); }
     const type=r.headers.get("Content-Type")||"";
-    if (/(?:private|no-store)/i.test(r.headers.get("Cache-Control")||"")) return fail("Image not public",502);
-    if(!/^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(type)||r.headers.has("Set-Cookie"))return fail("Invalid image response",502);
+    if (/(?:private|no-store|no-cache)/i.test(r.headers.get("Cache-Control") || "")) { void r.body?.cancel().catch(() => {}); return fail("Image not public", 502); }
+    if (!/^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(type) || r.headers.has("Set-Cookie")) { void r.body?.cancel().catch(() => {}); return fail("Invalid image response", 502); }
     const h=new Headers(r.headers);
     const policy=HASHED.test(url.pathname)?"public, max-age=31536000, immutable":"public, max-age=3600";
     h.set("Cache-Control",policy);h.set("CDN-Cache-Control",policy);
