@@ -26,5 +26,10 @@ Boundary Auction Studio is structured for clean separation across **Vercel**, **
    - Caches serialized live room snapshots (`boundary:room:<ROOM_ID>`, 6h TTL) and compact image manifest (`boundary:images:compact`). Automatically degrades to in-memory TTL caching when unset.
 
 5. **Supabase Persistent Storage (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`)**
-   - Run `supabase/migrations/001_auction_studio.sql` once in the Supabase SQL Editor.
+   - Apply migrations `001`–`011` in order in the Supabase SQL Editor (or CLI):
+     - `001_auction_studio.sql`, `002_production_integrity.sql`, `003_scaling_security_events.sql`, `004_auction_archive.sql`, `005_storage_optimization.sql`, `005_trade_commit.sql`, `006_snapshot_integrity_reconciliation.sql`, `007_compact_bid_checkpoints.sql`, `008_rls_policies_and_security_hardening.sql`, `009_open_rooms_and_tombstones.sql`, `010_snapshot_tombstone_lock.sql`, `011_atomic_room_revocation.sql`.
+   - **Rollout requirements:**
+     - `007_compact_bid_checkpoints.sql`: **Required before deploying `@boundary/server`** when Supabase is enabled, because `supabaseStore.ts` unconditionally calls `save_auction_snapshot_checked` (`save_auction_bid_checkpoint` remains gated behind `ENABLE_COMPACT_BID_CHECKPOINTS=false`). Additive and rollback-safe.
+     - `010_snapshot_tombstone_lock.sql`: Replaces `guard_auction_archive()` in-place to lock `auction_room_codes` `FOR SHARE` and block resurrection of disbanded/expired rooms. Backwards-compatible and rollback-safe.
+     - `011_atomic_room_revocation.sql`: Adds `commit_room_revocation(...)` RPC used by `supabaseStore.commitRevocationSnapshot`; apply before deploying `@boundary/server` when Supabase is enabled. Additive and rollback-safe.
    - Non-blocking background sync saves live room states (`auction_rooms`), sold lots (`auction_purchases`), and admin portrait overrides (`player_image_overrides`). Rooms are automatically restored on demand if the Render backend restarts.

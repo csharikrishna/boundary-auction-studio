@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
 const ephemeralSecret = randomBytes(32).toString("hex");
 function secret(): string {
@@ -75,23 +75,6 @@ export function verifyRoomAccessToken(roomId: string, raw: unknown): boolean {
   if (!/^r1\.[a-f0-9]{32}\.[a-f0-9]{32}$/.test(raw)) return false;
   const [, nonce, sig] = raw.split(".");
   return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(signature("access", roomId, nonce), "hex"));
-}
-
-export function hashRoomPasscode(roomId: string, passcode: string): string {
-  const salt = randomBytes(16).toString("hex");
-  const normalized = `${roomId.trim().toUpperCase()}:${passcode.trim()}`;
-  const derived = scryptSync(normalized, salt, 32).toString("hex");
-  return `scrypt1.${salt}.${derived}`;
-}
-
-export function verifyRoomPasscode(roomId: string, passcode: string, storedHash?: string | null): boolean {
-  if (!storedHash || typeof passcode !== "string" || !/^scrypt1\.[a-f0-9]{32}\.[a-f0-9]{64}$/.test(storedHash)) {
-    return false;
-  }
-  const [, salt, expectedHex] = storedHash.split(".");
-  const normalized = `${roomId.trim().toUpperCase()}:${passcode.trim()}`;
-  const derived = scryptSync(normalized, salt, 32);
-  return timingSafeEqual(derived, Buffer.from(expectedHex, "hex"));
 }
 
 /** Bound libuv admission globally; avoid blocking the auction event loop or growing an unbounded queue. */

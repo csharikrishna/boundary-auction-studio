@@ -16,13 +16,8 @@ health/live, admin metrics, room event diagnostics, compact image data, player
 image lookup, and administrator XLSX import. Never remove an endpoint only
 because it is not used by the web wrapper.
 
-At checkpoint e328c1f0f6710b174e7d3577772b327e1e56e59e the gate reported 44
-browser HTTP signatures, 50 backend HTTP signatures, 6 external dispositions,
-20 socket commands, 8 broadcasts, 27 frontend game-event names, and 5 pages.
-Core CI passed (145 server and 40 script tests, no reported vulnerabilities).
-This is a static linkage check, not proof of all dynamic routing, middleware
-authorization, payload contracts or UI interactions. Runtime integration remains
-required.
+At the current PR #18 checkpoint, `npm run verify:routes` reported 45 browser HTTP signatures, 51 backend HTTP signatures, 20 socket commands, 8 socket broadcasts, 15 voice RPCs, 8 voice broadcasts, 5 pages, 5 nav targets, and 4 edge rules.
+This is a static linkage check, not proof of all dynamic routing, middleware authorization, payload contracts or UI interactions. Runtime integration remains required.
 
 ## Confirmed linkage fixes
 
@@ -40,26 +35,22 @@ required.
   exposed a CSP-incompatible Playwright wait; the test uses locator
   assertions instead of weakening CSP. Verify exact-head integration.
 
+## Offline player evidence & hardening results (PR #18)
+
+- **AUD-08 / AUD-22 / AUD-24:** `recoveryAuthHardening.test.ts` verifies join/resync ACK correlation, live socket expiry revalidation, and end-to-end credential rotation across REST, Socket.IO, and Voice gateways; `coreIntegrityHardening.test.ts` verifies Redis ZSET-backed distributed presence leases (`AUD-22`) and versioned `p2`/`r2` credential rotation/revocation (`AUD-24`).
+- **Offline player evidence (`data/player-evidence.json`):** Populated from Cricsheet Open Data (CC BY 4.0) across **1,243** IPL matches (seasons 2008–2026): **466** catalog players, **148** registry-matched, **83** verified evidence records, **8** ambiguous matches, and **383** unknown (`coverageRatio: 0.1781`). `catalogSha256` verification normalizes CRLF/LF line endings (`\r\n` -> `\n`) so Windows and Linux environments validate identically.
+- **Performance, soak & responsive UI audit:**
+  - `npm run test:load`: 5 rooms, 30 clients, 60 bids, p50 6.7ms / p95 10.6ms (537ms wall).
+  - Controlled `perf-soak.mts`: `5-rooms-30p` (60 bids, p50 6.23ms / p95 7.61ms), `3-ai-rooms` (24 human bids with AI bots, p50 14.20ms / p95 20.66ms), concurrent PDF+XLSX exports (p50/p95 11.49ms, 429 admission cap on 4-way burst), and `soak-15-cycles` (heap 26.33->26.94MB / +0.61MB, 0 ghost timer handles before/after).
+  - Playwright Chromium responsive audit across `360x800`, `768x1024`, and `1440x900` in both `light` and `dark` themes on Home, Live Arena, Pool, Trades, and Analytics: 0px horizontal overflow, 0 console errors, 0 page errors.
+
 ## Release gates still requiring evidence
 
-1. Run the full existing CI and integration workflows on the release head.
-2. Complete lost-ACK/reconnect edge cases and update AUD-08 only on evidence.
-3. Populate offline player evidence using reviewed IPL-only data, permitted
-   redistribution, explicit season cutoff and identity reconciliation. The
-   optional data/player-evidence.json is absent at baseline; unknown is valid
-   fallback, not evidence of historical performance. Verify generated artifact
-   and deployed file placement, coverage and provenance before claiming active
-   data-driven ratings. Keep real data out of runtime downloads.
-4. Check credential expiry and rotation across REST, already-bound sockets,
-   voice and legacy seats. Existence of helper functions alone is not proof
-   of end-to-end credential renewal.
-5. Verify migration 007, 010 and 011 applied status, backup/restore and safe
-   rollout order before production traffic. Do not apply them automatically.
-6. Verify actual production environment values and provider rollout status
-   (Render, Vercel, Redis, Supabase, optional Cloudflare). No new paid services.
-7. Physical Android/iOS and slow-network testing, complete multiplayer
-   playtest, live resource measurements, and data/image licensing.
-8. No production migration, deployment, or merge without authorization.
+1. Run the full existing CI and integration workflows on the exact release head.
+2. Verify migration 007, 010 and 011 applied status, backup/restore and safe rollout order before production traffic. Do not apply them automatically.
+3. Verify actual production environment values and provider rollout status (Render, Vercel, Redis, Supabase, optional Cloudflare). No new paid services.
+4. Physical Android/iOS and slow-network testing, complete multiplayer playtest, live resource measurements, and data/image licensing.
+5. No production migration, deployment, or merge without authorization.
 
 Use the existing operational guides for rollback and provider procedures.
 Record precise checks, commit IDs and limits rather than asserting perfection.

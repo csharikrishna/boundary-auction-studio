@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 export function sha256Text(content) {
-  return createHash("sha256").update(content).digest("hex");
+  return createHash("sha256").update(String(content).replace(/\r\n/g, "\n")).digest("hex");
 }
 
 function normalizeName(raw) {

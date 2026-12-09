@@ -33,53 +33,6 @@ export function useClockCountdown(
   return { secondsLeft, pct, urgency };
 }
 
-export function AuctionTimerBar({
-  deadlineAt,
-  totalSeconds,
-  paused,
-  pausedRemainingMs,
-  active,
-  clockOffsetMs,
-}: {
-  deadlineAt: number | undefined;
-  totalSeconds: number;
-  paused?: boolean;
-  pausedRemainingMs?: number | null;
-  active: boolean;
-  clockOffsetMs: number;
-}) {
-  const { pct, urgency } = useClockCountdown(deadlineAt, totalSeconds, paused, pausedRemainingMs, active, clockOffsetMs);
-  return (
-    <div className={`stage-timer-track ${urgency}`}>
-      <span style={{ width: `${active ? pct : 0}%` }} />
-    </div>
-  );
-}
-
-export function AuctionTimerBox({
-  deadlineAt,
-  totalSeconds,
-  paused,
-  pausedRemainingMs,
-  active,
-  clockOffsetMs,
-}: {
-  deadlineAt: number | undefined;
-  totalSeconds: number;
-  paused?: boolean;
-  pausedRemainingMs?: number | null;
-  active: boolean;
-  clockOffsetMs: number;
-}) {
-  const { secondsLeft, urgency } = useClockCountdown(deadlineAt, totalSeconds, paused, pausedRemainingMs, active, clockOffsetMs);
-  return (
-    <div className={`stage-timer-box ${urgency}`}>
-      <strong>{paused ? "II" : String(secondsLeft).padStart(2, "0")}</strong>
-      <small>{paused ? "PAUSED" : "SEC"}</small>
-    </div>
-  );
-}
-
 export function AuctionTimerPill({
   deadlineAt,
   totalSeconds,

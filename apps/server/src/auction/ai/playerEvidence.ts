@@ -194,7 +194,7 @@ let cachedDefaultProvider: PlayerEvidenceProviderWithDiagnostics | null = null;
 function readExpectedCatalogSha256(): string | null {
   if (!existsSync(DEFAULT_SNAPSHOT_PATH)) return null;
   try {
-    const raw = readFileSync(DEFAULT_SNAPSHOT_PATH, "utf8");
+    const raw = readFileSync(DEFAULT_SNAPSHOT_PATH, "utf8").replace(/\r\n/g, "\n");
     return createHash("sha256").update(raw).digest("hex");
   } catch {
     return null;
