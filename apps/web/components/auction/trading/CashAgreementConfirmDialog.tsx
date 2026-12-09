@@ -1,7 +1,6 @@
 "use client";
 import { Check } from "lucide-react";
 import type { AuctionRoomController } from "../../../hooks/useAuctionRoom";
-import { api } from "../../../lib/api";
 import { formatMoney } from "../../../lib/teams";
 import type { TransferListing } from "../../../lib/types";
 import { TradeReviewDialog } from "./TradeReviewDialog";
@@ -10,7 +9,10 @@ import type { CashTradeTeamMetrics } from "./cashTradeMetrics";
 export type CashAgreementConfirmation={listingId:string;agreementId:string;priceLakh:number};
 
 interface Props {
-  ctrl:AuctionRoomController;
+  teamCode?:string;
+  busy:boolean;
+  teamLookup:AuctionRoomController["teamLookup"];
+  onConfirm(agreementId:string,priceLakh:number):Promise<boolean>;
   listing:TransferListing;
   confirmModal:CashAgreementConfirmation;
   isSeller:boolean;
@@ -20,12 +22,11 @@ interface Props {
 }
 
 /** Explicit second confirmation, fenced by agreement ID and price. */
-export function CashAgreementConfirmDialog({ctrl,listing,confirmModal,isSeller,getTeamMetrics,getOtherTeamEligibilityError,onClose}:Props) {
-  const { normalizedRoomId, participantId, myTeam, busy, emitWsOrRest, teamLookup } = ctrl;
+export function CashAgreementConfirmDialog({teamCode,busy,teamLookup,onConfirm,listing,confirmModal,isSeller,getTeamMetrics,getOtherTeamEligibilityError,onClose}:Props) {
   const selected =
     listing.id === confirmModal.listingId && listing.agreement?.id === confirmModal.agreementId ? listing : null;
   const a = selected?.agreement;
-  if (!selected || !a || !myTeam || a.priceLakh !== confirmModal.priceLakh) {
+  if (!selected || !a || !teamCode || a.priceLakh !== confirmModal.priceLakh) {
     return (
       <TradeReviewDialog titleId="stale-trade" busy={busy} onClose={() => onClose()}>
         <h3 id="stale-trade">Agreement changed</h3>
@@ -46,23 +47,8 @@ export function CashAgreementConfirmDialog({ctrl,listing,confirmModal,isSeller,g
   const blockedReason = getOtherTeamEligibilityError(a.buyerTeamCode, a.priceLakh);
 
   const submitConfirm = async () => {
-    const payload = {
-      actorTeamCode: myTeam.code,
-      action: "confirm" as const,
-      expectedPriceLakh: a.priceLakh,
-      expectedRevision: a.id,
-      participantId,
-    };
     if (busy || blockedReason) return;
-    if (
-      await emitWsOrRest(
-        "trade:respond",
-        { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload },
-        () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload),
-      )
-    ) {
-      onClose();
-    }
+    if (await onConfirm(a.id, a.priceLakh)) onClose();
   };
 
   return (
@@ -113,7 +99,7 @@ export function CashAgreementConfirmDialog({ctrl,listing,confirmModal,isSeller,g
           <span>
             {a.sellerConfirmed
               ? "Confirmed"
-              : myTeam.code === listing.sellerTeamCode
+              : teamCode === listing.sellerTeamCode
                 ? "Confirming now"
                 : "Awaiting confirmation"}
           </span>
@@ -135,7 +121,7 @@ export function CashAgreementConfirmDialog({ctrl,listing,confirmModal,isSeller,g
           <span>
             {a.buyerConfirmed
               ? "Confirmed"
-              : myTeam.code === a.buyerTeamCode
+              : teamCode === a.buyerTeamCode
                 ? "Confirming now"
                 : "Awaiting confirmation"}
           </span>

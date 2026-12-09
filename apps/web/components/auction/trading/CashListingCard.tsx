@@ -6,18 +6,15 @@ import { api } from "../../../lib/api";
 import { parseCroreInputToLakh } from "../../../lib/squadUtils";
 import { formatMoney, getTeamMeta } from "../../../lib/teams";
 import type { TransferListing } from "../../../lib/types";
-import { TradeReviewDialog } from "./TradeReviewDialog";
+import { CashPreSubmitDialog } from "./CashPreSubmitDialog";
+import { submitCashReview, confirmCashAgreement, type PreSubmitAction } from "./cashTradeCommands";
 import { CashAgreementConfirmDialog, type CashAgreementConfirmation } from "./CashAgreementConfirmDialog";
 import { getCashTradeTeamMetrics, getCashTradeEligibilityError } from "./cashTradeMetrics";
 import { PlayerAvatar } from "../PlayerAvatar";
 import { TeamLogo } from "../TeamLogo";
 import { listingNeedsUserAction, useTradeContext } from "./useTradeContext";
 
-type PreSubmitAction =
-  | { kind: "buy"; priceLakh: number; expectedRevision: string }
-  | { kind: "offer"; priceLakh: number; note?: string; expectedRevision: string; expectedOfferRevision?: string; isUpdate: boolean }
-  | { kind: "accept"; offerId: string; buyerTeamCode: string; priceLakh: number; expectedRevision: string }
-  | { kind: "accept_counter"; offerId: string; priceLakh: number; expectedRevision: string };
+
 
 export function CashListingCard({
   ctrl,
@@ -696,199 +693,31 @@ export function CashListingCard({
         )}
       </article>
 
-      {preSubmit && myTeam && (() => {
-        const buyerCode = preSubmit.kind === "accept" ? preSubmit.buyerTeamCode : myTeam.code;
-        const bMetrics = getTeamMetrics(buyerCode);
-        const sMetrics = getTeamMetrics(listing.sellerTeamCode);
-        const dialogBlock = getOtherTeamEligibilityError(buyerCode, preSubmit.priceLakh);
-        const title =
-          preSubmit.kind === "buy"
-            ? "REVIEW PURCHASE REQUEST"
-            : preSubmit.kind === "offer"
-              ? preSubmit.isUpdate
-                ? "REVIEW UPDATED OFFER"
-                : "REVIEW CASH OFFER"
-              : preSubmit.kind === "accept"
-                ? "REVIEW OFFER ACCEPTANCE"
-                : "REVIEW COUNTER-OFFER";
-
-        const submitPre = async () => {
-          if (busy || dialogBlock) return;
-          let ok = false;
-          if (preSubmit.kind === "buy") {
-            ok = await emitWsOrRest(
-              "trade:buy",
-              {
-                roomId: normalizedRoomId,
-                listingId: listing.id,
-                buyerTeamCode: myTeam.code,
-                expectedPriceLakh: preSubmit.priceLakh,
-                expectedRevision: preSubmit.expectedRevision,
-                participantId,
-              },
-              () =>
-                api.buyTradeListing(normalizedRoomId, listing.id, {
-                  buyerTeamCode: myTeam.code,
-                  expectedPriceLakh: preSubmit.priceLakh,
-                  expectedRevision: preSubmit.expectedRevision,
-                  participantId,
-                }),
-            );
-          } else if (preSubmit.kind === "offer") {
-            ok = await emitWsOrRest(
-              "trade:offer",
-              {
-                roomId: normalizedRoomId,
-                listingId: listing.id,
-                buyerTeamCode: myTeam.code,
-                offerPriceLakh: preSubmit.priceLakh,
-                expectedRevision: preSubmit.expectedRevision,
-                expectedOfferRevision: preSubmit.expectedOfferRevision,
-                note: preSubmit.note,
-                participantId,
-              },
-              () =>
-                api.submitTradeOffer(normalizedRoomId, listing.id, {
-                  buyerTeamCode: myTeam.code,
-                  offerPriceLakh: preSubmit.priceLakh,
-                  expectedRevision: preSubmit.expectedRevision,
-                  expectedOfferRevision: preSubmit.expectedOfferRevision,
-                  note: preSubmit.note,
-                  participantId,
-                }),
-            );
-            if (ok) {
+      {preSubmit && myTeam && (
+        <CashPreSubmitDialog
+          listing={listing} preSubmit={preSubmit} teamCode={myTeam.code} busy={busy}
+          getTeamMetrics={getTeamMetrics} getOtherTeamEligibilityError={getOtherTeamEligibilityError}
+          onClose={() => setPreSubmit(null)}
+          onSubmit={async () => {
+            const buyerCode = preSubmit.kind === "accept" ? preSubmit.buyerTeamCode : myTeam.code;
+            if (busy || getOtherTeamEligibilityError(buyerCode, preSubmit.priceLakh)) return;
+            const ok = await submitCashReview(ctrl, listing.id, myTeam.code, preSubmit);
+            if (!ok) return;
+            if (preSubmit.kind === "offer") {
               setOfferRevision(null);
               setOfferCroreById({});
               setOfferNoteById({});
             }
-          } else if (preSubmit.kind === "accept") {
-            ok = await emitWsOrRest(
-              "trade:respond",
-              {
-                roomId: normalizedRoomId,
-                listingId: listing.id,
-                offerId: preSubmit.offerId,
-                actorTeamCode: myTeam.code,
-                action: "accept",
-                expectedPriceLakh: preSubmit.priceLakh,
-                expectedRevision: preSubmit.expectedRevision,
-                participantId,
-              },
-              () =>
-                api.respondTradeOffer(normalizedRoomId, listing.id, preSubmit.offerId, {
-                  actorTeamCode: myTeam.code,
-                  action: "accept",
-                  expectedPriceLakh: preSubmit.priceLakh,
-                  expectedRevision: preSubmit.expectedRevision,
-                  participantId,
-                }),
-            );
-          } else if (preSubmit.kind === "accept_counter") {
-            ok = await emitWsOrRest(
-              "trade:respond",
-              {
-                roomId: normalizedRoomId,
-                listingId: listing.id,
-                offerId: preSubmit.offerId,
-                actorTeamCode: myTeam.code,
-                action: "accept_counter",
-                expectedPriceLakh: preSubmit.priceLakh,
-                expectedRevision: preSubmit.expectedRevision,
-                participantId,
-              },
-              () =>
-                api.respondTradeOffer(normalizedRoomId, listing.id, preSubmit.offerId, {
-                  actorTeamCode: myTeam.code,
-                  action: "accept_counter",
-                  expectedPriceLakh: preSubmit.priceLakh,
-                  expectedRevision: preSubmit.expectedRevision,
-                  participantId,
-                }),
-            );
-          }
-          if (ok) setPreSubmit(null);
-        };
-
-        const actingAsSeller = preSubmit.kind === "accept";
-        return (
-          <TradeReviewDialog titleId="cash-presubmit-title" busy={busy} onClose={() => setPreSubmit(null)}>
-            <div className="trade-agreement-title">
-              <span id="cash-presubmit-title">{title}</span>
-              <strong>{formatMoney(preSubmit.priceLakh)}</strong>
-            </div>
-            <p className="trade-review-subtitle">
-              <strong>{listing.playerName}</strong> · {listing.role}
-              {listing.isOverseas ? " · OVERSEAS" : ""} · {listing.sellerTeamCode} → {buyerCode}
-            </p>
-
-            <div className="trade-plain-summary">
-              <div>
-                <small>You give</small>
-                <strong>{actingAsSeller ? listing.playerName : formatMoney(preSubmit.priceLakh)}</strong>
-                <span>{actingAsSeller ? `From ${listing.sellerTeamCode}` : `To ${listing.sellerTeamCode}`}</span>
-              </div>
-              <div>
-                <small>You get</small>
-                <strong>{actingAsSeller ? formatMoney(preSubmit.priceLakh) : listing.playerName}</strong>
-                <span>{actingAsSeller ? `From ${buyerCode}` : `From ${listing.sellerTeamCode}`}</span>
-              </div>
-              <div>
-                <small>Extra money</small>
-                <strong>None</strong>
-                <span>{buyerCode} pays {listing.sellerTeamCode}</span>
-              </div>
-            </div>
-
-            <div className="trade-agreement-grid">
-              <div>
-                <small>Seller · {listing.sellerTeamCode}</small>
-                <strong>
-                  {formatMoney(sMetrics.purse)} → {formatMoney(sMetrics.purse + preSubmit.priceLakh)}
-                </strong>
-                <span>
-                  Squad: {sMetrics.squadCount} → {Math.max(0, sMetrics.squadCount - 1)} / {sMetrics.maxSquadSize}
-                </span>
-                <span>
-                  Overseas: {sMetrics.osCount} → {Math.max(0, sMetrics.osCount - (listing.isOverseas ? 1 : 0))} / {sMetrics.maxOverseas}
-                </span>
-              </div>
-              <div>
-                <small>Buyer · {buyerCode}</small>
-                <strong>
-                  {formatMoney(bMetrics.purse)} → {formatMoney(bMetrics.purse - preSubmit.priceLakh)}
-                </strong>
-                <span>
-                  Squad: {bMetrics.squadCount} → {bMetrics.squadCount + 1} / {bMetrics.maxSquadSize}
-                </span>
-                <span>
-                  Overseas: {bMetrics.osCount} → {bMetrics.osCount + (listing.isOverseas ? 1 : 0)} / {bMetrics.maxOverseas}
-                </span>
-              </div>
-            </div>
-
-            {dialogBlock && <p role="alert">{dialogBlock}</p>}
-
-            <div className="trade-agreement-actions">
-              <button
-                type="button"
-                className="primary-cta"
-                disabled={busy || Boolean(dialogBlock)}
-                onClick={() => void submitPre()}
-              >
-                <Check size={14} /> Confirm &amp; send · {formatMoney(preSubmit.priceLakh)}
-              </button>
-              <button type="button" className="secondary-button" disabled={busy} onClick={() => setPreSubmit(null)}>
-                Back to edit
-              </button>
-            </div>
-          </TradeReviewDialog>
-        );
-      })()}
+            setPreSubmit(null);
+          }}
+        />
+      )}
 
       {confirmModal && (
         <CashAgreementConfirmDialog
-          ctrl={ctrl} listing={listing} confirmModal={confirmModal} isSeller={isSeller}
+          listing={listing} confirmModal={confirmModal} isSeller={isSeller}
+          teamCode={myTeam?.code} busy={busy} teamLookup={teamLookup}
+          onConfirm={(agreementId, priceLakh) => myTeam ? confirmCashAgreement(ctrl, listing.id, myTeam.code, agreementId, priceLakh) : Promise.resolve(false)}
           getTeamMetrics={getTeamMetrics} getOtherTeamEligibilityError={getOtherTeamEligibilityError}
           onClose={() => setConfirmModal(null)}
         />
