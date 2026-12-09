@@ -360,3 +360,18 @@ test("Concurrent trade & swap acceptances prevent double settlement and return c
   assert.equal(after.teams.find((tm) => tm.code === "CSK")!.squad[0].playerId, miPlayer.playerId);
   assert.equal(after.teams.find((tm) => tm.code === "MI")!.squad[0].playerId, cskPlayer.playerId);
 });
+test("A failed durable disband keeps the room available for retry", async (t) => {
+  const repository = new DataRepository();
+  const snapshot = await repository.load();
+  const engine = new AuctionEngine(snapshot);
+  const cache = await createCacheClient("");
+  const supabase = createSupabaseStore("", "");
+  supabase.enabled = true;
+  supabase.disbandRoom = async () => { throw new Error("Database unavailable"); };
+  const coordinator = new RoomCoordinator({ engine, cache, supabase });
+  t.after(async () => { await coordinator.close(); await cache.close(); });
+  engine.createRoom("DBFAIL1", { bidTimerSeconds: 10, startingPurseLakh: 12000, bidIncrementLakh: 20, maxSquadSize: 25, maxOverseasPlayers: 8, isOpenMatchmaking: true });
+  await assert.rejects(coordinator.withRoomMutation("DBFAIL1", () => engine.disbandRoom("DBFAIL1", "Not enough players.")), /Database unavailable/);
+  assert.equal(engine.hasRoom("DBFAIL1"), true);
+  assert.equal(await cache.isRoomDisbanded?.("DBFAIL1"), false);
+});

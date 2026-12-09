@@ -351,12 +351,11 @@ export class RoomCoordinator {
       }
       const prepared = this.deps.engine.prepareGeneralMutation(id, fn as () => T);
       if (prepared.disbandReason) {
-        await this.deps.cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
         if (this.deps.supabase.enabled) {
-          await this.deps.supabase.disbandRoom?.(id).catch((err) => {
-            console.error("Supabase disband tombstone failed:", id, err instanceof Error ? err.message : err);
-          });
+          if (!this.deps.supabase.disbandRoom) throw new Error("Room disband storage is unavailable; retry shortly.");
+          await this.deps.supabase.disbandRoom(id);
         }
+        await this.deps.cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
         this.deps.engine.commitPreparedGeneral(prepared, true);
         return prepared.result;
       }

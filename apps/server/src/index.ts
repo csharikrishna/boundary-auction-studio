@@ -122,7 +122,6 @@ engine.on("disbanded", (roomId: string) => {
   dirty.delete(id);
   lastPersistError.delete(id);
   void cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
-  if (supabase.enabled) void supabase.disbandRoom?.(id).catch(() => undefined);
 });
 engine.on("evict", (roomId: string) => {
   // Residency is independent of durability. Never discard pending writes or a shared
