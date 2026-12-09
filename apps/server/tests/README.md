@@ -30,6 +30,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - roomSchemas.test.ts
 - runtimeOptimization.test.ts
 - scalingAndSecurity.test.ts
+- scopedPoolCache.test.ts
 - tradeMoney.test.ts
 - tradingFinalization.test.ts
 - transfers.test.ts

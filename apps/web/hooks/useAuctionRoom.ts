@@ -8,13 +8,13 @@ import {
   getManagerInitials,
   getTeamSafeMaxLakh,
   type DesktopSection,
-  type QueueCategoryFilter,
   type RoomTab,
 } from "../lib/squadUtils";
 import { formatMoney, getTeamMeta } from "../lib/teams";
-import type { Franchise, Player, RoomPoolResponse, RoomState } from "../lib/types";
+import type { Franchise, Player, RoomState } from "../lib/types";
 import {audioBaseline,auctionCue,type AudioBaseline} from "../lib/auctionAudioEvents";
 import { useAuctionSocket } from "./useAuctionSocket";
+import { usePlayerPool } from "./usePlayerPool";
 import { takeCreatedRoom } from "../lib/roomBootstrap";
 
 export function useAuctionRoom(roomId: string) {
@@ -56,19 +56,6 @@ export function useAuctionRoom(roomId: string) {
   const [chatText, setChatText] = useState("");
   const [expandedTeams, setExpandedTeams] = useState<Record<string, boolean>>({});
   const [squadFilter, setSquadFilter] = useState<"all" | "mine" | "opponents">("all");
-  const [poolStatus, setPoolStatus] = useState<"pending" | "sold" | "unsold" | "all">("pending");
-  const [poolCategory, setPoolCategory] = useState<QueueCategoryFilter>("all");
-  const [poolSearch, setPoolSearch] = useState("");
-  const [poolSet,setPoolSet]=useState("");
-  const [poolOrigin,setPoolOrigin]=useState<"all"|"domestic"|"overseas">("all");
-  const [poolCapped,setPoolCapped]=useState<"all"|"capped"|"uncapped">("all");
-  const [shortlistOnly,setShortlistOnly]=useState(false);
-  const [poolSortBy, setPoolSortBy] = useState<"order" | "base-desc" | "base-asc" | "name" | "matches">("order");
-  const [poolPage, setPoolPage] = useState(0);
-  const [watchlistIds, setWatchlistIds] = useState<string[]>([]);
-  const [poolData, setPoolData] = useState<RoomPoolResponse | null>(null);
-  const [poolLoading, setPoolLoading] = useState(false);
-  const poolRequestRef = useRef(0);
   const [viewerSeatId, setViewerSeatId] = useState("");
   const [tradeDraftPlayerId, setTradeDraftPlayerId] = useState("");
 
@@ -85,10 +72,20 @@ export function useAuctionRoom(roomId: string) {
   useEffect(()=>subscribeAudioState(setAudioReady),[]);
   const loadSequence = useRef(0);
   const prefsReadyRef = useRef(false);
-  const poolCacheRef = useRef<Map<string, { version: number; data: RoomPoolResponse }>>(new Map());
   const preloadedImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
   const showToast = useCallback((msg: string) => setToast(msg), []);
+  const {
+    poolStatus, setPoolStatus, poolCategory, setPoolCategory, poolSearch, setPoolSearch,
+    poolSortBy, setPoolSortBy, poolPage, setPoolPage, watchlistIds, toggleWatchlist,
+    poolData, poolLoading, poolSet, setPoolSet, poolOrigin, setPoolOrigin,
+    poolCapped, setPoolCapped, shortlistOnly, setShortlistOnly, loadRoomPool,
+  } = usePlayerPool({
+    roomId: normalizedRoomId, participantId,
+    enabled: identityReadyRoom === normalizedRoomId && room?.roomId === normalizedRoomId && !requiresPasscode && !disbandedReason,
+    active: activeTab === "pool" || desktopSection === "pool",
+    revision: room?.poolVersion ?? room?.version ?? 0, showToast,
+  });
 
   useEffect(() => {
     if (!toast) return;
@@ -108,14 +105,6 @@ export function useAuctionRoom(roomId: string) {
     const pid = window.localStorage.getItem(pidKey) || "";
     setParticipantId(/^p1\./.test(pid) ? pid : "");
     setIdentityReadyRoom(normalizedRoomId);
-    setWatchlistIds([]);
-    try {
-      const savedWatch = window.localStorage.getItem(`boundary-watchlist-${normalizedRoomId}`);
-      if (savedWatch) {
-        const parsed = JSON.parse(savedWatch);
-        if (Array.isArray(parsed)) setWatchlistIds(parsed.filter((x): x is string => typeof x === "string").slice(0, 100));
-      }
-    } catch { /* ignore storage errors */ }
     prefsReadyRef.current = true;
     return attachAudioUnlockListeners();
   }, [normalizedRoomId]);
@@ -267,55 +256,6 @@ export function useAuctionRoom(roomId: string) {
     };
   }, [connected, normalizedRoomId, Boolean(room), room?.status, applyRoomState, getRoomState]);
 
-  const toggleWatchlist = useCallback(
-    (playerId: string) => {
-      setWatchlistIds((prev) => {
-        const next = prev.includes(playerId) ? prev.filter((id) => id !== playerId) : [playerId, ...prev].slice(0, 100);
-        try {
-          window.localStorage.setItem(`boundary-watchlist-${normalizedRoomId}`, JSON.stringify(next));
-        } catch { /* ignore storage errors */ }
-        return next;
-      });
-    },
-    [normalizedRoomId],
-  );
-
-  const poolRevision = room?.poolVersion ?? room?.version ?? 0;
-  const shortlistKey=shortlistOnly?JSON.stringify(watchlistIds):"";
-  const loadRoomPool = useCallback(async () => {
-    const requestId = ++poolRequestRef.current;
-    const cacheKey = JSON.stringify([normalizedRoomId,poolStatus,poolCategory,poolSearch.trim().toLowerCase(),poolSortBy,poolPage,poolSet,poolOrigin,poolCapped,shortlistOnly?watchlistIds:null]);
-    const roomVer = poolRevision;
-    const hit = poolCacheRef.current.get(cacheKey);
-    if (hit && hit.version === roomVer && roomVer > 0) {
-      poolCacheRef.current.delete(cacheKey);poolCacheRef.current.set(cacheKey,hit);
-      setPoolData(hit.data);
-      setPoolLoading(false);
-      return;
-    }
-    setPoolLoading(true);
-    try {
-      const res = await api.roomPool(normalizedRoomId, {
-        status: poolStatus,
-        category: poolCategory,
-        q: poolSearch.trim(),
-        sortBy: poolSortBy,set:poolSet,origin:poolOrigin,capped:poolCapped,ids:shortlistOnly?watchlistIds:undefined,
-        limit: 24,
-        offset: poolPage * 24,
-      });
-      if(requestId!==poolRequestRef.current)return;
-      if (poolCacheRef.current.size >= 40) {const first=poolCacheRef.current.keys().next().value;if(first!==undefined)poolCacheRef.current.delete(first);}
-      const lastPage=Math.max(0,Math.ceil(res.total/24)-1);
-      if(poolPage>lastPage){setPoolPage(lastPage);return;}
-      poolCacheRef.current.set(cacheKey, { version: roomVer, data: res });
-      if (requestId === poolRequestRef.current) setPoolData(res);
-    } catch (error) {
-      if (requestId === poolRequestRef.current) showToast(error instanceof Error ? error.message : "Pool unavailable.");
-    } finally {
-      if (requestId === poolRequestRef.current) setPoolLoading(false);
-    }
-  }, [normalizedRoomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolRevision, poolSet,poolOrigin,poolCapped,shortlistOnly,shortlistKey,showToast]);
-
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
       playAuctionSound("select", muted);
@@ -353,17 +293,6 @@ export function useAuctionRoom(roomId: string) {
     },
     [muted],
   );
-
-  useEffect(() => {
-    setPoolPage(0);
-  }, [poolStatus, poolCategory, poolSearch,poolSortBy,poolSet,poolOrigin,shortlistOnly]);
-
-  const poolActive = activeTab === "pool" || desktopSection === "pool";
-  useEffect(() => {
-    if (!poolActive) return;
-    const t = window.setTimeout(() => void loadRoomPool(), poolSearch ? 180 : 0);
-    return () => { window.clearTimeout(t); poolRequestRef.current++; };
-  }, [poolActive, loadRoomPool, poolSearch]);
 
   const upcomingPreloadKey = useMemo(
     () =>
