@@ -49,30 +49,32 @@ function MicWave({ stream }: { stream: MediaStream | null }) {
     let ctx: AudioContext | null = null;
     try {
       ctx = new AudioContext();
+      void ctx.resume().catch(() => undefined);
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 128;
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.55;
+      const silence = ctx.createGain();
+      silence.gain.value = 0;
       source.connect(analyser);
-      const data = new Uint8Array(analyser.fftSize);
-      const weights = [0.55, 1, 0.8, 0.45];
+      analyser.connect(silence);
+      silence.connect(ctx.destination);
+      const freq = new Uint8Array(analyser.frequencyBinCount);
+      const bins = [2, 4, 7, 11];
       let last = 0;
       const tick = (now: number) => {
         if (closed) return;
         raf = requestAnimationFrame(tick);
-        if (now - last < 60 || document.hidden) return;
+        if (now - last < 55 || document.hidden) return;
         last = now;
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        const level = Math.min(1, Math.sqrt(sum / data.length) * 6);
+        analyser.getByteFrequencyData(freq);
         bars.current.forEach((el, idx) => {
           if (!el) return;
-          const h = Math.max(3, Math.round(3 + level * 13 * weights[idx]));
+          const raw = (freq[bins[idx]] || 0) / 255;
+          const level = Math.min(1, raw * 1.8);
+          const h = Math.max(3, Math.round(3 + level * 14));
           el.style.height = h + "px";
-          el.style.opacity = level > 0.08 ? "1" : "0.45";
+          el.style.opacity = level > 0.06 ? "1" : "0.45";
         });
       };
       raf = requestAnimationFrame(tick);
