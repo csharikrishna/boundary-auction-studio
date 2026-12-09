@@ -1,21 +1,25 @@
-# Project Status — Boundary Auction Studio (`0.2.1`)
+# Project Status — Boundary Auction Studio
 
-## Implemented & Wired
+<!-- boundary-docs:begin -->
+This is an implementation overview, not a certification of the live deployment. Historical measurements are in the linked reports; check current CI and environment flags independently.
 
-- **Frontend (`apps/web`):** Next.js 16.5 App Router with IPL Royal Blue Light Theme (default) + Obsidian Dark Mode, Desktop 360° Orbital Franchise Ring (`>=1024px`), Mobile Stage-First Arena (`<1024px`), and unified Boundary brand mark & wordmark (`public/brand/`).
-- **Real-Time Auction Engine (`apps/server`):** Express 5 + Socket.IO 4.8.4 with compact `room:bid_tick` delta sync (~320 bytes), authoritative server-side bidding, host-editable timers (5s–60s), AI franchise rivals, 25-player squad cap, and 8-overseas-player limit.
-- **Open Player Trade Desk:** Mid-auction player listing, live asking price editing, offers/counter-offers, and atomic cash-flow settlement.
-- **Player Gallery (`/images`):** Searchable 466-player catalog with role filters (`WK`, `BAT`, `BOWL`, `AR`), **+ Add New Player**, **Edit Data** modal, live room pool sync, and WebP portrait upload/moderation (`/archive` redirects `307` -> `/images`).
-- **On-Device Image Caching (< 50 MB):** 340 compressed WebP portraits (`3.45 MB` total) + stock fallback card served with `public/sw.js` (`CacheFirst`, 600-item soft cap).
-- **Cloud & Persistence Infrastructure:**
-  - `render.yaml`: Render API + managed Key-Value (`boundary-redis`) wired via `REDIS_URL`.
-  - `vercel.json`: Next.js frontend deployment with Service Worker & immutable image headers.
-  - `wrangler.jsonc` + `scripts/cloudflare-cdn-worker.mjs`: Cloudflare Workers Static Assets CDN for `/player-images/*`.
-  - `supabase/migrations/001_auction_studio.sql`: Durable PostgREST sync for `auction_rooms`, `auction_purchases`, and `player_image_overrides`.
-- **Modular Codebase:** All source files kept under 1,000 LOC across clean domain directories.
+| Capability | Current repository implementation |
+| --- | --- |
+| Multiplayer auction | Authoritative server, configurable rules, versioned bid/lot updates, host controls, matchmaking and room lifecycle |
+| Trading | Cash listings, negotiated offers and atomic player swaps with optional cash |
+| AI rivals | Domain-neutral APB-QD decision policy, private seeds, difficulty levels and score-free portfolio planning |
+| Player evidence | Offline preparation pipeline and optional provider contract; verified performance rankings remain pending |
+| Voice | Optional P2P and SFU modes; default-off flags; P2P needs no additional media account |
+| Web UI | Next.js responsive arena, gallery, pool, team/squad views, analytics and trading |
+| Completed auctions | Archive projections, lineups and authorized PDF/XLSX exports |
+| Infrastructure | Redis coordination, durable Supabase storage, cache/edge assets, telemetry and bounded resource usage |
 
-## Validation
+## Limits and operational checks
+- P2P voice cannot guarantee connectivity through restrictive NAT/firewalls or forcibly terminate established malicious direct media. Verify actual device/network behavior before relying on it.
+- AI simulation results measure structural objectives and behavioral diversity, not empirical cricket win probability.
+- Free-tier provider quotas, data rights, production environment and deployment state require separate verification.
+- Source files are modularized by responsibility, not a universal line-count cap.
 
-- `npm run typecheck`: TypeScript check across `@boundary/server` and `@boundary/web`.
-- `npm test`: Server unit tests (`apps/server/tests/*.test.ts`), image helper tests (`scripts/tests/*.test.mjs`), and image manifest verification (`scripts/verify-player-images.mjs`).
-- `npm run build`: Production TypeScript compilation (`@boundary/server`) + Next.js Turbopack build (`@boundary/web`).
+## Verification
+Run the commands in [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md), including `npm run verify:docs`, then verify both exact-head CI workflows. See [architecture](docs/ARCHITECTURE.md), [AI](docs/ADAPTIVE-AUCTION-INTELLIGENCE.md), [voice](docs/VOICE-ENGINE.md), [trading](docs/TRADING-SYSTEM.md) and [documentation index](docs/README.md).
+<!-- boundary-docs:end -->

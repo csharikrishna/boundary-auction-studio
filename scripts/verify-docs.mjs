@@ -49,6 +49,12 @@ for(const p of tracked.filter(p=>p.endsWith(".md")&&!portraitChild(p))){
     if(inventory[1].trimEnd()!==expected)errors.push(p+": stale direct module inventory; update it with tracked files");
   }
 }
+const envDoc=readFileSync(resolve(root,"docs/ENVIRONMENT.md"),"utf8");
+for(const [file,marker] of [[".env.example","root-env"],["apps/web/.env.example","web-env"]]){
+  const keys=[...readFileSync(resolve(root,file),"utf8").matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(m=>m[1]).sort();
+  const actual=envDoc.split("<!-- "+marker+":begin -->")[1]?.split("<!-- "+marker+":end -->")[0]?.trim();
+  if(actual!==keys.map(k=>"- "+k).join("\n"))errors.push("Stale environment inventory: "+file);
+}
 const pkg=JSON.parse(readFileSync(resolve(root,"package.json"),"utf8"));
 for(const name of ["verify:docs","verify:data","typecheck","test","test:load","build"]){
   if(!pkg.scripts?.[name])errors.push("Missing documented npm script: "+name);
