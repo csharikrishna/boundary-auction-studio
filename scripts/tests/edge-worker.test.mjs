@@ -73,3 +73,27 @@ test("image fallback forwards ranges and rejects non-image bodies",async t=>{
   assert.equal(r.status,502);assert.equal(init.headers.Range,"bytes=0-10");assert.equal(init.redirect,"error");
   assert.equal((await worker.fetch(new Request("https://edge.invalid/player-images/README.md"),env,{waitUntil(){}})).status,404);
 });
+
+test("upstream Age reduces freshness and exhausted entries are not stored",async t=>{
+  const stored=new Map();
+  const old=globalThis.caches;
+  globalThis.caches={default:{async match(k){return stored.get(k.url)?.clone()},async put(k,r){stored.set(k.url,r.clone())},async delete(k){return stored.delete(k.url)}}};
+  t.after(()=>{if(old===undefined)delete globalThis.caches;else globalThis.caches=old});
+  let age=55;
+  t.mock.method(globalThis,"fetch",async()=>new Response("{}",{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=60, stale-while-revalidate=20",Age:String(age)}}));
+  const env={API_ORIGIN:"https://origin.invalid"},ctx={waitUntil(){}};
+  const r=await worker.fetch(new Request("https://edge.invalid/edge-api/teams"),env,ctx);
+  assert.ok(Number(r.headers.get("Cache-Control").split("=")[1])<=5);
+  assert.equal(stored.size,1);
+  age=100;
+  const expired=await worker.fetch(new Request("https://edge.invalid/edge-api/dashboard"),env,ctx);
+  assert.equal(expired.headers.get("Cache-Control"),"public, max-age=0");
+  assert.equal(stored.size,1);
+});
+test("image fallback rejects no-cache instead of overriding origin policy",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>new Response("image",{headers:{"Content-Type":"image/webp","Cache-Control":"public, no-cache"}}));
+  const env={API_ORIGIN:"https://origin.invalid",ASSETS:{fetch:async()=>new Response(null,{status:404})}};
+  const r=await worker.fetch(new Request("https://edge.invalid/player-images/player/custom-abcdef1234.webp"),env,{waitUntil(){}});
+  assert.equal(r.status,502);
+  assert.equal(r.headers.get("Cache-Control"),"no-store");
+});
