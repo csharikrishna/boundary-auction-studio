@@ -2,6 +2,7 @@
 from playwright.sync_api import sync_playwright, expect
 from pathlib import Path
 import re
+import time
 root="http://localhost:3000"
 out=Path("release-browser")
 out.mkdir(exist_ok=True)
@@ -20,6 +21,23 @@ packet_check="""async () => {
  }
  return false;
 }"""
+def wait_predicate(page, expression, timeout=20000):
+    # Timer polling via evaluate avoids background-tab requestAnimationFrame
+    # throttling and respects the application's production CSP.
+    deadline=time.monotonic()+timeout/1000
+    while time.monotonic()<deadline:
+        if page.evaluate(expression):
+            return
+        page.wait_for_timeout(200)
+    states=page.evaluate("""async () => Promise.all(window.__voicePCs.map(async pc => ({
+        connection:pc.connectionState, ice:pc.iceConnectionState, signaling:pc.signalingState,
+        directions:pc.getTransceivers().map(t=>({direction:t.direction,current:t.currentDirection})),
+        audio: [...(await pc.getStats().catch(()=>new Map())).values()].filter(s=>s.type==="inbound-rtp"||s.type==="outbound-rtp").map(s=>({type:s.type,packets:s.packetsReceived??s.packetsSent}))
+    })))""")
+    print("Peer connection states:",states,flush=True)
+    print("Voice panel:",page.get_by_role("region",name="Auction voice").inner_text(),flush=True)
+    raise AssertionError("WebRTC predicate did not pass: "+expression)
+
 with sync_playwright() as p:
     browser=p.chromium.launch(args=["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream","--autoplay-policy=no-user-gesture-required"])
     def context():
@@ -49,21 +67,21 @@ with sync_playwright() as p:
     h=join(host);r=join(peer)
     expect(h.get_by_text("Voice peer",exact=True)).to_be_visible()
     host.get_by_role("button",name="Turn microphone on",exact=True).click()
-    peer.wait_for_function(packet_check,timeout=45000)
+    wait_predicate(peer,packet_check,timeout=45000)
     peer.get_by_role("button",name="Turn microphone on",exact=True).click()
-    host.wait_for_function(packet_check,timeout=45000)
-    peer.wait_for_function(packet_check,timeout=45000)
+    wait_predicate(host,packet_check,timeout=45000)
+    wait_predicate(peer,packet_check,timeout=45000)
     for page in (host,peer):
-        page.wait_for_function("() => window.__voicePCs.filter(pc=>pc.connectionState==='connected').length===1",timeout=20000)
+        wait_predicate(page,"() => window.__voicePCs.filter(pc=>pc.connectionState==='connected').length===1")
     for page in (host,peer):
-        page.wait_for_function(packet_check,timeout=20000)
+        wait_predicate(page,packet_check)
     print("Actual two-way RTP verified in Chromium.")
     host.screenshot(path=str(out/"direct-voice-two-way.png"))
     peer.get_by_role("button",name="Turn voice speaker off",exact=True).click()
-    peer.wait_for_function("""() => [...document.querySelectorAll('audio')].filter(a=>a.srcObject instanceof MediaStream).every(a=>a.muted)""",timeout=10000)
+    wait_predicate(peer,"""() => [...document.querySelectorAll('audio')].filter(a=>a.srcObject instanceof MediaStream).every(a=>a.muted)""",timeout=10000)
     host.get_by_role("button",name="Turn microphone off",exact=True).click()
     peer.get_by_role("button",name="Turn microphone off",exact=True).click()
     for page in (host,peer):
-        page.wait_for_function("() => window.__voicePCs.every(pc=>pc.connectionState==='closed')",timeout=20000)
+        wait_predicate(page,"() => window.__voicePCs.every(pc=>pc.connectionState==='closed')")
     print("Direct WebRTC: real browser RTP received in both directions; one active PC per client; mic-off closes media.")
     browser.close()
