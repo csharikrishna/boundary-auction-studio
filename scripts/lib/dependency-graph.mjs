@@ -129,8 +129,8 @@ export function createWorkspaceResolver(root, modules, tracked) {
     if (specifier.startsWith(".")) {
       const asset = posix.normalize(posix.join(posix.dirname(importer), specifier));
       // Styles/assets are allowed only if they exist in the tracked tree.
-      if (tracked.has(asset) && !/\\.(?:[cm]?[jt]sx?)$/i.test(asset)) return {};
-      if (relative && tracked.has(relative) && /\\.d\\.[cm]?ts$/.test(relative)) return {};
+      if (tracked.has(asset) && !/\.(?:[cm]?[jt]sx?)$/i.test(asset)) return {};
+      if (relative && tracked.has(relative) && /\.d\.[cm]?ts$/.test(relative)) return {};
       return { error: "unresolved local runtime import " + specifier };
     }
     // Bare external specifiers (including Node built-ins) are not internal edges.
