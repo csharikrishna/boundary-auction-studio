@@ -48,7 +48,7 @@ export class RoomCoordinator {
       cache: CacheClient;
       supabase: SupabaseStore;
       instanceId?: string;
-      canMutate?:()=>boolean;
+      canMutate?:(roomId: string)=>boolean;
       canEvict?: (roomId: string) => boolean;
       onAuditEvent?: (event: EngineAuditEvent) => void;
     },
@@ -228,20 +228,20 @@ export class RoomCoordinator {
     fn: () => Promise<T> | T,
     opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; recover?:()=>Promise<PersistedRoomSnapshot|null>; authorize?:()=>Promise<void> },
   ): Promise<T> {
-    if(!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+    const id = roomId.trim().toUpperCase();
+    if(!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate(id)) throw new Error("Storage backlog; mutations temporarily unavailable.");
     if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
     if(this.draining) throw new Error("Server is restarting; retry shortly.");
-    const id = roomId.trim().toUpperCase();
     if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
     const queued = this.queuedByRoom.get(id) ?? 0;
-    if (queued >= this.maxQueuedPerRoom || this.queuedMutations >= this.maxQueuedTotal) {
+    if (queued >= this.maxQueuedPerRoom + (opts?.readOnly ? 4 : 0) || this.queuedMutations >= this.maxQueuedTotal + (opts?.readOnly ? 32 : 0)) {
       throw new Error("Server is busy; wait for current actions to complete.");
     }
     this.queuedByRoom.set(id, queued + 1);
     this.queuedMutations++;
     const prev = this.localChains.get(id) || Promise.resolve();
     const task = prev.catch(() => undefined).then(() => {
-      if (!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+      if (!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate(id)) throw new Error("Storage backlog; mutations temporarily unavailable.");
       return this.runLockedMutation(id, fn, opts);
     });
     this.localChains.set(id, task);
