@@ -5,7 +5,7 @@
 
 Cash and player-swap presentation.
 
-CashListingCard, CashMarket, ListingComposer, SwapMarketplace, review and history components share useTradeContext. Preserve offer revisions, confirmation and server error handling.
+CashListingCard, CashMarket, ListingComposer, SwapMarketplace, review and history components share useTradeContext. CashAgreementConfirmDialog owns the second confirmation UI; cashTradeMetrics computes visible purse and squad impact without replacing server validation. Preserve offer revisions, confirmation and server error handling.
 
 See [repository architecture](../../../../../docs/ARCHITECTURE.md) and [agent instructions](../../../../../AGENTS.md).
 
@@ -13,6 +13,7 @@ See [repository architecture](../../../../../docs/ARCHITECTURE.md) and [agent in
 ## Direct module inventory
 
 <!-- module-inventory:begin -->
+- CashAgreementConfirmDialog.tsx
 - CashListingCard.tsx
 - CashMarket.tsx
 - ListingComposer.tsx
@@ -20,6 +21,7 @@ See [repository architecture](../../../../../docs/ARCHITECTURE.md) and [agent in
 - SwapMarketplace.tsx
 - TradeHistoryPanel.tsx
 - TradeReviewDialog.tsx
+- cashTradeMetrics.ts
 - useTradeContext.ts
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->

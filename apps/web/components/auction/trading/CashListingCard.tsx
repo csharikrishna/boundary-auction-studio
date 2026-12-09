@@ -7,6 +7,8 @@ import { parseCroreInputToLakh } from "../../../lib/squadUtils";
 import { formatMoney, getTeamMeta } from "../../../lib/teams";
 import type { TransferListing } from "../../../lib/types";
 import { TradeReviewDialog } from "./TradeReviewDialog";
+import { CashAgreementConfirmDialog, type CashAgreementConfirmation } from "./CashAgreementConfirmDialog";
+import { getCashTradeTeamMetrics, getCashTradeEligibilityError } from "./cashTradeMetrics";
 import { PlayerAvatar } from "../PlayerAvatar";
 import { TeamLogo } from "../TeamLogo";
 import { listingNeedsUserAction, useTradeContext } from "./useTradeContext";
@@ -35,7 +37,7 @@ export function CashListingCard({
   const [askRevision, setAskRevision] = useState<string | null>(null);
   const [offerRevision, setOfferRevision] = useState<{ listing: string; offer?: string } | null>(null);
   const [preSubmit, setPreSubmit] = useState<PreSubmitAction | null>(null);
-  const [confirmModal, setConfirmModal] = useState<{ listingId: string; agreementId: string; priceLakh: number } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<CashAgreementConfirmation | null>(null);
   const offerInputRef = useRef<HTMLInputElement>(null);
 
   if (!room) return null;
@@ -94,41 +96,9 @@ export function CashListingCard({
         ? "Enter a valid price (₹0.20–500 Cr)"
         : getBuyerEligibilityError(parsedOfferLakh);
 
-  const getTeamMetrics = (teamCode: string) => {
-    const t = teamLookup.get(teamCode);
-    const lot =
-      room.status === "active" && room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === teamCode
-        ? room.currentAuction
-        : null;
-    const purse = t?.purseLakh ?? 0;
-    const reserved = lot?.currentBidLakh ?? 0;
-    const squadCount = t?.squad.length ?? 0;
-    const osCount = t?.squad.filter((p) => p.isOverseas).length ?? 0;
-    return {
-      team: t,
-      purse,
-      reserved,
-      available: purse - reserved,
-      squadCount,
-      maxSquadSize: t?.maxSquadSize ?? 25,
-      osCount,
-      maxOverseas: t?.maxOverseasPlayers ?? 8,
-      hasLiveLot: Boolean(lot),
-      liveLotOs: Boolean(lot?.player.isOverseas),
-    };
-  };
-
-  const getOtherTeamEligibilityError = (buyerCode: string, priceLakh: number): string => {
-    if (!isTradeWindow) return "Trade window closed";
-    const s = getTeamMetrics(listing.sellerTeamCode);
-    const b = getTeamMetrics(buyerCode);
-    if (!s.team || !b.team) return "Team unavailable";
-    if (!s.team.squad.some((p) => p.playerId === listing.playerId)) return "Player already committed or moved";
-    if (b.available < priceLakh) return `${buyerCode} has insufficient purse (${formatMoney(b.available)} available)`;
-    if (b.squadCount + Number(b.hasLiveLot) >= b.maxSquadSize) return `${buyerCode} squad limit reached`;
-    if (listing.isOverseas && b.osCount + Number(b.liveLotOs) >= b.maxOverseas) return `${buyerCode} overseas limit reached`;
-    return "";
-  };
+  const getTeamMetrics = (teamCode:string) => getCashTradeTeamMetrics(room,teamLookup,teamCode);
+  const getOtherTeamEligibilityError = (buyerCode:string,priceLakh:number) =>
+    getCashTradeEligibilityError(listing,isTradeWindow,getTeamMetrics,buyerCode,priceLakh);
 
   return (
     <>
@@ -916,146 +886,13 @@ export function CashListingCard({
         );
       })()}
 
-      {confirmModal &&
-        (() => {
-          const selected =
-            listing.id === confirmModal.listingId && listing.agreement?.id === confirmModal.agreementId ? listing : null;
-          const a = selected?.agreement;
-          if (!selected || !a || !myTeam || a.priceLakh !== confirmModal.priceLakh) {
-            return (
-              <TradeReviewDialog titleId="stale-trade" busy={busy} onClose={() => setConfirmModal(null)}>
-                <h3 id="stale-trade">Agreement changed</h3>
-                <p>This offer is stale or was updated. Close and review the latest terms before confirming.</p>
-                <div className="trade-agreement-actions">
-                  <button type="button" className="secondary-button" onClick={() => setConfirmModal(null)}>
-                    Close
-                  </button>
-                </div>
-              </TradeReviewDialog>
-            );
-          }
-
-          const seller = teamLookup.get(listing.sellerTeamCode);
-          const buyer = teamLookup.get(a.buyerTeamCode);
-          const sMetrics = getTeamMetrics(listing.sellerTeamCode);
-          const bMetrics = getTeamMetrics(a.buyerTeamCode);
-          const blockedReason = getOtherTeamEligibilityError(a.buyerTeamCode, a.priceLakh);
-
-          const submitConfirm = async () => {
-            const payload = {
-              actorTeamCode: myTeam.code,
-              action: "confirm" as const,
-              expectedPriceLakh: a.priceLakh,
-              expectedRevision: a.id,
-              participantId,
-            };
-            if (busy || blockedReason) return;
-            if (
-              await emitWsOrRest(
-                "trade:respond",
-                { roomId: normalizedRoomId, listingId: listing.id, offerId: a.id, ...payload },
-                () => api.respondTradeOffer(normalizedRoomId, listing.id, a.id, payload),
-              )
-            ) {
-              setConfirmModal(null);
-            }
-          };
-
-          return (
-            <TradeReviewDialog titleId="trade-confirm-title" busy={busy} onClose={() => setConfirmModal(null)}>
-              <div className="trade-agreement-title">
-                <span id="trade-confirm-title">CONFIRM FINAL TRADE AGREEMENT</span>
-                <strong>{formatMoney(a.priceLakh)}</strong>
-              </div>
-              <p className="trade-review-subtitle">
-                <strong>{listing.playerName}</strong> · {listing.role}
-                {listing.isOverseas ? " · OVERSEAS" : ""} · {listing.sellerTeamCode} → {a.buyerTeamCode}
-              </p>
-
-              <div className="trade-plain-summary">
-                <div>
-                  <small>You give</small>
-                  <strong>{isSeller ? listing.playerName : formatMoney(a.priceLakh)}</strong>
-                  <span>{isSeller ? `From ${listing.sellerTeamCode}` : `To ${listing.sellerTeamCode}`}</span>
-                </div>
-                <div>
-                  <small>You get</small>
-                  <strong>{isSeller ? formatMoney(a.priceLakh) : listing.playerName}</strong>
-                  <span>{isSeller ? `From ${a.buyerTeamCode}` : `From ${listing.sellerTeamCode}`}</span>
-                </div>
-                <div>
-                  <small>Extra money</small>
-                  <strong>None</strong>
-                  <span>{a.buyerTeamCode} pays {listing.sellerTeamCode}</span>
-                </div>
-              </div>
-
-              <div className="trade-agreement-grid">
-                <div>
-                  <small>
-                    Seller · {listing.sellerTeamCode}
-                    {seller?.ownerName ? ` (${seller.ownerName})` : ""}
-                  </small>
-                  <strong>
-                    {formatMoney(sMetrics.purse)} → {formatMoney(sMetrics.purse + a.priceLakh)}
-                  </strong>
-                  <span>
-                    Squad: {sMetrics.squadCount} → {Math.max(0, sMetrics.squadCount - 1)} / {sMetrics.maxSquadSize}
-                  </span>
-                  <span>
-                    Overseas: {sMetrics.osCount} → {Math.max(0, sMetrics.osCount - (listing.isOverseas ? 1 : 0))} /{" "}
-                    {sMetrics.maxOverseas}
-                  </span>
-                  <span>
-                    {a.sellerConfirmed
-                      ? "Confirmed"
-                      : myTeam.code === listing.sellerTeamCode
-                        ? "Confirming now"
-                        : "Awaiting confirmation"}
-                  </span>
-                </div>
-                <div>
-                  <small>
-                    Buyer · {a.buyerTeamCode}
-                    {buyer?.ownerName ? ` (${buyer.ownerName})` : ""}
-                  </small>
-                  <strong>
-                    {formatMoney(bMetrics.purse)} → {formatMoney(bMetrics.purse - a.priceLakh)}
-                  </strong>
-                  <span>
-                    Squad: {bMetrics.squadCount} → {bMetrics.squadCount + 1} / {bMetrics.maxSquadSize}
-                  </span>
-                  <span>
-                    Overseas: {bMetrics.osCount} → {bMetrics.osCount + (listing.isOverseas ? 1 : 0)} / {bMetrics.maxOverseas}
-                  </span>
-                  <span>
-                    {a.buyerConfirmed
-                      ? "Confirmed"
-                      : myTeam.code === a.buyerTeamCode
-                        ? "Confirming now"
-                        : "Awaiting confirmation"}
-                  </span>
-                </div>
-              </div>
-
-              {blockedReason && <p role="alert">{blockedReason}</p>}
-
-              <div className="trade-agreement-actions">
-                <button
-                  type="button"
-                  className="primary-cta"
-                  disabled={busy || Boolean(blockedReason)}
-                  onClick={() => void submitConfirm()}
-                >
-                  <Check size={14} /> Confirm Final Trade ({formatMoney(a.priceLakh)})
-                </button>
-                <button type="button" className="secondary-button" disabled={busy} onClick={() => setConfirmModal(null)}>
-                  Cancel
-                </button>
-              </div>
-            </TradeReviewDialog>
-          );
-        })()}
+      {confirmModal && (
+        <CashAgreementConfirmDialog
+          ctrl={ctrl} listing={listing} confirmModal={confirmModal} isSeller={isSeller}
+          getTeamMetrics={getTeamMetrics} getOtherTeamEligibilityError={getOtherTeamEligibilityError}
+          onClose={() => setConfirmModal(null)}
+        />
+      )}
     </>
   );
 }
