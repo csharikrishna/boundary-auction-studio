@@ -91,7 +91,10 @@ test("Supabase store disables cleanly when credentials are unset and engine rest
 
   const engineB = new AuctionEngine(snapshot);
   assert.equal(engineB.hasRoom("COLD1"), false);
-  engineB.hydrateRoomSnapshot(exported);
+  const candidate = engineB.prepareRecoverySnapshot(exported, [], true);
+  assert.equal(candidate.state.version, (exported.state.version ?? 0) + 1);
+  assert.equal(engineB.hasRoom("COLD1"), false);
+  engineB.hydrateRoomSnapshot(candidate);
   assert.equal(engineB.hasRoom("COLD1"), true);
   const restored = engineB.getState("COLD1");
   assert.equal(restored.currentAuction?.highestTeamCode, "CSK");
