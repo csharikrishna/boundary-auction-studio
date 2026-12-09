@@ -20,8 +20,9 @@ for(const p of ["AGENTS.md","CONTRIBUTING.md","apps/server/AGENTS.md","apps/web/
   if(!trackedSet.has(p))errors.push("Missing agent/contribution guide: "+p);
 }
 const start="<!-- boundary-docs:begin -->",end="<!-- boundary-docs:end -->";
+const readUtf8 = p => readFileSync(resolve(root, p), "utf8").replace(/\r\n/g, "\n");
 for(const p of tracked.filter(p=>p.endsWith(".md")&&!portraitChild(p))){
-  const source=readFileSync(resolve(root,p),"utf8");
+  const source=readUtf8(p);
   if(!source.includes(start))continue;
   const body=source.split(start)[1]?.split(end)[0];
   if(body===undefined||!source.includes(end)){errors.push("Invalid managed section: "+p);continue;}
@@ -49,9 +50,9 @@ for(const p of tracked.filter(p=>p.endsWith(".md")&&!portraitChild(p))){
     if(inventory[1].trimEnd()!==expected)errors.push(p+": stale direct module inventory; update it with tracked files");
   }
 }
-const envDoc=readFileSync(resolve(root,"docs/ENVIRONMENT.md"),"utf8");
+const envDoc=readUtf8("docs/ENVIRONMENT.md");
 for(const [file,marker] of [[".env.example","root-env"],["apps/web/.env.example","web-env"]]){
-  const keys=[...readFileSync(resolve(root,file),"utf8").matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(m=>m[1]).sort();
+  const keys=[...readUtf8(file).matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(m=>m[1]).sort();
   const actual=envDoc.split("<!-- "+marker+":begin -->")[1]?.split("<!-- "+marker+":end -->")[0]?.trim();
   if(actual!==keys.map(k=>"- "+k).join("\n"))errors.push("Stale environment inventory: "+file);
 }

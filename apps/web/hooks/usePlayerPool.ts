@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../lib/api";
+import { ApiError, api } from "../lib/api";
 import type { QueueCategoryFilter } from "../lib/squadUtils";
 import type { RoomPoolResponse } from "../lib/types";
-import { ScopedPoolCache, poolCredentialScope } from "../lib/scopedPoolCache";
+import { ScopedPoolCache, buildPoolScope, poolCredentialScope, selectVisiblePoolData } from "../lib/scopedPoolCache";
 
 interface PlayerPoolOptions {
   roomId: string;
@@ -13,6 +13,10 @@ interface PlayerPoolOptions {
   active: boolean;
   revision: number;
   showToast(message: string): void;
+}
+
+function readCredentialScope(roomId: string): string {
+  return typeof window !== "undefined" ? poolCredentialScope(roomId, window.localStorage, window.sessionStorage) : "";
 }
 
 /** Owns pool filters, pagination, shortlist, cache and request lifecycle. */
@@ -30,9 +34,9 @@ export function usePlayerPool({ roomId, participantId, enabled, active, revision
   const [result, setResult] = useState<{ scope: string; data: RoomPoolResponse } | null>(null);
   const [poolLoading, setPoolLoading] = useState(false);
   const requests = useRef(new ScopedPoolCache<RoomPoolResponse>());
-  const identityScope = JSON.stringify([roomId, participantId, enabled]);
-  const scopeRef = useRef(identityScope);
-  scopeRef.current = identityScope;
+  const activeScope = buildPoolScope(roomId, participantId, enabled, readCredentialScope(roomId));
+  const scopeRef = useRef(activeScope);
+  scopeRef.current = activeScope;
 
   useEffect(() => {
     setWatchlistIds([]);
@@ -54,16 +58,16 @@ export function usePlayerPool({ roomId, participantId, enabled, active, revision
   const shortlistKey = shortlistOnly ? JSON.stringify(watchlistIds) : "";
   const loadRoomPool = useCallback(async () => {
     if (!enabled) return;
-    const credentials = () => poolCredentialScope(roomId, window.localStorage, window.sessionStorage);
-    const scope = JSON.stringify([identityScope, credentials()]);
-    const request = requests.current.begin(scope);
+    const requestScope = buildPoolScope(roomId, participantId, enabled, readCredentialScope(roomId));
+    const request = requests.current.begin(requestScope);
     const key = JSON.stringify([poolStatus, poolCategory, poolSearch.trim().toLowerCase(), poolSortBy, poolPage, poolSet, poolOrigin, poolCapped, shortlistKey]);
-    const current = () => scopeRef.current === identityScope &&
-      scope === JSON.stringify([identityScope, credentials()]) &&
+    const current = () =>
+      buildPoolScope(roomId, participantId, enabled, readCredentialScope(roomId)) === requestScope &&
+      scopeRef.current === requestScope &&
       requests.current.isCurrent(request);
     const hit = requests.current.get(request, key, revision);
     if (hit) {
-      setResult({ scope: identityScope, data: hit });
+      setResult({ scope: requestScope, data: hit });
       setPoolLoading(false);
       return;
     }
@@ -79,13 +83,18 @@ export function usePlayerPool({ roomId, participantId, enabled, active, revision
       const lastPage = Math.max(0, Math.ceil(response.total / 24) - 1);
       if (poolPage > lastPage) { setPoolPage(lastPage); return; }
       requests.current.put(request, key, revision, response);
-      setResult({ scope: identityScope, data: response });
+      setResult({ scope: requestScope, data: response });
     } catch (error) {
-      if (current()) showToast(error instanceof Error ? error.message : "Pool unavailable.");
+      if (current()) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 404)) {
+          setResult(null);
+        }
+        showToast(error instanceof Error ? error.message : "Pool unavailable.");
+      }
     } finally {
       if (current()) setPoolLoading(false);
     }
-  }, [roomId, enabled, identityScope, revision, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolSet, poolOrigin, poolCapped, shortlistOnly, shortlistKey, showToast]);
+  }, [roomId, participantId, enabled, activeScope, revision, poolStatus, poolCategory, poolSearch, poolSortBy, poolPage, poolSet, poolOrigin, poolCapped, shortlistOnly, shortlistKey, showToast]);
 
   useEffect(() => { setPoolPage(0); }, [roomId, poolStatus, poolCategory, poolSearch, poolSortBy, poolSet, poolOrigin, poolCapped, shortlistOnly, shortlistKey]);
   useEffect(() => {
@@ -100,7 +109,7 @@ export function usePlayerPool({ roomId, participantId, enabled, active, revision
     poolStatus, setPoolStatus, poolCategory, setPoolCategory, poolSearch, setPoolSearch,
     poolSortBy, setPoolSortBy, poolPage, setPoolPage, poolSet, setPoolSet,
     poolOrigin, setPoolOrigin, poolCapped, setPoolCapped, shortlistOnly, setShortlistOnly,
-    watchlistIds, toggleWatchlist, poolData: enabled && result?.scope === identityScope ? result.data : null,
+    watchlistIds, toggleWatchlist, poolData: selectVisiblePoolData(enabled, activeScope, result),
     poolLoading, loadRoomPool,
   };
 }

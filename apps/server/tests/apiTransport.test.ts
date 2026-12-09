@@ -72,3 +72,44 @@ test("GET retry retains the original authorization despite a browser session cha
   assert.equal((await request<{actor:string}>("/api/rooms/RETRYQA")).actor,"original");
   assert.deepEqual(actors,["original","original"]);
 });
+
+test("room access token change or revocation does not reuse conditional pool ETag when participant stays identical", async (t) => {
+  const previous = globalThis.fetch;
+  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  let accessToken: string | null = "access-A";
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: {
+      location: { protocol: "http:", hostname: "localhost" },
+      localStorage: { getItem: () => "pid-fixed" },
+      sessionStorage: { getItem: () => accessToken },
+    },
+  });
+  t.after(() => {
+    globalThis.fetch = previous;
+    if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  const sentHeaders: Headers[] = [];
+  globalThis.fetch = async (_input, init) => {
+    const h = new Headers(init?.headers);
+    sentHeaders.push(h);
+    if (h.get("If-None-Match") === '"pool-tag-A"') return new Response(null, { status: 304 });
+    return new Response(JSON.stringify({ access: h.get("x-room-access") || null }), {
+      status: 200,
+      headers: { ETag: h.get("x-room-access") === "access-A" ? '"pool-tag-A"' : '"pool-tag-other"' },
+    });
+  };
+  const poolPath = "/api/rooms/POOLTOK/pool?status=pending";
+  assert.equal((await request<{ access: string | null }>(poolPath)).access, "access-A");
+  assert.equal((await request<{ access: string | null }>(poolPath)).access, "access-A");
+  assert.equal(sentHeaders[1].get("If-None-Match"), '"pool-tag-A"');
+
+  accessToken = "access-B";
+  assert.equal((await request<{ access: string | null }>(poolPath)).access, "access-B");
+  assert.equal(sentHeaders[2].get("If-None-Match"), null);
+
+  accessToken = null;
+  assert.equal((await request<{ access: string | null }>(poolPath)).access, null);
+  assert.equal(sentHeaders[3].get("If-None-Match"), null);
+});

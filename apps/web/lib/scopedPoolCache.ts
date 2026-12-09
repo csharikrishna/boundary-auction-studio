@@ -52,3 +52,20 @@ export function poolCredentialScope(roomId: string, local: Pick<Storage, "getIte
     return "";
   }
 }
+
+export function buildPoolScope(
+  roomId: string,
+  participantId: string,
+  enabled: boolean,
+  credentialScope: string,
+): string {
+  return JSON.stringify([roomId, participantId, enabled, credentialScope]);
+}
+
+export function selectVisiblePoolData<T>(
+  enabled: boolean,
+  activeScope: string,
+  result: { scope: string; data: T } | null,
+): T | null {
+  return enabled && result && result.scope === activeScope ? result.data : null;
+}
