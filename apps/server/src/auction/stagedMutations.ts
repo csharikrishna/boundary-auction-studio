@@ -47,6 +47,7 @@ export function runPreparedBidMutation<T>(
 ): PreparedBid<T> {
   const previousTotal = maps.totalBidsByRoom.get(id);
   const previousAi = maps.aiNextActionAt.get(id);
+  const previousAiStep = maps.aiStepStartedAt.get(id);
   const previousActivity = maps.lastActivityAt.get(id);
   const staged: RoomState = {
     ...original,
@@ -81,6 +82,7 @@ export function runPreparedBidMutation<T>(
     maps.rooms.set(id, original);
     if (previousTotal === undefined) maps.totalBidsByRoom.delete(id); else maps.totalBidsByRoom.set(id, previousTotal);
     if (previousAi === undefined) maps.aiNextActionAt.delete(id); else maps.aiNextActionAt.set(id, previousAi);
+    if (previousAiStep === undefined) maps.aiStepStartedAt.delete(id); else maps.aiStepStartedAt.set(id, previousAiStep);
     if (previousActivity === undefined) maps.lastActivityAt.delete(id); else maps.lastActivityAt.set(id, previousActivity);
   }
 }
@@ -142,6 +144,7 @@ export function runPreparedGeneralMutation<T>(
       stagedQueue: maps.queues.get(id),
       stagedAiStrategySeed: maps.aiStrategySeeds.get(id),
       stagedAiNextActionAt: maps.aiNextActionAt.get(id),
+      stagedAiStepStartedAt: maps.aiStepStartedAt.get(id),
       stagedLastActivityAt: maps.lastActivityAt.get(id),
       stagedLastDisconnectAt: maps.lastDisconnectAt.get(id),
       stagedRoomCreatedAt: maps.roomCreatedAt.get(id),
@@ -180,7 +183,7 @@ export function applyCommittedBid<T>(
   maps.totalBidsByRoom.set(id, prepared.snapshot.totalBids);
   if (prepared.aiNextActionAt === undefined) maps.aiNextActionAt.delete(id);
   else maps.aiNextActionAt.set(id, prepared.aiNextActionAt);
-  touchRoom(id);
+  if (!prepared.isSystemActor) touchRoom(id);
   for (const event of prepared.events) emit("auditEvent", event);
   emit("bidTick", id, prepared.delta);
   emit("persist", id, prepared.snapshot, true);

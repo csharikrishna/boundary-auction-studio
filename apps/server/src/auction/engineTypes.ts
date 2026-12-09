@@ -27,6 +27,7 @@ export interface PersistedRoomSnapshot {
   totalBids: number;
   queue?: Player[];
   aiStrategySeed?: number;
+  aiPolicyVersion?: number;
   /** Deprecated snapshot field; never interpreted as player ability. */
   aiValuation?: number;
   passcodeHash?: string;
@@ -49,6 +50,7 @@ export interface PreparedBid<T> {
   delta: BidTickDelta;
   events: EngineAuditEvent[];
   aiNextActionAt: number | undefined;
+  isSystemActor?: boolean;
 }
 
 export interface PreparedGeneral<T> {
@@ -63,6 +65,7 @@ export interface PreparedGeneral<T> {
   stagedQueue?: Player[];
   stagedAiStrategySeed?: number;
   stagedAiNextActionAt?: number;
+  stagedAiStepStartedAt?: number;
   stagedLastActivityAt?: number;
   stagedLastDisconnectAt?: number;
   stagedRoomCreatedAt?: number;

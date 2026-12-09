@@ -295,7 +295,11 @@ export function SettingsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
         </div>
         <div>
           <span>AI Rivals</span>
-          <strong>{room.settings.aiBotsEnabled ? "Enabled" : "Disabled"}</strong>
+          <strong>
+            {room.settings.aiBotsEnabled
+              ? `Enabled · ${room.settings.aiDifficulty === "elite" ? "Elite" : room.settings.aiDifficulty === "beginner" ? "Beginner" : "Pro"}`
+              : "Disabled"}
+          </strong>
         </div>
         <div>
           <span>Squad / Overseas Cap</span>

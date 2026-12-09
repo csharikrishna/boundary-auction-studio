@@ -30,6 +30,9 @@ export function normalizeRoomSettings(normalizedId: string, settings: RoomSettin
     bidIncrementMode: settings.bidIncrementMode || "fixed",
     autoAdvanceSeconds: settings.autoAdvanceSeconds ?? 0,
     aiBotsEnabled: Boolean(settings.aiBotsEnabled),
+    ...(settings.aiDifficulty === "beginner" || settings.aiDifficulty === "pro" || settings.aiDifficulty === "elite"
+      ? { aiDifficulty: settings.aiDifficulty }
+      : {}),
     isPrivate: Boolean(settings.isPrivate),
     isOpenMatchmaking: Boolean(settings.isOpenMatchmaking) && !Boolean(settings.isPrivate) && !Boolean(settings.isTestRoom) && normalizedId !== "TEST" && normalizedId !== "STARTER",
     isTestRoom: Boolean(settings.isTestRoom) || normalizedId === "TEST",
@@ -85,25 +88,28 @@ export function openLotIntoState(
   enrichPlayer: (player: Player) => Player,
   aiStrategySeeds: Map<string, number>,
   aiNextActionAt: Map<string, number>,
+  aiStepStartedAt?: Map<string, number>,
 ): boolean {
   const rawPlayer = queue[state.currentPlayerIndex];
   if (!rawPlayer) return false;
   const player = enrichPlayer(rawPlayer);
   state.upcomingPlayers = queue.slice(state.currentPlayerIndex + 1, state.currentPlayerIndex + 9).map((p) => enrichPlayer(p));
+  const now = Date.now();
   const auction: CurrentAuction = {
     player,
     status: "active",
     currentBidLakh: player.basePrice,
     highestTeamCode: null,
     bidCount: 0,
-    deadlineAt: Date.now() + state.settings.bidTimerSeconds * 1000,
+    deadlineAt: now + state.settings.bidTimerSeconds * 1000,
   };
   auction.nextBidLakh = computeNextBidLakh(auction, state.settings);
   state.currentAuction = auction;
 
   if (state.settings.aiBotsEnabled) {
     if (!aiStrategySeeds.has(state.roomId)) aiStrategySeeds.set(state.roomId, randomInt(0, 2**32));
-    aiNextActionAt.set(state.roomId, Date.now() + 250);
+    aiStepStartedAt?.set(state.roomId, now);
+    aiNextActionAt.set(state.roomId, now + 250);
   }
   return true;
 }

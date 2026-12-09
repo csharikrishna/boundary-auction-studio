@@ -11,6 +11,7 @@ export interface RoomMapSet {
   totalBidsByRoom: Map<string, number>;
   aiStrategySeeds: Map<string, number>;
   aiNextActionAt: Map<string, number>;
+  aiStepStartedAt: Map<string, number>;
   lastActivityAt: Map<string, number>;
   lastDisconnectAt: Map<string, number>;
   roomCreatedAt: Map<string, number>;
@@ -27,6 +28,7 @@ export interface RoomSnapshotCapture {
   prevQueue?: Player[];
   prevAiSeed?: number;
   prevAiNext?: number;
+  prevAiStepStart?: number;
   prevActivity?: number;
   prevDisconnect?: number;
   prevCreated?: number;
@@ -49,6 +51,7 @@ export function captureAndCloneRoomMaps(maps: RoomMapSet, id: string): RoomSnaps
     prevQueue: maps.queues.get(id),
     prevAiSeed: maps.aiStrategySeeds.get(id),
     prevAiNext: maps.aiNextActionAt.get(id),
+    prevAiStepStart: maps.aiStepStartedAt.get(id),
     prevActivity: maps.lastActivityAt.get(id),
     prevDisconnect: maps.lastDisconnectAt.get(id),
     prevCreated: maps.roomCreatedAt.get(id),
@@ -73,6 +76,7 @@ export function restoreCapturedRoomMaps(maps: RoomMapSet, id: string, cap: RoomS
     if (cap.prevQueue === undefined) maps.queues.delete(id); else maps.queues.set(id, cap.prevQueue);
     if (cap.prevAiSeed === undefined) maps.aiStrategySeeds.delete(id); else maps.aiStrategySeeds.set(id, cap.prevAiSeed);
     if (cap.prevAiNext === undefined) maps.aiNextActionAt.delete(id); else maps.aiNextActionAt.set(id, cap.prevAiNext);
+    if (cap.prevAiStepStart === undefined) maps.aiStepStartedAt.delete(id); else maps.aiStepStartedAt.set(id, cap.prevAiStepStart);
     if (cap.prevActivity === undefined) maps.lastActivityAt.delete(id); else maps.lastActivityAt.set(id, cap.prevActivity);
     if (cap.prevDisconnect === undefined) maps.lastDisconnectAt.delete(id); else maps.lastDisconnectAt.set(id, cap.prevDisconnect);
     if (cap.prevCreated === undefined) maps.roomCreatedAt.delete(id); else maps.roomCreatedAt.set(id, cap.prevCreated);
@@ -87,6 +91,7 @@ export function restoreCapturedRoomMaps(maps: RoomMapSet, id: string, cap: RoomS
   maps.totalBidsByRoom.delete(id);
   maps.aiStrategySeeds.delete(id);
   maps.aiNextActionAt.delete(id);
+  maps.aiStepStartedAt.delete(id);
   maps.lastActivityAt.delete(id);
   maps.lastDisconnectAt.delete(id);
   maps.roomCreatedAt.delete(id);
@@ -103,6 +108,9 @@ export function applyPreparedRoomMaps<T>(maps: RoomMapSet, id: string, prepared:
   if (prepared.stagedQueue !== undefined) maps.queues.set(id, prepared.stagedQueue);
   if (prepared.stagedAiStrategySeed !== undefined) maps.aiStrategySeeds.set(id, prepared.stagedAiStrategySeed);
   if (prepared.stagedAiNextActionAt !== undefined) maps.aiNextActionAt.set(id, prepared.stagedAiNextActionAt);
+  else maps.aiNextActionAt.delete(id);
+  if (prepared.stagedAiStepStartedAt !== undefined) maps.aiStepStartedAt.set(id, prepared.stagedAiStepStartedAt);
+  else maps.aiStepStartedAt.delete(id);
   if (prepared.stagedLastActivityAt !== undefined) maps.lastActivityAt.set(id, prepared.stagedLastActivityAt);
   if (prepared.stagedLastDisconnectAt !== undefined) maps.lastDisconnectAt.set(id, prepared.stagedLastDisconnectAt);
   else maps.lastDisconnectAt.delete(id);
@@ -120,6 +128,7 @@ export function deleteRoomFromMaps(maps: RoomMapSet, id: string): void {
   maps.totalBidsByRoom.delete(id);
   maps.aiStrategySeeds.delete(id);
   maps.aiNextActionAt.delete(id);
+  maps.aiStepStartedAt.delete(id);
   maps.lastActivityAt.delete(id);
   maps.lastDisconnectAt.delete(id);
   maps.roomCreatedAt.delete(id);
@@ -146,6 +155,7 @@ export function buildExportSnapshot(
     totalBids: maps.totalBidsByRoom.get(id) || 0,
     ...(omitQueue ? {} : { queue: isComplete ? [] : [...(maps.queues.get(id) || [])] }),
     aiStrategySeed: isComplete ? undefined : maps.aiStrategySeeds.get(id),
+    aiPolicyVersion: isComplete || !maps.aiStrategySeeds.has(id) ? undefined : 2,
     ...(passcodeHash ? { passcodeHash } : {}),
   };
 }
@@ -187,6 +197,7 @@ export function applySnapshotToMaps(
     else if (!maps.aiStrategySeeds.has(id)) maps.aiStrategySeeds.set(id, randomInt(0, 2**32));
   } else maps.aiStrategySeeds.delete(id);
   maps.aiNextActionAt.delete(id);
+  maps.aiStepStartedAt.delete(id);
   if (snapshotData.passcodeHash) maps.roomPasscodes.set(id, snapshotData.passcodeHash);
   state.queueLength = state.status === "complete" && snapshotData.queue?.length === 0 ? state.queueLength : queue.length;
   if (isColdRestore) {

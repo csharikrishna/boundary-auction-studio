@@ -59,6 +59,7 @@ export default function RoomLobby() {
   const [bidTimerSeconds, setBidTimerSeconds] = useState(10);
   const [bidIncrementMode, setBidIncrementMode] = useState<"ipl" | "fixed">("ipl");
   const [aiBotsEnabled, setAiBotsEnabled] = useState(false);
+  const [aiDifficulty, setAiDifficulty] = useState<"beginner" | "pro" | "elite">("pro");
   const [isPrivate, setIsPrivate] = useState(false);
   const [isOpenMatchmaking, setIsOpenMatchmaking] = useState(false);
   const [roomPasscode, setRoomPasscode] = useState("");
@@ -176,6 +177,7 @@ export default function RoomLobby() {
         bidIncrementMode,
         autoAdvanceSeconds: 3,
         aiBotsEnabled,
+        ...(aiBotsEnabled ? { aiDifficulty } : {}),
         isPrivate,
         isOpenMatchmaking: isPrivate ? false : isOpenMatchmaking,
         roomPasscode: isPrivate ? roomPasscode.trim() : undefined,
@@ -580,6 +582,31 @@ export default function RoomLobby() {
                   {showAdvanced ? "Hide Advanced" : "Custom Room / Webhook"}
                 </button>
               </div>
+
+              {aiBotsEnabled && (
+                <div className="lobby-suboptions-row" role="group" aria-label="AI rival difficulty">
+                  <div className="ai-toggle-inline">
+                    <span className="subopt-label">AI Intelligence:</span>
+                    {(
+                      [
+                        { id: "beginner", label: "Beginner" },
+                        { id: "pro", label: "Pro" },
+                        { id: "elite", label: "Elite" },
+                      ] as const
+                    ).map((tier) => (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        aria-pressed={aiDifficulty === tier.id}
+                        className={`subopt-pill ${aiDifficulty === tier.id ? "active" : ""}`}
+                        onClick={() => setAiDifficulty(tier.id)}
+                      >
+                        {tier.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {(isPrivate || showAdvanced) && (
                 <div className="lobby-advanced-grid">

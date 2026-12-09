@@ -325,6 +325,7 @@ export const api = {
     bidIncrementMode: "fixed" | "ipl";
     autoAdvanceSeconds: number;
     aiBotsEnabled: boolean;
+    aiDifficulty?: "beginner" | "pro" | "elite";
     isPrivate?: boolean;
     isOpenMatchmaking?: boolean;
     isTestRoom?: boolean;

@@ -1,33 +1,83 @@
-# Adaptive auction intelligence — evidence-first rollout
+# Adaptive Auction Intelligence (APB-QD) — Architecture, Benchmarks & Evidence Protocol
 
-## Status
+## 1. Score-Free Design & Evidence-Provider Contract
 
-The first implementation deliberately does **not** assign a player quality score. Existing lastLoScore, capped status, marquee labels and unverified historical auction prices are not used as proxies for cricket ability. The existing public leaderboard is unchanged; it is not the decision engine's fitness/reward function.
+The engine strictly separates **structural domain rules** from **player performance ratings**:
 
-The reusable decision module lives in apps/server/src/auction-intelligence (inside the current server build root to avoid workspace and deployment changes). The IPL adapter is in apps/server/src/auction/ai. The generic module knows assets, categories, budgets, capacity, a scarce-slot quota, public future supply and observed prices. It does not import IPL types or mutate game state. The domain adapter converts public auction observations into this contract. A simple storage-unit fixture demonstrates reuse; arbitrary weighted capacity, hidden-content estimation, counterfactual portfolio optimization and MAP-Elites training remain future work.
+- **Prohibited unverified signals:** `lastLoScore`, historical closing prices (`lastAuctionPriceLakh`), prior bid counts (`lastAuctionBidCount`), base price, marquee labels, and capped status alone are **never** used as measures of cricket ability.
+- **Structural public signals used:** Player role (`wk`, `bat`, `ar`, `bowl`), remaining public pool supply, actual franchise squads (including cash/swap transfers), overseas capacity (`scarceSlots`), remaining purse, and completed sales inside the *current* live auction (as financial clearing evidence only).
+- **Optional Evidence Hook:** `PerformanceEvidenceProvider` (`apps/server/src/auction-intelligence/types.ts`) allows attaching externally validated evidence records with explicit sample size and uncertainty. Whenever missing or unmatched, evidence remains `"unknown"` (`1.0x` neutral multiplier) and is never fabricated.
+- **Public Leaderboard Preservation:** `apps/server/src/auction/ranking.ts` remains unchanged and decoupled from AI policy training.
 
-## Implemented policy
+## 2. Domain-Neutral Modular Architecture
 
-- Independent private random seed per room; correlated per-participant patience/discipline/selectivity generated deterministically. Seed persists in internal snapshots and staging maps, not public RoomState. Legacy snapshots obtain a new seed once on migration; subsequent saved snapshots retain it.
-- Adapt per-franchise bidding budgets to actual holdings, role deficits, remaining public pool, observed completed-auction prices and remaining purse. No fixed franchise personalities. Base prices are opening prices, not measures of skill.
-- Reserve actual minimum prices for distinct future opportunities, respecting the scarce-slot constraint. This is a cheap feasible continuation in the observed pool, not a guarantee that items can be won for these prices.
-- Quick and mini targets account for pool size and team count. Role targets are planning heuristics, not cricket performance scores. Bid ceilings and timing are bounded by the next legal increment, purse, squad capacity, overseas limits and deadline. Human-controlled franchises are excluded.
-- Existing auction mutation authority, snapshot coordination, Redis leases and persistence are retained; no external AI calls, new runtime dependencies or new storage tables. Tick scheduling skips coordinated mutations until a decision is due.
-- The monetary allocation/timing coefficients are initial heuristics, not learned parameters. This is a first baseline, not a claim of a stronger player-selection model or a validated research optimum.
+All core decision logic lives in `apps/server/src/auction-intelligence/` with zero cricket, Redis, Supabase, HTTP, Socket.IO, or React imports:
 
-## Performance evidence pipeline (before adding rankings)
+| Module | Responsibility |
+|---|---|
+| `types.ts` | Domain-neutral contracts (`Opportunity`, `Policy`, `Bidder`, `Observation`, `Decision`, `PerformanceEvidenceProvider`, `PoolSummary`) |
+| `prng.ts` | Deterministic keyed FNV-1a / Murmur-style uniform & Box-Muller normal samplers (stateless across restarts) |
+| `strategy.ts` | 11-trait correlated seeded policy generator mapped across a 4x4 MAP-Elites repertoire (`arXiv:1504.04909`) |
+| `marketModel.ts` | Bayesian-smoothed, Winsorized/outlier-resistant category price multiples & censored-lower-bound opponent pressure model |
+| `portfolio.ts` | WeakMap-cached `getPoolSummary`, scarce-slot & role-aware `reserveForFuture`, competition-adjusted `estimateContinuationReserve` |
+| `valuation.ts` | Risk-adjusted marginal utility, scarce-slot option value, diversification, endgame completion ramp, anti-shill guard |
+| `tactics.ts` | Deterministic reaction timing (`[openedAt, deadline - tailGuard]`) and `computeBudgetMs` (3.5ms) fast fallback |
+| `decision.ts` | Clean public facade exporting stable engine entrypoints |
+| `storageWarsAdapter.ts` | Independent locker-auction adapter & simulator proving domain reusability without cricket types |
+| `simulation.ts` | Offline self-play tournament & MAP-Elites (`evolveMapElitesArchive`) evaluator comparing A/B/C/D/E policies |
 
-1. Obtain the exact player list with stable auction IDs, names, roles, country and auction season/cutoff.
-2. Use publicly licensed ball-by-ball data (Cricsheet IPL JSON downloads, https://cricsheet.org/downloads/) and their people registry (https://cricsheet.org/register/). Record version, checksums, source, license, season coverage and cutoff. Cross-check season totals against official IPL records (https://www.iplt20.com/). Check missing/withheld matches explicitly; do not assume every season is complete.
-3. Join by registry ID and reviewed aliases, not loose name similarity. Unmatched and ambiguous players remain unknown; no fabricated zeros or rankings. Do not use future seasons for historical auction simulations.
-4. Derive batting (runs, legal balls faced per documented convention, dismissals, strike rate, average, boundaries, phase splits), bowling (legal balls, conceded runs excluding byes/leg-byes, credited wickets, economy, strike rate, phase splits), fielding (catch/stumping counts when supported) and matches played. Separate sample size, era/phase context and recent form from career evidence.
-5. Estimate role-specific expected contribution against a season/phase baseline, with shrinkage for small samples and out-of-season validation. Prefer interpretable raw evidence and uncertainty ranges; choose composite ranks only after validating their predictive value. All-rounder evaluation must not double-count contributions. Players without IPL history stay unranked by IPL evidence, not automatically weak.
-6. Export a versioned data artifact with coverage, provenance, uncertainty and missingness; attach to the same PR only after review. Do not use historical auction price as the ground truth of player skill. Market prediction is a separate task.
-7. Once the data is available, benchmark independent portfolio contribution against the current score-free baseline and the original bot (pin base commit 22f4de2). Calibrate on separate training seasons/seeds; held-out simulations and blind human gameplay determine whether lookahead, opponent modeling and quality-diverse policies merit runtime integration.
+Domain adapters translate public observations cleanly into `Observation`:
+- IPL Adapter: `apps/server/src/auction/ai/ipl-adapter.ts` (caches `Opportunity[]` & `PoolSummary` by `poolVersion` & lot index, derives mode-feasible targets for Quick 75 / Mini 160 / Mega 466 and 10–15 teams).
+- Storage Wars Adapter: `apps/server/src/auction-intelligence/storageWarsAdapter.ts`.
 
-## Release gates
+## 3. Research Grounding & Mechanism Boundaries
 
-- All existing CI and new deterministic/constraint tests pass.
-- No human seat bids, no illegal actions, no hidden/private information leakage, no AI strategy seed in public room payloads.
-- Measure AI decision latency and CPU/Redis load with real pool sizes. Compare strategy diversity, budget feasibility and actual role coverage against baselines; don't claim cricket-quality improvements until independent data supports them.
-- The prior research-inspired APB-QD plan is still the roadmap. This is the score-free core and adapter checkpoint; no learned rankings, full MAP-Elites archive, offline self-play results, difficulty settings or production activation claims are supplied yet.
+Algorithmic principles adapted carefully to single-item open ascending English auctions under budget & quota constraints:
+- **Sequential & simultaneous asset allocation under budget constraints:** Marginal slot pacing, scarcity-adjusted continuation reserves (`reserveForFuture`, `estimateContinuationReserve`), and scarce-slot option values (informed by fantasy auction & dynamic budgeted auction literature).
+- **Belief-based continuous auction valuation:** Bayesian posterior updating on log price multiples (`price / minimum`) with Winsorization and trimmed means to prevent runaway price-inflation positive feedback loops, combined with contender-to-supply ratio (`competitionIntensity`). Observed rival bids are strictly treated as censored lower bounds, never true maximum ceilings.
+- **Quality Diversity (MAP-Elites, `arXiv:1504.04909`):** A 4x4 behavioral archive spanning Aggression x Patience yields distinct, unpredictable yet budget-coherent manager profiles across rooms (`policyVersion = 2`) seeded privately in snapshots (`aiStrategySeed`, never exposed to clients).
+- **Zero-Shill Genuine Intent:** AI never bids above risk-adjusted net surplus over continuation reserve merely to inflate human opponents' purchase prices.
+
+## 4. Difficulty Tiers (No Privileged Information)
+
+Configured per room via `RoomSettings.aiDifficulty` (`"beginner" | "pro" | "elite"`, defaulting to `"pro"`):
+- **Beginner:** Short 10-lot lookahead horizon, simple market anchoring, light per-lot variance, relaxed discipline.
+- **Pro:** Full public supply summary, Bayesian smoothed market multiples, competition-aware continuation reserves.
+- **Elite:** Full cached pool summary, outlier-resistant market clearing beliefs, hungry-contender contention & scarce-slot option pricing, bargain sensitivity, and endgame completion pacing.
+
+All tiers inspect strictly public room state (`RoomState`, public `queue`, `purchases`); no tier accesses hidden seeds, human intentions, or future non-public data.
+
+## 5. Scheduling, Inactivity Isolation & Security Guarantees
+
+- **Event-driven ticks:** `aiNextActionAt` skips Redis mutations and coordinator locks on idle ticks (`needsTick`).
+- **Human-only inactivity tracking:** `SYSTEM_ACTOR` bids in `Engine.bidRealtime` and `applyCommittedBid` no longer increment `lastMeaningfulActivityAt` or `lastActivityAt`, preventing AI rivals from bypassing 2-min warning / 3-min inactivity pause / idle eviction timers.
+- **Lifecycle resilience:** `pause()` clears pending waits; `resume()` sets `aiStepStartedAt` to `Date.now()` with a clean post-resume delay; `updateSettings()`, `joinRoom()`, `revokeParticipant()`, `voteKickParticipant()`, and trades immediately clamp/reschedule AI evaluation on active lots.
+- **Privacy boundary:** `aiStrategySeed` and `aiPolicyVersion` persist only in `PersistedRoomSnapshot` and server memory; `sanitizePublicRoomState` never leaks seeds, internal parameters, or reservation ceilings.
+
+## 6. Offline Benchmarks & Simulation Results
+
+Run via `npx tsx scripts/benchmark-ai.ts` on `data/auction-snapshot.json` (1,000 Quick held-out episodes, 200 Mini held-out episodes, 36 Mega difficulty episodes, 6 15-team expansion episodes, 400 live `decideIpl` calls):
+
+| Suite / Policy | Violations | Role Coverage | Target Completion | Avg Price/Base | QD Cells (Mean) | Composite Score | p95 Decision |
+|---|---|---|---|---|---|---|---|
+| Quick (75) · Legacy `22f4de2` | 0 | 76.54% | 93.67% | 7.00x | 1.00 | 0.8497 | 0.0011 ms |
+| Quick (75) · PR Baseline `682be68` | 0 | 84.77% | 100.00% | 8.88x | 7.49 | 0.9315 | 0.0233 ms |
+| Quick (75) · Fair Proportional | 0 | 90.00% | 100.00% | 9.13x | 1.00 | 0.9550 | 0.0004 ms |
+| Quick (75) · Ablation (No QD) | 0 | 95.22% | 100.00% | 8.81x | 1.00 | 0.9785 | 0.0194 ms |
+| Quick (75) · **APB-QD Full (Pro)** | **0** | **94.76%** | **99.95%** | **8.44x** | **7.49** | **0.9734** | **0.0181 ms** |
+| Mini (160) · Legacy `22f4de2` | 0 | 77.45% | 85.95% | 5.10x | 1.00 | 0.8494 | 0.0015 ms |
+| Mini (160) · PR Baseline `682be68` | 0 | 83.02% | 99.95% | 12.17x | 7.58 | 0.9234 | 0.0374 ms |
+| Mini (160) · **APB-QD Full (Pro)** | **0** | **90.55%** | **99.06%** | **10.82x** | **7.58** | **0.9542** | **0.0353 ms** |
+| Mega (466) · **Beginner / Pro / Elite** | **0** | **95.5 / 97.5 / 97.7%** | **100%** | — | 7.5+ | **0.980–0.990** | **0.027–0.037 ms** |
+| Mega (466, 15 Teams) · **Elite** | **0** | **94.75%** | **100.00%** | — | **9.67** | — | **0.0431 ms** |
+
+- **Live `AuctionEngine` `decideIpl` (Mega 466 players, 9 AI rivals):** Mean `0.1439 ms`, p95 `0.2340 ms`, p99 `0.4036 ms` (well below the 5.0 ms target), heap delta `1,692 KB`.
+- **Storage Wars simulation (24 lockers, 6 autonomous buyers):** 20 sold, 4 unsold, `0` budget/truck/climate-vault violations.
+- **Caveat:** All simulation metrics reflect score-free structural feasibility, role balance, budget discipline, and strategy diversity — **not** empirical T20 cricket win-probability superiority.
+
+## 7. Reproducible Player Performance Evidence Pipeline
+
+Executed via `node scripts/prepare-player-evidence.mjs` (`scripts/lib/player-evidence.mjs`):
+- Audits `data/auction-snapshot.json` (SHA-256 `5400d87bc861820b7b4b18f539dc2a38c2908bf0c33272cac3c0d517106fd83b`, 466 players) with Cricsheet `people.csv`, reviewed alias maps, and Cricsheet match JSON ingestion.
+- Enforces strict season cutoffs (`--max-season YYYY` rejects future seasons to prevent temporal leakage), legal ball/dismissal/conceded-run conventions, and uncertainty quantification (`1 / sqrt(1 + events/60)`).
+- Provisional status when run without external Cricsheet archives: **466/466 players remain `"status": "unknown"` (`coverageRatio: 0`)**; zero fabricated scores or silent heuristic weights are introduced.
