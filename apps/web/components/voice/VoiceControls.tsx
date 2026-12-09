@@ -84,13 +84,13 @@ export function VoiceControls(){
     </div>}
     {open&&<section className="boundary-voice-panel" aria-label="Auction voice">
       <div className="boundary-voice-head"><div><strong>Auction voice</strong><small>{connected?channel:state?.status==="reconnecting"?"Reconnecting…":state?.status==="connecting"?"Connecting…":"Not connected"}</small></div><button type="button" aria-label="Close voice panel" onClick={()=>setOpen(false)}><X size={16}/></button></div>
-      {!active?<><p>Join to hear the room. Your microphone stays off until you enable it.</p><button type="button" className="boundary-voice-primary" onClick={()=>client.join()}>Join voice</button></>:<>
+      {!active?<><p>Join to hear the room. Your microphone stays off until you enable it.</p><small>Direct voice may reveal your network IP to other callers and may not connect on restricted networks.</small><button type="button" className="boundary-voice-primary" onClick={()=>client.join()}>Join voice</button></>:<>
       <div className="boundary-voice-actions">
         <button type="button" disabled={!connected||!manager||self?.blocked||state?.busy||state?.deafened} aria-pressed={Boolean(state?.mic)} title="Microphone" onClick={()=>void client.toggleMic()}>{state?.mic?<Mic size={18}/>:<MicOff size={18}/>}<small>Mic</small></button>
         <button type="button" aria-pressed={Boolean(state?.speaker)} onClick={()=>client.setSpeaker(!state?.speaker)}>{state?.speaker?<Volume2 size={18}/>:<VolumeX size={18}/>}<small>Speaker</small></button>
         <button type="button" onClick={()=>{client.leave();}}><PhoneOff size={18}/><small>Leave</small></button>
       </div>
-      {connected&&<><div className="boundary-voice-channel"><span>{state?.members.length||0} connected</span>{manager&&<><button type="button" onClick={()=>void client.command("channel",{channel:"room"})}>Floor</button><button type="button" onClick={()=>void client.command("channel",{channel:"team"})}>Team</button></>}</div>
+      {connected&&<><div className="boundary-voice-channel"><span>{state?.members.length||0} joined · {state?.mode==="p2p"?"Direct":"SFU"}</span>{manager&&<><button type="button" onClick={()=>void client.command("channel",{channel:"room"})}>Floor</button><button type="button" onClick={()=>void client.command("channel",{channel:"team"})}>Team</button></>}</div>
       {state?.invite&&<div className="boundary-voice-invite"><strong>{state.invite.name} invited you to a private call</strong><button type="button" onClick={()=>{void client.command("accept",{id:state.invite!.id});client.dismissInvite();}}>Accept</button><button type="button" onClick={()=>client.dismissInvite(true)}>Decline</button></div>}
       <div className="boundary-voice-roster">{state?.members.map(m=>{
         const you=m.id===state.self,muted=client.isMuted(m.id);
@@ -109,6 +109,7 @@ export function VoiceControls(){
       {settings&&<div className="boundary-voice-settings"><label>Microphone<select value={client.getInput()} onChange={e=>client.setInput(e.target.value)} disabled={state?.mic}><option value="">System default</option>{devices.filter(d=>d.kind==="audioinput").map((d,i)=><option key={d.deviceId||i} value={d.deviceId}>{d.label||"Microphone "+(i+1)}</option>)}</select></label>{typeof HTMLMediaElement!=="undefined"&&"setSinkId" in HTMLMediaElement.prototype&&<label>Output<select value={client.getOutput()} onChange={e=>void client.setOutput(e.target.value)}><option value="">System default</option>{devices.filter(d=>d.kind==="audiooutput").map((d,i)=><option key={d.deviceId||i} value={d.deviceId}>{d.label||"Speaker "+(i+1)}</option>)}</select></label>}<small>{state?.diagnostics}{state?.diagnostics?rttQuality(state.diagnostics):""}</small></div>}
       </>}
       </>}
+      {state?.mode==="p2p"&&state.diagnostics.includes("unreachable")&&<p role="status">{state.diagnostics}</p>}
       {state?.error&&<p role="alert" className="boundary-voice-error">{state.error}</p>}
     </section>}
     {!open&&state?.invite&&<button type="button" className="boundary-voice-notice" onClick={()=>setOpen(true)}>Private call invitation</button>}

@@ -5,6 +5,8 @@ import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
 import { audioDescription, CloudflareVoiceProvider, RemoteBatchFailure, type MediaRef, type Description, type VoiceProvider } from "./provider.js";
 
+import { MeshRegistry, FREE_STUN } from "./mesh.js";
+
 export type VoicePerson = { seat: string; name: string; team: string; host: boolean };
 export interface VoiceIdentityProvider {
   hasRoom(roomId: string): boolean;
@@ -16,6 +18,7 @@ type Member = {
   generation: number; joinedAt: number; blocked: boolean; busy: boolean; published?: MediaRef; publicationId?: string; readyAt?: number; publishPendingUntil?: number; ice?: Awaited<ReturnType<VoiceProvider["ice"]>>;
   subscriptions: Map<string, MediaRef>; subscriptionPublications: Map<string, string>;
   receiveSession?: string; receivePending?: { id: string; deadline: number }; receiveAllocated: number;
+  meshMic: boolean; meshListeners: Set<string>;
   operationDone?: Promise<void>; operations: number; windowAt: number;
 };
 type Invite = { from: string; to: string; expiresAt: number };
@@ -28,10 +31,11 @@ const maxMonthlyJoins = Math.max(1, Math.min(400, Math.floor(Number(process.env.
 const ROOM = /^[A-Z0-9-]{4,16}$/;
 export function registerVoiceGateway(io: Server, deps: {
   engine: VoiceIdentityProvider; coordinator: Pick<RoomCoordinator, "isTokenRevoked" | "onTokenRevoked">; cache: CacheClient;
-  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean; recordBytes?: (bytes: number) => void; recordProviderBytes?: (bytes: number) => void;
+  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean; mode?: "p2p"|"sfu"; recordBytes?: (bytes: number) => void; recordProviderBytes?: (bytes: number) => void;
 }) {
+  const mode = deps.mode ?? (process.env.VOICE_MODE === "sfu" || deps.provider ? "sfu" : "p2p");
   const enabled = deps.enabled ?? (process.env.ENABLE_BOUNDARY_VOICE === "true" &&
-    process.env.VOICE_SINGLE_INSTANCE === "true" && Boolean(process.env.CF_SFU_APP_ID && process.env.CF_SFU_APP_SECRET));
+    process.env.VOICE_SINGLE_INSTANCE === "true" && (mode === "p2p" || Boolean(process.env.CF_SFU_APP_ID && process.env.CF_SFU_APP_SECRET)));
   const ns = io.of("/voice");
   const provider = deps.provider ?? new CloudflareVoiceProvider(process.env.CF_SFU_APP_ID || "", process.env.CF_SFU_APP_SECRET || "",
     process.env.CF_TURN_KEY_ID, process.env.CF_TURN_KEY_SECRET, fetch, deps.recordProviderBytes);
@@ -40,7 +44,7 @@ export function registerVoiceGateway(io: Server, deps: {
   const closing = new Map<string, MediaRef>();
   const refKey = (ref: MediaRef) => ref.sessionId + ":" + ref.mid;
   let admitting = 0, closed = false, providerFailures = 0, signalingBytes = 0;
-  const testProvider = Boolean(deps.provider && deps.enabled && deps.cache.mode !== "redis");
+  const testProvider = Boolean((deps.provider || deps.mode === "p2p") && deps.enabled && deps.cache.mode !== "redis");
   const leaseKey = "boundary:voice:singleton:v1", leaseOwner = randomUUID();
   let leaseUntil = 0, leaseRenewal: Promise<boolean> | undefined;
   function ensureLease(force = false): Promise<boolean> {
@@ -58,9 +62,18 @@ export function registerVoiceGateway(io: Server, deps: {
     if (!members.size && !admitting) return;
     if (!await ensureLease(true)) for (const m of members.values()) m.socket.disconnect();
   }, 5000).unref() : undefined;
+  const mesh = new MeshRegistry((id,event,payload)=>{
+    const target=members.get(id); if(!target)return;
+    const bytes=Buffer.byteLength(JSON.stringify(payload)); signalingBytes+=bytes; deps.recordBytes?.(bytes);
+    target.socket.emit(event,payload);
+  });
+  const reconcileMesh=(room:string)=>{
+    if(mode!=="p2p")return;
+    mesh.reconcile(room,[...members.values()].map(m=>({id:m.socket.id,room:m.room,channel:m.channel,seat:m.person.seat,blocked:m.blocked,mic:m.meshMic,listeners:m.meshListeners})));
+  };
   const seatKey = (room: string, seat: string) => room + ":" + seat;
   const roster = (m: Member) => [...members.values()].filter(p => p.room === m.room && p.channel === m.channel)
-    .map(p => ({ id: p.socket.id, ...p.person, publishing: Boolean(p.published && p.readyAt), publicationId: p.readyAt ? p.publicationId || "" : "", blocked: p.blocked }));
+    .map(p => ({ id: p.socket.id, ...p.person, publishing: Boolean(mode==="p2p" ? p.meshMic : p.published && p.readyAt), publicationId: mode==="p2p" ? (p.meshMic ? p.socket.id : "") : p.readyAt ? p.publicationId || "" : "", blocked: p.blocked }));
   // One projection/serialization per channel, and no unchanged roster fan-out.
   const lastRoster = new Map<string,string>();
   const emitRoster = (room: string) => {
@@ -69,7 +82,7 @@ export function registerVoiceGateway(io: Server, deps: {
       const group = groups.get(p.channel) ?? []; group.push(p); groups.set(p.channel,group);
     }
     for (const [channel,group] of groups) {
-      const payload = { channel, members: group.map(p => ({id:p.socket.id,...p.person,publishing:Boolean(p.published && p.readyAt),publicationId:p.readyAt ? p.publicationId || "" : "",blocked:p.blocked})) };
+      const payload = { channel, members: group.map(p => ({id:p.socket.id,...p.person,publishing:Boolean(mode==="p2p" ? p.meshMic : p.published && p.readyAt),publicationId:mode==="p2p" ? (p.meshMic ? p.socket.id : "") : p.readyAt ? p.publicationId || "" : "",blocked:p.blocked})) };
       const raw = JSON.stringify(payload), key = room+":"+channel;
       if (lastRoster.get(key) === raw) continue;
       lastRoster.set(key,raw);
@@ -77,12 +90,14 @@ export function registerVoiceGateway(io: Server, deps: {
       for (const p of group) p.socket.emit("voice:roster",payload);
     }
     for (const key of lastRoster.keys()) if (key.startsWith(room+":") && !groups.has(key.slice(room.length+1))) lastRoster.delete(key);
+    reconcileMesh(room);
   };
   const close = async (ref: MediaRef): Promise<boolean> => {
     try { await provider.close(ref); closing.delete(refKey(ref)); return true; }
     catch { providerFailures++; const k = refKey(ref); if (closing.has(k) || closing.size < 512) closing.set(k, ref); else closed = true; return false; }
   };
   const withdrawPublication = async (m: Member) => {
+    m.meshMic=false;
     const pub = m.published;
     m.published = undefined; m.publicationId = undefined; m.readyAt = undefined; m.publishPendingUntil = undefined;
     // Closing the source stops forwarding to every listener. Their receiving
@@ -112,6 +127,7 @@ export function registerVoiceGateway(io: Server, deps: {
     return closeBatch(refs);
   };
   const withdraw = async (m: Member) => {
+    m.meshListeners.clear();
     return (await Promise.all([withdrawPublication(m), withdrawReceiver(m)])).every(Boolean);
   };
   const remove = async (m: Member) => {
@@ -148,8 +164,10 @@ export function registerVoiceGateway(io: Server, deps: {
       const access = socket.handshake.auth?.roomAccessToken;
       const person = await identity(room, raw, access);
       if (person.seat && (blockedSeats.get(seatKey(room, person.seat)) || 0) > Date.now()) throw new Error("Voice access removed.");
-      const quota = deps.cache.consumeSharedQuota?.bind(deps.cache) ?? (deps.provider && deps.enabled ? deps.cache.consumeRateLimit.bind(deps.cache) : undefined);
-      if (!quota || !await quota("voice:monthly:" + monthKey(), maxMonthlyJoins, 32 * 86400000)) throw new Error("Voice allowance unavailable or exhausted.");
+      if (mode === "sfu") {
+        const quota = deps.cache.consumeSharedQuota?.bind(deps.cache) ?? (deps.provider && deps.enabled ? deps.cache.consumeRateLimit.bind(deps.cache) : undefined);
+        if (!quota || !await quota("voice:monthly:" + monthKey(), maxMonthlyJoins, 32 * 86400000)) throw new Error("Voice allowance unavailable or exhausted.");
+      }
       socket.data.voiceIdentity = { room, raw, access, person };
       next();
     } catch { next(new Error("Voice access unavailable.")); }
@@ -163,7 +181,7 @@ export function registerVoiceGateway(io: Server, deps: {
     if (info.person.seat && [...members.values()].some(p => p.room === info.room && p.person.seat === info.person.seat)) {
       socket.emit("voice:error", "Voice is already connected in another tab."); socket.disconnect(); return;
     }
-    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), subscriptionPublications: new Map(), receiveAllocated: 0, operations: 0, windowAt: Date.now() };
+    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), subscriptionPublications: new Map(), receiveAllocated: 0, meshMic:false, meshListeners:new Set(), operations: 0, windowAt: Date.now() };
     members.set(socket.id, m);
     socket.on("disconnect", () => { void remove(m); });
     socket.on("voice:rpc", async (input: unknown, ack?: Ack) => {
@@ -190,14 +208,37 @@ export function registerVoiceGateway(io: Server, deps: {
         const sameRoom = target && target.room === m.room;
         const sameChannel = sameRoom && target.channel === m.channel;
         let result: Record<string, unknown> = {};
+        if (mode === "p2p" && ["publish","publish-ready","receive-update","receive-answer","receive-reset"].includes(body.action)) throw new Error("SFU unavailable in direct mode.");
+        if (mode !== "p2p" && body.action.startsWith("mesh-")) throw new Error("Direct voice unavailable.");
         switch (body.action) {
+          case "mesh-state": {
+            if (body.channel!==m.channel || typeof body.mic!=="boolean" || !Array.isArray(body.listen) || body.listen.length>MAX_ROOM-1) throw Error("Invalid voice state.");
+            if(body.mic&&(!m.person.seat||m.blocked))throw Error("Microphone not permitted.");
+            const listen = new Set<string>();
+            for(const id of body.listen){
+              if(typeof id!=="string"||id===socket.id)throw Error("Invalid listener.");
+              const peer=members.get(id);if(peer&&peer.room===m.room&&peer.channel===m.channel)listen.add(id);
+            }
+            if(!current())throw Error("Voice channel changed.");
+            m.meshMic=body.mic;m.meshListeners=listen;emitRoster(m.room);break;
+          }
+          case "mesh-signal": {
+            if(!sameChannel||!target||!current()||typeof body.id!=="string")throw Error("Peer unavailable.");
+            mesh.signal(socket.id,target.socket.id,body.id,body.description);break;
+          }
+          case "mesh-retry": {
+            if(!sameChannel||!target||!current()||typeof body.id!=="string")throw Error("Peer unavailable.");
+            if(mesh.renew(socket.id,target.socket.id,body.id))reconcileMesh(m.room);
+            break;
+          }
           case "init":
+            if (mode === "p2p") { result = {mode,iceServers:FREE_STUN,self:socket.id,channel:m.channel,members:roster(m)}; break; }
             if (!m.ice) {
               const ice = await provider.ice(Boolean(m.raw));
               if (!current()) { await provider.revokeIce?.(ice).catch(() => { providerFailures++; }); throw new Error("Voice disconnected."); }
               m.ice = ice;
             }
-            result = { iceServers: m.ice, self: socket.id, channel: m.channel, members: roster(m) }; break;
+            result = { mode, iceServers: m.ice, self: socket.id, channel: m.channel, members: roster(m) }; break;
           case "publish": {
             if (!m.person.seat || m.blocked || m.published || typeof body.mid !== "string" || !/^\d{1,3}$/.test(body.mid)) throw new Error("Microphone is not permitted.");
             const pub = await provider.publish(audioDescription(body.description, "offer"), body.mid);
@@ -362,7 +403,7 @@ export function registerVoiceGateway(io: Server, deps: {
       await Promise.all([...retryGroups.values()].slice(0, 4).map(closeBatch));
     } finally { sweeping = false; }
   }, 15000).unref() : undefined;
-  return { enabled, stats: () => ({ members: members.size, pendingCleanup: closing.size, providerFailures, signalingBytes, maxMonthlyJoins }),
+  return { enabled, stats: () => ({ mode, meshPairs:mesh.size, members: members.size, pendingCleanup: closing.size, providerFailures, signalingBytes, maxMonthlyJoins }),
     async close() {
       closed = true; if (timer) clearInterval(timer); if (leaseTimer) clearInterval(leaseTimer); off();
       const all = [...members.values()]; await Promise.all(all.map(remove));
