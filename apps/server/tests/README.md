@@ -14,6 +14,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 
 <!-- module-inventory:begin -->
 - adaptiveAi.test.ts
+- apiTransport.test.ts
 - audioEvents.test.ts
 - compactPersistence.test.ts
 - engine.test.ts

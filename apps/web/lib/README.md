@@ -5,7 +5,7 @@
 
 Typed clients, presentation helpers and pure utilities.
 
-api.ts owns REST, caching and URL resolution; types.ts mirrors public contracts; roomBootstrap handles initialization; analytics, squad, orbital, audio, trade and ZIP helpers stay focused.
+api.ts preserves the public REST facade; apiTransport.ts owns requests, deduplication, ETags and credential-scoped caching; apiUrls.ts owns API/socket/CDN URL and image resolution; types.ts mirrors public contracts; roomBootstrap handles initialization; analytics, squad, orbital, audio, trade and ZIP helpers stay focused.
 
 See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instructions](../../../AGENTS.md).
 
@@ -14,6 +14,8 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 
 <!-- module-inventory:begin -->
 - api.ts
+- apiTransport.ts
+- apiUrls.ts
 - auctionAnalytics.ts
 - auctionAudioEvents.ts
 - orbitalLayout.ts
