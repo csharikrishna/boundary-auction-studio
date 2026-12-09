@@ -110,10 +110,10 @@
   z-index: 2;
   width: min(1420px, 100%);
   margin: 0 auto;
-  padding: 6px 28px 34px;
+  padding: 4px 28px 20px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .lobby-hero-band {
@@ -174,10 +174,10 @@
 [data-theme="dark"] .lobby-card { box-shadow: var(--shadow); }
 
 .lobby-create-card {
-  padding: 20px 22px 22px;
+  padding: 16px 20px 18px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .lobby-step-block { display: flex; flex-direction: column; gap: 11px; }
@@ -948,9 +948,22 @@
   .lobby-advanced-grid { grid-template-columns: minmax(0, 1fr); }
   .expansion-custom-row { grid-template-columns: minmax(0, 1fr); }
 }
-.lobby-open-rooms-link { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 15px 18px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); color: var(--text); text-decoration: none; box-shadow: var(--shadow); transition: border-color .15s ease, transform .15s ease; }
-.lobby-open-rooms-link > span { flex: 1; display: grid; gap: 2px; }
-.lobby-open-rooms-link strong { font: 800 14px Manrope, sans-serif; color: var(--text); }
-.lobby-open-rooms-link small { color: var(--muted); font-size: 12px; }
-.lobby-open-rooms-link:hover { border-color: var(--accent); transform: translateY(-1px); }
-.lobby-open-rooms-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 540px) {
+  .lobby-header { flex-wrap: wrap; row-gap: 8px; }
+  .lobby-header-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+}
+.lobby-open-rooms-pill {
+  background: linear-gradient(135deg, #0b1e4b 0%, #174ea6 100%);
+  color: #ffffff;
+  border-color: rgba(23, 78, 166, 0.35);
+  text-decoration: none;
+}
+.lobby-open-rooms-pill:hover {
+  border-color: #e0ad45;
+}
+[data-theme="dark"] .lobby-open-rooms-pill {
+  background: linear-gradient(135deg, #174ea6 0%, #1d3d8d 100%);
+  color: #ffffff;
+  border-color: rgba(224, 173, 69, 0.4);
+}
