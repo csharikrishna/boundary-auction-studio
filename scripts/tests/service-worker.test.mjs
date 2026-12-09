@@ -8,7 +8,7 @@ function fixture(network) {
   const callbacks={},stored=new Map();let calls=0;
   const key=r=>typeof r==="string"?new URL(r,"https://app.invalid").href:r.url;
   const cache={async match(r){return stored.get(key(r))?.clone()},async put(r,v){stored.set(key(r),v.clone())},async delete(r){return stored.delete(key(r))},async keys(){return [...stored.keys()].map(k=>new Request(k))},async add(){}};
-  const scope={self:{location:{origin:"https://app.invalid"},addEventListener:(k,cb)=>callbacks[k]=cb},URL,Request,Response,Headers,Date,Promise,Map,Number,Math,navigator:{storage:{estimate:async()=>({usage:0})}},caches:{open:async()=>cache,keys:async()=>[],delete:async()=>{},match:r=>cache.match(r)},fetch:async r=>{calls++;return network(r)}};
+  const scope={self:{location:{origin:"https://app.invalid"},addEventListener:(k,cb)=>callbacks[k]=cb},URL,Request,Response,Headers,Date,Promise,Map,Set,Number,Math,navigator:{storage:{estimate:async()=>({usage:0})}},caches:{open:async()=>cache,keys:async()=>[],delete:async()=>{},match:r=>cache.match(r)},fetch:async r=>{calls++;return network(r)}};
   vm.runInNewContext(source,scope);
   return {stored,get calls(){return calls},async dispatch(url,opts){let result;const pending=[];callbacks.fetch({request:new Request(url,opts),respondWith:p=>result=p,waitUntil:p=>pending.push(p)});if(!result)return undefined;const response=await result;await Promise.all(pending);return response},callbacks};
 }
@@ -39,4 +39,38 @@ test("private and revalidation-only image responses never enter service worker c
     await f.dispatch("https://app.invalid"+image);
     assert.equal(f.stored.size,0);
   }
+});
+
+test("concurrent requests for the same uncached image do not duplicate cache writes", async () => {
+  let puts = 0;
+  const stored = new Map();
+  const callbacks = {};
+  const key = r => typeof r === "string" ? new URL(r, "https://app.invalid").href : r.url;
+  const cache = {
+    async match(r) { return stored.get(key(r))?.clone(); },
+    async put(r, v) { puts++; stored.set(key(r), v.clone()); },
+    async delete(r) { return stored.delete(key(r)); },
+    async keys() { return [...stored.keys()].map(k => new Request(k)); },
+    async add() {},
+  };
+  const scope = {
+    self: { location: { origin: "https://app.invalid" }, addEventListener: (k, cb) => callbacks[k] = cb },
+    URL, Request, Response, Headers, Date, Promise, Map, Set, Number, Math,
+    navigator: { storage: { estimate: async () => ({ usage: 0 }) } },
+    caches: { open: async () => cache, keys: async () => [], delete: async () => {}, match: r => cache.match(r) },
+    fetch: async () => {
+      await new Promise(r => setTimeout(r, 10));
+      return new Response("1234", { headers: { "Content-Type": "image/webp", "Content-Length": "4", "Cache-Control": "public, max-age=3600" } });
+    },
+  };
+  vm.runInNewContext(source, scope);
+  const dispatch = async () => {
+    let result; const pending = [];
+    callbacks.fetch({ request: new Request("https://app.invalid" + image), respondWith: p => result = p, waitUntil: p => pending.push(p) });
+    const resp = await result;
+    await Promise.all(pending);
+    return resp;
+  };
+  await Promise.all([dispatch(), dispatch()]);
+  assert.equal(puts, 1);
 });

@@ -1,7 +1,5 @@
 import { resolveApiUrl, resolveCdnUrl } from "./apiUrls";
 
-const ENV_CDN_URL = resolveCdnUrl();
-
 export class ApiError extends Error {
   status: number;
   requiresPasscode?: boolean;
@@ -25,9 +23,12 @@ export class ApiError extends Error {
 /** Disposable deadline, including browsers without AbortSignal.any or timeout. */
 export function requestDeadline(ms: number, parent?: AbortSignal | null) {
   const controller = new AbortController();
+  if (parent?.aborted) {
+    controller.abort(parent.reason);
+    return { signal: controller.signal, dispose() {} };
+  }
   const abort = () => controller.abort(parent?.reason);
-  if (parent?.aborted) abort();
-  else parent?.addEventListener("abort", abort, { once: true });
+  parent?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), ms);
   return {
     signal: controller.signal,
@@ -189,15 +190,16 @@ export function isPublicEdgePath(path: string): boolean {
 }
 
 export async function edgeRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const cdnUrl = resolveCdnUrl();
   const family = edgeFamily(path);
-  if (!ENV_CDN_URL || !isPublicEdgePath(path) || Date.now() < edgeCooldownUntil || Date.now() < (routeCooldowns.get(family) ?? 0)) {
+  if (!cdnUrl || !isPublicEdgePath(path) || Date.now() < edgeCooldownUntil || Date.now() < (routeCooldowns.get(family) ?? 0)) {
     return request<T>(path, signal ? { signal } : undefined);
   }
   const run = async () => {
     if (signal?.aborted) throw signal.reason;
     const deadline = requestDeadline(1800, signal);
     try {
-      const response = await fetch(`${ENV_CDN_URL}${path.replace(/^\/api/, "/edge-api")}`, {
+      const response = await fetch(`${cdnUrl}${path.replace(/^\/api/, "/edge-api")}`, {
         headers: { Accept: "application/json" }, credentials: "omit",
         signal: deadline.signal,
       });

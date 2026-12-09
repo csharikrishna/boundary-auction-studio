@@ -30,7 +30,7 @@ export function resolveSocketUrl(): string {
 
 /** Optional Cloudflare Image Cache / CDN base URL (falls back to same-origin/API when unset). */
 export function resolveCdnUrl(): string {
-  return ENV_CDN_URL;
+  return (process.env.NEXT_PUBLIC_CDN_URL || "").replace(/\/$/, "");
 }
 
 export const API_URL = resolveApiUrl();

@@ -9,6 +9,7 @@ const IMAGE = /^\/player-images\/[a-z0-9_-]+\/[a-z0-9_-]+\.(?:webp|png|jpe?g|avi
 const HASHED = /-[a-f0-9]{10,64}\.(?:webp|png|jpe?g|avif)$/i;
 const MAX_PENDING_WRITES = 4;
 let pendingWrites = 0;
+const writingUrls = new Set();
 
 function eligible(request, url) {
   return request.method === "GET" && url.origin === self.location.origin &&
@@ -31,7 +32,9 @@ self.addEventListener("activate", event => {
 });
 
 async function trim(cache) {
-  const keys = await cache.keys();
+  const keys = (await cache.keys()).filter(key => {
+    try { return new URL(key.url).pathname !== STOCK; } catch { return true; }
+  });
   let excess = Math.max(0, keys.length - MAX_IMAGES);
   try {
     const info = await navigator.storage?.estimate();
@@ -80,6 +83,9 @@ async function storeBounded(cache, request, copy) {
   headers.delete("Content-Encoding");
   headers.set("Content-Length", String(size));
   headers.set("X-Boundary-Saved-At", String(Date.now()));
+  const existing = await cache.match(request).catch(() => null);
+  const existingStamp = Number(existing?.headers.get("X-Boundary-Saved-At") || 0);
+  if (existing && existingStamp && Date.now() - existingStamp < MAX_AGE) return;
   await cache.put(request, new Response(bytes, { status: 200, headers }));
   await trim(cache);
 }
@@ -102,10 +108,11 @@ async function imageResponse(request, url, schedule) {
   if (cache && (response.status === 404 || response.status === 410)) {
     schedule(cache.delete(request).catch(() => {}));
   }
-  if (cache && pendingWrites < MAX_PENDING_WRITES && cacheable(response, url)) {
+  if (cache && pendingWrites < MAX_PENDING_WRITES && !writingUrls.has(url.href) && cacheable(response, url)) {
     pendingWrites++;
+    writingUrls.add(url.href);
     schedule(storeBounded(cache, request, response.clone())
-      .catch(() => {}).finally(() => { pendingWrites--; }));
+      .catch(() => {}).finally(() => { pendingWrites--; writingUrls.delete(url.href); }));
   }
   return response;
 }

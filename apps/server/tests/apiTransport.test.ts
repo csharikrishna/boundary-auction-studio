@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { request, isPublicEdgePath, requestDeadline } from "../../web/lib/apiTransport.js";
+import { request, edgeRequest, isPublicEdgePath, requestDeadline } from "../../web/lib/apiTransport.js";
 import { ApiError } from "../../web/lib/api.js";
 import { ApiError as TransportError } from "../../web/lib/apiTransport.js";
 
@@ -144,4 +144,56 @@ test("already cancelled origin requests never reach fetch",async t=>{
   controller.abort(new Error("cancelled"));
   await assert.rejects(request("/api/teams",{signal:controller.signal}),/cancelled/);
   assert.equal(calls,0);
+});
+
+test("edgeRequest isolates 5xx route cooldowns, applies global 429 cooldown, and falls back to origin", async (t) => {
+  const prevCdn = process.env.NEXT_PUBLIC_CDN_URL;
+  const prevFetch = globalThis.fetch;
+  process.env.NEXT_PUBLIC_CDN_URL = "https://cdn.invalid";
+  t.after(() => {
+    if (prevCdn === undefined) delete process.env.NEXT_PUBLIC_CDN_URL;
+    else process.env.NEXT_PUBLIC_CDN_URL = prevCdn;
+    globalThis.fetch = prevFetch;
+  });
+
+  const hits: string[] = [];
+  let teamsStatus = 502;
+  let dashboardStatus = 200;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    hits.push(url);
+    if (url.startsWith("https://cdn.invalid/edge-api/teams")) {
+      return teamsStatus === 200
+        ? new Response(JSON.stringify({ source: "edge-teams" }), { status: 200, headers: { "Content-Type": "application/json" } })
+        : new Response("err", { status: teamsStatus });
+    }
+    if (url.startsWith("https://cdn.invalid/edge-api/dashboard")) {
+      return dashboardStatus === 200
+        ? new Response(JSON.stringify({ source: "edge-dashboard" }), { status: 200, headers: { "Content-Type": "application/json" } })
+        : new Response("err", { status: dashboardStatus });
+    }
+    return new Response(JSON.stringify({ source: "origin", url }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  // 502 on /api/teams cools down only /api/teams and falls back to origin
+  const r1 = await edgeRequest<{ source: string }>("/api/teams");
+  assert.equal(r1.source, "origin");
+  assert.deepEqual(hits.slice(0, 2), ["https://cdn.invalid/edge-api/teams", "http://localhost:4000/api/teams"]);
+
+  // /api/teams skips edge while cooled down; /api/dashboard still uses edge
+  teamsStatus = 200;
+  const r2 = await edgeRequest<{ source: string }>("/api/teams");
+  assert.equal(r2.source, "origin");
+  const r3 = await edgeRequest<{ source: string }>("/api/dashboard");
+  assert.equal(r3.source, "edge-dashboard");
+
+  // 429 on /api/dashboard triggers global edge cooldown
+  dashboardStatus = 429;
+  const r4 = await edgeRequest<{ source: string }>("/api/dashboard");
+  assert.equal(r4.source, "origin");
+  dashboardStatus = 200;
+  const beforeCount = hits.length;
+  const r5 = await edgeRequest<{ source: string }>("/api/players/virat-kohli/images");
+  assert.equal(r5.source, "origin");
+  assert.equal(hits[beforeCount], "http://localhost:4000/api/players/virat-kohli/images");
 });
