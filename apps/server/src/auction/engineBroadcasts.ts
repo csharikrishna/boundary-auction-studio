@@ -103,6 +103,10 @@ export function buildPresenceDelta(state: RoomState, getSeatId: (raw?: string | 
     serverNow: Date.now(),
     participants: (state.participants || []).map((p) => ({ ...p, id: getSeatId(p.id) || p.id })),
     hostParticipantId: state.hostParticipantId ? getSeatId(state.hostParticipantId) : null,
+    allDisconnectedAt: state.allDisconnectedAt ?? null,
+    disbandAt: state.disbandAt ?? null,
+    autoStartAt: state.autoStartAt ?? null,
+    waitingExpiresAt: state.waitingExpiresAt ?? null,
   };
 }
 

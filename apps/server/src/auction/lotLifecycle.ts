@@ -211,7 +211,10 @@ export function resolveCurrentLot(
   let priceLakh = 0;
 
   if (auction.highestTeamCode) {
-    const team = state.teams.find((item) => item.code === auction.highestTeamCode)!;
+    const team = state.teams.find((item) => item.code === auction.highestTeamCode);
+    if (!team || !Number.isSafeInteger(auction.currentBidLakh) || auction.currentBidLakh <= 0 || team.purseLakh < auction.currentBidLakh || team.squad.length >= team.maxSquadSize || (auction.player.isOverseas && team.squad.filter(p => p.isOverseas).length >= team.maxOverseasPlayers) || state.teams.some(t => t.squad.some(p => p.playerId === auction.player.id))) {
+      throw new Error("Cannot settle lot: ownership, funds or squad constraints violated.");
+    }
     const p = auction.player;
     priceLakh = auction.currentBidLakh;
     purchase = buildPurchaseRecord(p, team, priceLakh, auction.bidCount, resolveImage);

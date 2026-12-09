@@ -112,6 +112,8 @@ export type Franchise = {
   purseLakh: number;
   spentLakh: number;
   tradeNetLakh?: number;
+  /** Explicit signed change to initial purse, excluding purchases and trades. */
+  purseAdjustmentLakh?: number;
   squad: Purchase[];
   playingXI?: string[];
   maxSquadSize: number;
@@ -366,6 +368,10 @@ export type PresenceDelta = {
   serverNow: number;
   participants: RoomParticipant[];
   hostParticipantId: string | null;
+  allDisconnectedAt?: number | null;
+  disbandAt?: number | null;
+  autoStartAt?: number | null;
+  waitingExpiresAt?: number | null;
 };
 
 export type LotStateDelta = {

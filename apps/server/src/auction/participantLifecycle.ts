@@ -55,8 +55,10 @@ export function joinRoomParticipant(
     );
     if (activePeers.some((t) => t.spentLakh > 0 || t.squad.length > 0)) {
       const avgRemaining = activePeers.reduce((sum, t) => sum + t.purseLakh, 0) / activePeers.length;
-      const fairPurse = Math.min(targetTeam.purseLakh, Math.max(0, Math.round(avgRemaining / 5) * 5));
+      const reserved = state.currentAuction?.status === "active" && state.currentAuction.highestTeamCode === targetTeam.code ? state.currentAuction.currentBidLakh : 0;
+      const fairPurse = Math.min(targetTeam.purseLakh, Math.max(reserved, Math.round(avgRemaining / 5) * 5, 0));
       if (fairPurse < targetTeam.purseLakh) {
+        targetTeam.purseAdjustmentLakh = (targetTeam.purseAdjustmentLakh ?? 0) + fairPurse - targetTeam.purseLakh;
         targetTeam.purseLakh = fairPurse;
         calibratedPurseNote = ` Starting purse calibrated to ₹${(fairPurse / 100).toFixed(2)} Cr (room average).`;
       }
@@ -174,7 +176,7 @@ export function applyParticipantConnectionState(
       state.hostParticipantId = nextHost.id;
       autoHostMessage = `Auto (host away) changed host to ${nextHost.name}`;
     }
-  } else if (connected && !state.hostParticipantId) {
+  } else if (connected && !state.participants.some(p => p.id === state.hostParticipantId && p.connected)) {
     for (const p of state.participants) p.isHost = false;
     participant.isHost = true;
     state.hostParticipantId = participant.id;

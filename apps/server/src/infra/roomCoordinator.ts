@@ -210,6 +210,11 @@ export class RoomCoordinator {
   }
 
   /** Serializes a room mutation locally and across instances via Redis lock + version barrier. */
+  /** Refreshes the shared state under the room lock; the read callback is synchronous. */
+  async withRoomRead<T>(roomId: string, read: () => T, authorize?: () => Promise<void>): Promise<T> {
+    return this.withRoomMutation(roomId, read, { authorize });
+  }
+
   async withTradeMutation<T>(roomId:string,fn:()=>T,authorize?:()=>Promise<void>):Promise<T>{
     return this.withRoomMutation(roomId,fn,{trade:true,authorize});
   }
@@ -362,7 +367,7 @@ export class RoomCoordinator {
       const updated = prepared.snapshot;
       if (updated) {
         // Finalization must reach durable storage before reporting success.
-        if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
+        if(updated.state.status==="complete" && this.deps.supabase.enabled && !updated.state.settings.isTestRoom && id !== "TEST")await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
         const ttl=updated.state.status==="complete"?1200:6*3600;
         if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,updated,ttl))throw new Error("Shared state confirmation failed; refresh before retrying.");}
         else await this.deps.cache.setJson(`boundary:room:${id}`,updated,ttl);

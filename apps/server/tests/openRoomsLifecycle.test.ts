@@ -221,6 +221,8 @@ test("Open room lifecycle: <2 humans disbands with durable tombstone, >=2 auto-s
   await new Promise<void>((resolve, reject) => { loneSock.once("connect", resolve); loneSock.once("connect_error", reject); });
   const joinAck = await loneSock.timeout(2000).emitWithAck("room:join", { roomId: "LONE01", participantId: loneBody.participantCredential });
   assert.equal(joinAck.ok, true);
+  const resyncAck = await loneSock.timeout(2000).emitWithAck("room:resync", { roomId: "LONE01" });
+  assert.equal(resyncAck.ok, true);
 
   const disbandedPromise = new Promise<{ roomId: string; reason: string }>((resolve) => {
     loneSock.once("room:disbanded", (payload) => resolve(payload));

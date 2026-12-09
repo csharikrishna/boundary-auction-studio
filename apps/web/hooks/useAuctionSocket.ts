@@ -212,6 +212,10 @@ export function useAuctionSocket({
           status: delta.status,
           paused: delta.paused,
           pausedRemainingMs: delta.pausedRemainingMs,
+          ...(delta.pausedReason !== undefined ? { pausedReason: delta.pausedReason } : {}),
+          ...(delta.inactivityWarningAt !== undefined ? { inactivityWarningAt: delta.inactivityWarningAt } : {}),
+          ...(delta.inactivityPauseAt !== undefined ? { inactivityPauseAt: delta.inactivityPauseAt } : {}),
+          ...(delta.disbandAt !== undefined ? { disbandAt: delta.disbandAt } : {}),
           readyAdvanceAt: delta.readyAdvanceAt,
           currentPlayerIndex: delta.currentPlayerIndex,
           currentAuction: delta.currentAuction,
@@ -243,6 +247,10 @@ export function useAuctionSocket({
           serverNow: delta.serverNow,
           participants: delta.participants,
           hostParticipantId: delta.hostParticipantId,
+          ...(delta.allDisconnectedAt !== undefined ? { allDisconnectedAt: delta.allDisconnectedAt } : {}),
+          ...(delta.disbandAt !== undefined ? { disbandAt: delta.disbandAt } : {}),
+          ...(delta.autoStartAt !== undefined ? { autoStartAt: delta.autoStartAt } : {}),
+          ...(delta.waitingExpiresAt !== undefined ? { waitingExpiresAt: delta.waitingExpiresAt } : {}),
         };
       });
     });

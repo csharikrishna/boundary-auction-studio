@@ -230,13 +230,13 @@ export function registerSocketGateway(
       }
       resyncInFlight = true;
       try {
-        const read = async () => {
+        const authorize = async () => {
           if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
           if (pid && coordinator && await coordinator.isTokenRevoked(pid)) throw new Error("Session revoked.");
           if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
-          return engine.getState(room, pid || undefined);
         };
-        const state = coordinator ? await coordinator.withRoomMutation(room, read) : await read();
+        const read = () => engine.getState(room, pid || undefined);
+        const state = coordinator ? await coordinator.withRoomRead(room, read, authorize) : (await authorize(), read());
         if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) return;
         socket.emit("room:state", state);
         ack?.({ ok: true });

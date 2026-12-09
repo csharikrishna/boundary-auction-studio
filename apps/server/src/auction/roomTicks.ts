@@ -16,7 +16,7 @@ interface TickActions {
 /** A room needs a mutation only when a lifecycle deadline or AI action is due. */
 export function needsRoomTick(s:RoomState|undefined,aiNextActionAt:ReadonlyMap<string,number>,now:number):boolean {
   if(!s) return false;
-  if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||(s.settings.aiBotsEnabled&&now>=(aiNextActionAt.get(s.roomId)??0))))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
+  if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||(s.settings.aiBotsEnabled&&now>=(aiNextActionAt.get(s.roomId)??0))))||(s.status==="ready"&&!s.paused&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
   if(s.settings.isOpenMatchmaking && s.status!=="complete"){
     if(s.disbandAt!=null && now>=s.disbandAt) return true;
     if(s.status==="waiting"){
@@ -61,7 +61,7 @@ export function tickRoomState(state:RoomState|undefined,now:number,actions:TickA
       if (elapsed >= OPEN_ROOM_INACTIVITY_PAUSE_MS) {
         state.paused = true;
         state.pausedReason = "inactivity";
-        state.pausedRemainingMs = state.currentAuction ? Math.max(2000, state.currentAuction.deadlineAt - now) : null;
+        state.pausedRemainingMs = state.status === "ready" ? (state.readyAdvanceAt == null ? null : Math.max(0, state.readyAdvanceAt - now)) : state.currentAuction ? Math.max(2000, state.currentAuction.deadlineAt - now) : null;
         state.inactivityPauseAt = null;
         actions.addEvent(state.roomId, "AUCTION_PAUSED", "Auction paused after 3 minutes of inactivity.");
         actions.publishLotDelta(state.roomId);
@@ -88,7 +88,7 @@ export function tickRoomState(state:RoomState|undefined,now:number,actions:TickA
     if (state.settings.aiBotsEnabled) {
       actions.maybePlaceAiBid(state, now);
     }
-  } else if (state.status === "ready" && state.readyAdvanceAt && now >= state.readyAdvanceAt) {
+  } else if (state.status === "ready" && !state.paused && state.readyAdvanceAt && now >= state.readyAdvanceAt) {
     try { actions.next(state.roomId, SYSTEM_ACTOR); }
     catch { /* Ignore if already transitioned */ }
   }

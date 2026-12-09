@@ -507,9 +507,7 @@ export class AuctionEngine extends EventEmitter {
         const humanCount = state.participants?.length || 0;
         if (humanCount >= 2) {
           state.waitingExpiresAt = null;
-          state.autoStartAt = state.autoStartAt
-            ? Math.max(state.autoStartAt, now + 5000)
-            : now + OPEN_ROOM_AUTO_START_MS;
+          state.autoStartAt = state.autoStartAt ?? now + OPEN_ROOM_AUTO_START_MS;
         } else {
           state.autoStartAt = null;
           state.waitingExpiresAt = state.waitingExpiresAt ?? now + OPEN_ROOM_WAIT_DISBAND_MS;
@@ -658,12 +656,12 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
-    if (state.status !== "active" || !state.currentAuction || state.paused) {
-      throw new Error("Only an active unpaused auction can be paused.");
+    if ((state.status !== "active" && state.status !== "ready") || state.paused) {
+      throw new Error("Only an active or ready unpaused auction can be paused.");
     }
     state.paused = true;
     state.pausedReason = "host";
-    state.pausedRemainingMs = Math.max(1000, state.currentAuction.deadlineAt - Date.now());
+    state.pausedRemainingMs = state.status === "ready" ? (state.readyAdvanceAt == null ? null : Math.max(0, state.readyAdvanceAt - Date.now())) : Math.max(1000, state.currentAuction!.deadlineAt - Date.now());
     state.inactivityWarningAt = null;
     state.inactivityPauseAt = null;
     this.aiNextActionAt.delete(id);
@@ -685,6 +683,7 @@ export class AuctionEngine extends EventEmitter {
     if (state.status === "active" && state.currentAuction) {
       state.currentAuction.deadlineAt = Date.now() + (state.pausedRemainingMs || state.settings.bidTimerSeconds * 1000);
     }
+    if (state.status === "ready" && state.pausedRemainingMs != null) state.readyAdvanceAt = Date.now() + state.pausedRemainingMs;
     state.pausedRemainingMs = null;
     this.aiScheduler.reschedule(state, 350, true);
     this.recordMeaningfulActivity(state);
@@ -745,6 +744,7 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
+    if (state.paused) throw new Error("The auction is paused.");
     if (state.status === "ready") return this.next(id, participantId);
     if (state.status !== "active" || !state.currentAuction || state.currentAuction.status !== "active") {
       throw new Error("No active player to skip.");
@@ -802,6 +802,7 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
+    if (state.paused) throw new Error("The auction is paused.");
     if (state.status !== "ready") throw new Error("The current player has not been finalized yet.");
     const nextIndex = state.currentPlayerIndex + 1;
     const queue = this.queues.get(id);

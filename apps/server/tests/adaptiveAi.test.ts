@@ -149,7 +149,7 @@ test("Bayesian market belief resists single outlier price-spike feedback loops a
     neutral,
   );
 
-  // Tiny computeBudgetMs gracefully invokes fast fallback without error
+  // Explicit zero budget selects a consistent fallback for every bidder.
   const fallbackDec = decide({ ...baseObs, computeBudgetMs: 0 });
   assert.ok(fallbackDec.kind === "bid" || fallbackDec.kind === "wait" || fallbackDec.kind === "withdraw");
 });
