@@ -85,7 +85,8 @@ export function proxy(request: NextRequest) {
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  const micPolicy = process.env.NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE === "true" ? "microphone=(self)" : "microphone=()";
+  response.headers.set("Permissions-Policy", `camera=(), ${micPolicy}, geolocation=()`);
   return response;
 }
 

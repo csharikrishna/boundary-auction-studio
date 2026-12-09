@@ -210,7 +210,16 @@ export class VoiceClient {
       if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone is not supported.");
       const generation=this.generation;
       const attempt=++this.micAttempt;
-      const capture=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true,...(this.input?{deviceId:{exact:this.input}}:{})},video:false});
+      const audioBase={channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true};
+      let capture:MediaStream;
+      try{
+        capture=await navigator.mediaDevices.getUserMedia({audio:{...audioBase,...(this.input?{deviceId:{exact:this.input}}:{})},video:false});
+      }catch(err){
+        if(this.input&&err&&typeof err==="object"&&"name" in err&&(err as {name?:unknown}).name==="OverconstrainedError"){
+          this.input="";this.persistPrefs();
+          capture=await navigator.mediaDevices.getUserMedia({audio:audioBase,video:false});
+        }else throw err;
+      }
       if(generation!==this.generation||attempt!==this.micAttempt||this.state.deafened){capture.getTracks().forEach(t=>t.stop());return;}
       this.capture=capture;
       const track=capture.getAudioTracks()[0]; if(!track)throw new Error("Microphone unavailable.");
