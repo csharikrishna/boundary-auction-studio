@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import type { Player, Purchase, RoomState } from "../types.js";
 import type { PersistedRoomSnapshot, PreparedGeneral } from "./engineTypes.js";
 import { buildQueue } from "./rules.js";
@@ -136,6 +136,41 @@ export function deleteRoomFromMaps(maps: RoomMapSet, id: string): void {
   maps.lastPoolDigest.delete(id);
 }
 
+// Default queues are only mutated for portraits; gameplay updates mark them custom.
+const queueFingerprints = new WeakMap<readonly Player[], string>();
+const retainedCatalogues = new Map<string, readonly Player[]>();
+const MAX_RETAINED_CATALOGUES = 16;
+
+export function registerCatalogueVersion(queue: readonly Player[]): string {
+  const fp = queueFingerprint(queue);
+  if (!retainedCatalogues.has(fp)) {
+    if (retainedCatalogues.size >= MAX_RETAINED_CATALOGUES) {
+      const oldest = retainedCatalogues.keys().next().value;
+      if (oldest !== undefined) retainedCatalogues.delete(oldest);
+    }
+    retainedCatalogues.set(fp, queue.map(p => structuredClone(p)));
+  }
+  return fp;
+}
+
+export function resolveCatalogueVersion(fingerprint: string): Player[] | null {
+  const stored = retainedCatalogues.get(fingerprint);
+  return stored ? stored.map(p => structuredClone(p)) : null;
+}
+export function queueFingerprint(queue: readonly Player[]): string {
+  const cached = queueFingerprints.get(queue);
+  if (cached) return cached;
+  const hash = createHash("sha256");
+  for (const player of queue) {
+    const { primaryImage: _image, ...fields } = player;
+    hash.update(JSON.stringify(Object.entries(fields).filter(([,v])=>v !== undefined).sort(([a],[b])=>a.localeCompare(b))));
+    hash.update("\n");
+  }
+  const result = hash.digest("hex");
+  queueFingerprints.set(queue, result);
+  return result;
+}
+
 /** Serializes a clone-safe PersistedRoomSnapshot, optionally omitting the deterministic queue. */
 export function buildExportSnapshot(
   maps: RoomMapSet,
@@ -153,7 +188,7 @@ export function buildExportSnapshot(
     purchases: structuredClone(maps.purchases.get(id) || []),
     unsoldIndices: isComplete ? [] : [...(maps.unsold.get(id) || [])],
     totalBids: maps.totalBidsByRoom.get(id) || 0,
-    ...(omitQueue ? {} : { queue: isComplete ? [] : [...(maps.queues.get(id) || [])] }),
+    ...(omitQueue ? { queueFingerprint: queueFingerprint(maps.queues.get(id) || []) } : { queue: isComplete ? [] : [...(maps.queues.get(id) || [])] }),
     ...(!isComplete && customQueueRooms.has(id) ? { customQueue: true as const } : {}),
     aiStrategySeed: isComplete ? undefined : maps.aiStrategySeeds.get(id),
     aiPolicyVersion: isComplete || !maps.aiStrategySeeds.has(id) ? undefined : 2,
@@ -185,31 +220,44 @@ export function storeNewRoomInMaps(
 export function applySnapshotToMaps(
   maps: RoomMapSet,
   snapshotData: PersistedRoomSnapshot,
-  isColdRestore: boolean,
+  _isColdRestore: boolean,
   defaultPlayers: Player[],
   enrichPlayer: (player: Player) => Player,
 ): string {
   const state = structuredClone(snapshotData.state);
   const id = state.roomId.toUpperCase();
-  const queue = snapshotData.queue ?? buildQueue(defaultPlayers, state.settings.auctionMode).map((player) => enrichPlayer(player));
+  const defaultQueue = buildQueue(defaultPlayers, state.settings.auctionMode).map((player) => enrichPlayer(player));
+  registerCatalogueVersion(defaultQueue);
+  let queue: Player[];
+  if (snapshotData.queue) {
+    queue = snapshotData.queue;
+  } else if (snapshotData.queueFingerprint) {
+    if (queueFingerprint(defaultQueue) === snapshotData.queueFingerprint) {
+      queue = defaultQueue;
+    } else {
+      const retained = resolveCatalogueVersion(snapshotData.queueFingerprint);
+      if (!retained) throw new Error("Auction catalogue mismatch; restore the original catalogue or full queue checkpoint.");
+      queue = retained;
+    }
+  } else {
+    if (typeof state.queueLength === "number" && state.status !== "complete" && state.queueLength !== defaultQueue.length) {
+      throw new Error("Legacy compact snapshot catalogue mismatch; queue length does not match.");
+    }
+    queue = defaultQueue;
+  }
   if (state.settings.aiBotsEnabled && state.status !== "complete") {
     const seed = snapshotData.aiStrategySeed;
     if (typeof seed === "number" && Number.isInteger(seed) && seed >= 0 && seed < 2**32) maps.aiStrategySeeds.set(id, seed);
-    else if (!maps.aiStrategySeeds.has(id)) maps.aiStrategySeeds.set(id, randomInt(0, 2**32));
+    else maps.aiStrategySeeds.set(id, createHash("sha256").update("legacy-ai:" + id).digest().readUInt32BE(0));
   } else maps.aiStrategySeeds.delete(id);
   maps.aiNextActionAt.delete(id);
   maps.aiStepStartedAt.delete(id);
   if (snapshotData.passcodeHash) maps.roomPasscodes.set(id, snapshotData.passcodeHash);
   state.queueLength = state.status === "complete" && snapshotData.queue?.length === 0 ? state.queueLength : queue.length;
-  if (isColdRestore) {
-    if (state.status === "active" && !state.paused && state.currentAuction) {
-      state.currentAuction.deadlineAt = Math.max(Date.now() + 4000, state.currentAuction.deadlineAt || 0);
-    } else if (state.status === "ready" && (state.settings.autoAdvanceSeconds || 0) > 0) {
-      state.readyAdvanceAt = Date.now() + (state.settings.autoAdvanceSeconds || 3) * 1000;
-    }
-    if (state.participants) {
-      for (const participant of state.participants) participant.connected = false;
-    }
+  if (state.settings.aiBotsEnabled && state.status === "active" && !state.paused && state.currentAuction?.status === "active") {
+    const step = state.currentAuction.deadlineAt - state.settings.bidTimerSeconds * 1000;
+    maps.aiStepStartedAt.set(id, step);
+    maps.aiNextActionAt.set(id, Math.min(state.currentAuction.deadlineAt, step + 250));
   }
   if (!state.transfers) state.transfers = [];
   if (!state.swaps) state.swaps = [];

@@ -104,7 +104,7 @@ export function useAuctionRoom(roomId: string) {
 
     const pidKey = `boundary-pid-${normalizedRoomId}`;
     const pid = window.localStorage.getItem(pidKey) || "";
-    setParticipantId(/^p1\./.test(pid) ? pid : "");
+    setParticipantId(/^p[12]\./.test(pid) ? pid : "");
     setIdentityReadyRoom(normalizedRoomId);
     prefsReadyRef.current = true;
     return attachAudioUnlockListeners();

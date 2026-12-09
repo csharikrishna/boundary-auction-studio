@@ -32,7 +32,11 @@ export interface CacheClient {
   unregisterOpenRoom?(roomId: string): Promise<void>;
   listOpenRoomIds?(): Promise<string[]>;
   markRoomDisbanded?(roomId: string, ttlSeconds?: number): Promise<void>;
+  commitRoomDisband?(roomId:string,lockKey:string,owner:string,ttlSeconds:number):Promise<boolean>;
   isRoomDisbanded?(roomId: string): Promise<boolean>;
+  renewPresenceLease?(roomId: string, participantId: string, connectionId: string, workerId: string, ttlMs: number): Promise<number>;
+  releasePresenceLease?(roomId: string, participantId: string, connectionId: string, workerId: string): Promise<number>;
+  countActivePresence?(roomId: string, participantId: string): Promise<number>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -60,6 +64,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     for (const [key, value] of windows) if (value.until <= now) windows.delete(key);
     for (const [key, expiry] of localRevoked) if (expiry <= now) localRevoked.delete(key);
     for (const [key, expiry] of localDisbanded) if (expiry <= now) localDisbanded.delete(key);
+    for (const [key, leases] of localPresence) {
+      for (const [member, exp] of leases) if (exp <= now) leases.delete(member);
+      if (leases.size === 0) localPresence.delete(key);
+    }
   };
   const windows = new Map<string, {count:number; until:number}>();
   const localLocks = new Map<string, { owner: string; until: number }>();
@@ -68,6 +76,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
   const localRevoked = new Map<string, number>();
   const localOpenRooms = new Set<string>();
   const localDisbanded = new Map<string, number>();
+  const localPresence = new Map<string, Map<string, number>>();
   const localBus = new EventEmitter();
   localBus.setMaxListeners(100);
 
@@ -88,11 +97,58 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
 
   function localMarkRevoked(tokenId: string, ttlSeconds: number): void {
     if (!tokenId) return;
-    if (localRevoked.size > 5000) {
+    if (localRevoked.size >= 5000) {
       const now = Date.now();
       for (const [k, exp] of localRevoked) if (exp <= now) localRevoked.delete(k);
+      if (redisUrl && localRevoked.size >= 5000) {
+        const oldest = localRevoked.keys().next().value;
+        if (oldest !== undefined) localRevoked.delete(oldest);
+      }
     }
-    localRevoked.set(tokenId, Date.now() + Math.max(60, ttlSeconds) * 1000);
+    localRevoked.set(tokenId, Math.max(localRevoked.get(tokenId) ?? 0, Date.now() + Math.max(60, ttlSeconds) * 1000));
+  }
+  function localMarkDisbanded(roomId: string, ttlSeconds: number): void {
+    if (localDisbanded.size >= 5000) {
+      const now = Date.now();
+      for (const [k, exp] of localDisbanded) if (exp <= now) localDisbanded.delete(k);
+      if (redisUrl && localDisbanded.size >= 5000) {
+        const oldest = localDisbanded.keys().next().value;
+        if (oldest !== undefined) localDisbanded.delete(oldest);
+      }
+    }
+    localDisbanded.set(roomId, Math.max(localDisbanded.get(roomId) ?? 0, Date.now() + Math.max(60, ttlSeconds) * 1000));
+  }
+  function localRenewPresence(roomId: string, participantId: string, connectionId: string, workerId: string, ttlMs: number): number {
+    const key = `${roomId}:${participantId}`;
+    const now = Date.now();
+    let leases = localPresence.get(key);
+    if (!leases) {
+      if (localPresence.size >= 5000) sweepExpired();
+      leases = new Map();
+      localPresence.set(key, leases);
+    }
+    for (const [m, exp] of leases) if (exp <= now) leases.delete(m);
+    leases.set(`${workerId}:${connectionId}`, now + Math.max(5000, ttlMs));
+    return leases.size;
+  }
+  function localReleasePresence(roomId: string, participantId: string, connectionId: string, workerId: string): number {
+    const key = `${roomId}:${participantId}`;
+    const leases = localPresence.get(key);
+    if (!leases) return 0;
+    const now = Date.now();
+    leases.delete(`${workerId}:${connectionId}`);
+    for (const [m, exp] of leases) if (exp <= now) leases.delete(m);
+    if (leases.size === 0) { localPresence.delete(key); return 0; }
+    return leases.size;
+  }
+  function localCountPresence(roomId: string, participantId: string): number {
+    const key = `${roomId}:${participantId}`;
+    const leases = localPresence.get(key);
+    if (!leases) return 0;
+    const now = Date.now();
+    for (const [m, exp] of leases) if (exp <= now) leases.delete(m);
+    if (leases.size === 0) { localPresence.delete(key); return 0; }
+    return leases.size;
   }
 
   function localIsRevoked(tokenId: string): boolean {
@@ -162,6 +218,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         return memGet<T>(key);
       },
       async setJson(key: string, value: unknown, ttlSeconds = 300) {
+        if (key.startsWith("boundary:room:") && (localDisbanded.get(key.slice("boundary:room:".length)) ?? 0) > Date.now()) return;
         memSet(key, value, ttlSeconds);
       },
       async del(key: string) {
@@ -181,11 +238,17 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       async registerOpenRoom(roomId) { localOpenRooms.add(roomId.trim().toUpperCase()); },
       async unregisterOpenRoom(roomId) { localOpenRooms.delete(roomId.trim().toUpperCase()); },
       async listOpenRoomIds() { return [...localOpenRooms]; },
+      async commitRoomDisband(id,lockKey,owner,ttlSeconds) {
+        if (!ownsLocalLock(lockKey,owner)) return false;
+        localOpenRooms.delete(id); memDelete(`boundary:room:${id}`); pendingTrades.delete(id);
+        localMarkDisbanded(id, ttlSeconds);
+        return true;
+      },
       async markRoomDisbanded(roomId, ttlSeconds = 86400) {
         const id = roomId.trim().toUpperCase();
         localOpenRooms.delete(id);
         memDelete(`boundary:room:${id}`);
-        localDisbanded.set(id, Date.now() + Math.max(60, ttlSeconds) * 1000);
+        localMarkDisbanded(id, ttlSeconds);
       },
       async isRoomDisbanded(roomId) {
         const id = roomId.trim().toUpperCase();
@@ -193,6 +256,15 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         if (!exp) return false;
         if (exp <= Date.now()) { localDisbanded.delete(id); return false; }
         return true;
+      },
+      async renewPresenceLease(roomId, participantId, connectionId, workerId, ttlMs) {
+        return localRenewPresence(roomId.trim().toUpperCase(), participantId, connectionId, workerId, ttlMs);
+      },
+      async releasePresenceLease(roomId, participantId, connectionId, workerId) {
+        return localReleasePresence(roomId.trim().toUpperCase(), participantId, connectionId, workerId);
+      },
+      async countActivePresence(roomId, participantId) {
+        return localCountPresence(roomId.trim().toUpperCase(), participantId);
       },
       async ping() {
         return true;
@@ -281,7 +353,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async commitRoomSnapshot(key,lockKey,owner,value,ttl){
       if(!ready||client.status!=="ready")return false;
       const payload=JSON.stringify(value);
-      const result=await client.eval(snapshotFence+"if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",2,key,lockKey,owner,payload,ttl);
+      const result=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[3])==1 then return 0 end; if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",3,key,lockKey,"boundary:disbanded:"+key.slice("boundary:room:".length),owner,payload,ttl);
       if(Number(result)!==1)return false;memSetRaw(key,payload,ttl);return true;
     },
     async getJson<T>(key: string) {
@@ -303,7 +375,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         try {
           const payload = JSON.stringify(value);
           if(key.startsWith("boundary:room:")){
-            const accepted=await client.eval(snapshotFence+"if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",1,key,payload,Math.max(1,ttlSeconds));
+            const accepted=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[2])==1 then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",2,key,"boundary:disbanded:"+key.slice("boundary:room:".length),payload,Math.max(1,ttlSeconds));
             if(Number(accepted)===1)memSetRaw(key,payload,ttlSeconds);
           }else if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
           else await client.set(key, payload);
@@ -457,39 +529,64 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       }
       return [...localOpenRooms];
     },
+    async commitRoomDisband(id,lockKey,owner,ttlSeconds) {
+      if (!ready || client.status !== "ready") return false;
+      const result = await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],'1','EX',ARGV[2]); redis.call('DEL',KEYS[3],KEYS[4]); redis.call('SREM',KEYS[5],ARGV[3]); return 1",5,lockKey,`boundary:disbanded:${id}`,`boundary:room:${id}`,`boundary:trade-pending:${id}`,"boundary:open_rooms",owner,Math.max(60,Math.ceil(ttlSeconds)),id);
+      if (Number(result)!==1) return false;
+      localOpenRooms.delete(id); memDelete(`boundary:room:${id}`);
+      localMarkDisbanded(id, ttlSeconds);
+      return true;
+    },
     async markRoomDisbanded(roomId, ttlSeconds = 86400) {
       const id = roomId.trim().toUpperCase();
+      if (!ready || client.status !== "ready") throw new Error("Shared room tombstone storage unavailable.");
+      const results = await client.multi()
+        .set(`boundary:disbanded:${id}`, "1", "EX", Math.max(60, Math.ceil(ttlSeconds)))
+        .del(`boundary:room:${id}`)
+        .srem("boundary:open_rooms", id)
+        .exec();
+      if (!results || results.some(([error]) => error)) throw new Error("Shared room tombstone confirmation failed.");
       localOpenRooms.delete(id);
       memDelete(`boundary:room:${id}`);
-      localDisbanded.set(id, Date.now() + Math.max(60, ttlSeconds) * 1000);
-      if (ready && client.status === "ready") {
-        try {
-          await client.multi()
-            .set(`boundary:disbanded:${id}`, "1", "EX", Math.max(60, Math.ceil(ttlSeconds)))
-            .del(`boundary:room:${id}`)
-            .srem("boundary:open_rooms", id)
-            .exec();
-        } catch {}
-      }
+      localMarkDisbanded(id, ttlSeconds);
     },
     async isRoomDisbanded(roomId) {
       const id = roomId.trim().toUpperCase();
       const exp = localDisbanded.get(id);
-      if (exp) {
-        if (exp > Date.now()) return true;
-        localDisbanded.delete(id);
-      }
-      if (ready && client.status === "ready") {
-        try {
-          const hit = await client.get(`boundary:disbanded:${id}`);
-          if (hit) {
-            localDisbanded.set(id, Date.now() + 3600_000);
-            return true;
-          }
-          return false;
-        } catch {}
+      if (exp && exp > Date.now()) return true;
+      if (exp) localDisbanded.delete(id);
+      if (!ready || client.status !== "ready") throw new Error("Shared room tombstone storage unavailable.");
+      const hit = await client.get(`boundary:disbanded:${id}`);
+      if (hit) {
+        localMarkDisbanded(id, 60);
+        return true;
       }
       return false;
+    },
+    async renewPresenceLease(roomId, participantId, connectionId, workerId, ttlMs) {
+      const id = roomId.trim().toUpperCase();
+      const leaseMs = Math.max(5000, Math.ceil(ttlMs));
+      if (!ready || client.status !== "ready") return localRenewPresence(id, participantId, connectionId, workerId, leaseMs);
+      const now = Date.now();
+      return Number(await client.eval(
+        "redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]); redis.call('ZADD',KEYS[1],ARGV[2],ARGV[3]); redis.call('PEXPIRE',KEYS[1],ARGV[4]); return redis.call('ZCARD',KEYS[1])",
+        1, `boundary:presence:${id}:${participantId}`, now, now + leaseMs, `${workerId}:${connectionId}`, leaseMs));
+    },
+    async releasePresenceLease(roomId, participantId, connectionId, workerId) {
+      const id = roomId.trim().toUpperCase();
+      if (!ready || client.status !== "ready") return localReleasePresence(id, participantId, connectionId, workerId);
+      const now = Date.now();
+      return Number(await client.eval(
+        "redis.call('ZREM',KEYS[1],ARGV[1]); redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[2]); local c=redis.call('ZCARD',KEYS[1]); if c==0 then redis.call('DEL',KEYS[1]) end; return c",
+        1, `boundary:presence:${id}:${participantId}`, `${workerId}:${connectionId}`, now));
+    },
+    async countActivePresence(roomId, participantId) {
+      const id = roomId.trim().toUpperCase();
+      if (!ready || client.status !== "ready") return localCountPresence(id, participantId);
+      const now = Date.now();
+      return Number(await client.eval(
+        "redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]); return redis.call('ZCARD',KEYS[1])",
+        1, `boundary:presence:${id}:${participantId}`, now));
     },
     async ping() {
       if (!ready || client.status !== "ready") return false;
@@ -508,6 +605,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       windows.clear();
       localLocks.clear();
       localRevoked.clear();
+      localDisbanded.clear();
+      localOpenRooms.clear();
+      localPresence.clear();
+      pendingTrades.clear();
       localBus.removeAllListeners();
       try {
         await client.quit();

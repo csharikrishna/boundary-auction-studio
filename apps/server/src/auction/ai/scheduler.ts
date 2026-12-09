@@ -18,7 +18,7 @@ export class AiScheduler {
     if (!state.settings.aiBotsEnabled) return;
     const now = Date.now();
     if (state.status === "active" && !state.paused && state.currentAuction && state.currentAuction.status === "active") {
-      if (resetStepStart) this.ctx.aiStepStartedAt.set(state.roomId, now);
+      if (resetStepStart) this.ctx.aiStepStartedAt.set(state.roomId, state.currentAuction.deadlineAt - state.settings.bidTimerSeconds * 1000);
       this.ctx.aiNextActionAt.set(state.roomId, Math.min(state.currentAuction.deadlineAt, now + delayMs));
     } else {
       this.ctx.aiNextActionAt.delete(state.roomId);

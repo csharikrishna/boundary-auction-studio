@@ -18,7 +18,9 @@ export function buildAuctionAnalytics(room:RoomState){
  const teams=room.teams.map(t=>{
    const signed=known.filter(p=>p.originalTeam===t.code);
    const prices=signed.map(p=>p.auctionPrice);
-   return {code:t.code,manager:t.ownerName??"",net:t.spentLakh,tradeNet:t.tradeNetLakh??0,tradePaid:flow.get(t.code)?.paid??0,tradeReceived:flow.get(t.code)?.received??0,purse:t.purseLakh,count:t.squad.length,auctionCount:prices.length,auctionSpend:sum(prices),average:prices.length?sum(prices)/prices.length:null,highest:prices.length?Math.max(...prices):null,lowest:prices.length?Math.min(...prices):null,bids:room.auctionBidCounts?.[t.code]??room.events.filter(e=>e.type==="BID_PLACED"&&e.teamCode===t.code).length};
+   const purseAdjustment=t.purseAdjustmentLakh??0;
+   const effectiveBudget=room.settings.startingPurseLakh+purseAdjustment;
+   return {purseAdjustment,effectiveBudget,budgetUsedPct:effectiveBudget>0?t.spentLakh/effectiveBudget*100:null,reconciliationDelta:effectiveBudget-t.spentLakh-t.purseLakh,code:t.code,manager:t.ownerName??"",net:t.spentLakh,tradeNet:t.tradeNetLakh??0,tradePaid:flow.get(t.code)?.paid??0,tradeReceived:flow.get(t.code)?.received??0,purse:t.purseLakh,count:t.squad.length,auctionCount:prices.length,auctionSpend:sum(prices),average:prices.length?sum(prices)/prices.length:null,highest:prices.length?Math.max(...prices):null,lowest:prices.length?Math.min(...prices):null,bids:room.auctionBidCounts?.[t.code]??room.events.filter(e=>e.type==="BID_PLACED"&&e.teamCode===t.code).length};
  });
  const total=room.stats?.totalBids??sum(players.map(p=>p.bids));
  const processed=room.stats?.processedCount??players.length;

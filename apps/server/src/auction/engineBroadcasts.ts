@@ -54,6 +54,9 @@ export function buildBidTickDelta(state: RoomState, auction: CurrentAuction, tot
     roomId: state.roomId,
     version: state.version!,
     serverNow: Date.now(),
+    lastMeaningfulActivityAt: state.lastMeaningfulActivityAt ?? null,
+    inactivityWarningAt: state.inactivityWarningAt ?? null,
+    inactivityPauseAt: state.inactivityPauseAt ?? null,
     currentBidLakh: auction.currentBidLakh,
     nextBidLakh: auction.nextBidLakh ?? computeNextBidLakh(auction, state.settings),
     highestTeamCode: auction.highestTeamCode,
@@ -80,6 +83,7 @@ export function buildLotStateDelta(
     paused: Boolean(state.paused),
     pausedRemainingMs: state.pausedRemainingMs ?? null,
     pausedReason: state.pausedReason ?? null,
+    lastMeaningfulActivityAt: state.lastMeaningfulActivityAt ?? null,
     readyAdvanceAt: state.readyAdvanceAt ?? null,
     inactivityWarningAt: state.inactivityWarningAt ?? null,
     inactivityPauseAt: state.inactivityPauseAt ?? null,
@@ -103,6 +107,10 @@ export function buildPresenceDelta(state: RoomState, getSeatId: (raw?: string | 
     serverNow: Date.now(),
     participants: (state.participants || []).map((p) => ({ ...p, id: getSeatId(p.id) || p.id })),
     hostParticipantId: state.hostParticipantId ? getSeatId(state.hostParticipantId) : null,
+    allDisconnectedAt: state.allDisconnectedAt ?? null,
+    disbandAt: state.disbandAt ?? null,
+    autoStartAt: state.autoStartAt ?? null,
+    waitingExpiresAt: state.waitingExpiresAt ?? null,
   };
 }
 

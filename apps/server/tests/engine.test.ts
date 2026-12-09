@@ -140,3 +140,45 @@ test("bid emits compact bidTick delta with monotonically incremented version", a
   assert.equal(bidDeltas[0].version, afterBid.version);
   assert.equal(fullUpdates.length, updatesBeforeBids);
 });
+
+test("ready-state pause prevents timer advance and explicit next until resume", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.start("STARTER", SYSTEM_ACTOR);
+  expireCurrentPlayer(engine, "STARTER");
+  const room = (engine as unknown as EngineInternals).rooms.get("STARTER")!;
+  room.readyAdvanceAt = Date.now() + 1000;
+  engine.pause("STARTER", SYSTEM_ACTOR);
+  engine.tickRoom("STARTER", Date.now() + 10000);
+  assert.equal(engine.getState("STARTER").status, "ready");
+  assert.throws(() => engine.next("STARTER", SYSTEM_ACTOR), /paused/);
+  engine.resume("STARTER", SYSTEM_ACTOR);
+  assert.equal(engine.next("STARTER", SYSTEM_ACTOR).status, "active");
+});
+
+test("mid-lot takeover preserves the leading commitment and records purse adjustment", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.joinRoom("STARTER", { participantId: "peer", managerName: "Peer", teamCode: "CSK" });
+  engine.start("STARTER", SYSTEM_ACTOR);
+  const room = (engine as unknown as EngineInternals).rooms.get("STARTER")!;
+  const peer = room.teams.find(t => t.code === "CSK")!;
+  peer.purseLakh = 5;
+  peer.spentLakh = room.settings.startingPurseLakh - 5;
+  engine.bid("STARTER", "MI", SYSTEM_ACTOR);
+  const price = room.currentAuction!.currentBidLakh;
+  const joined = engine.joinRoom("STARTER", { participantId: "new", managerName: "New Manager", teamCode: "MI" });
+  const team = joined.teams.find(t => t.code === "MI")!;
+  assert.equal(team.purseLakh, price);
+  assert.equal(team.purseLakh + team.spentLakh, room.settings.startingPurseLakh + (team.purseAdjustmentLakh ?? 0));
+  expireCurrentPlayer(engine, "STARTER");
+  assert.equal(engine.getState("STARTER").teams.find(t => t.code === "MI")!.purseLakh, 0);
+});
+
+test("first returning manager receives host authority if previous host remains disconnected", () => {
+  const engine = new AuctionEngine(snapshot);
+  engine.joinRoom("STARTER", { participantId: "host", managerName: "Host", teamCode: "CSK" });
+  engine.joinRoom("STARTER", { participantId: "guest", managerName: "Guest", teamCode: "MI" });
+  engine.setParticipantConnection("STARTER", "guest", false);
+  engine.setParticipantConnection("STARTER", "host", false);
+  engine.setParticipantConnection("STARTER", "guest", true);
+  assert.equal(engine.getState("STARTER").hostParticipantId, engine.getSeatId("guest"));
+});

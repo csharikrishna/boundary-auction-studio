@@ -16,7 +16,7 @@ import { registerRoomRoutes } from "./http/roomRoutes.js";
 import { getErrorMessage } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
-import { AuditQueue } from "./infra/auditQueue.js";
+import { RoomAuditQueue } from "./infra/auditQueue.js";
 import { ResourceMonitor } from "./infra/resourceMonitor.js";
 import { RoomCoordinator } from "./infra/roomCoordinator.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
@@ -121,7 +121,7 @@ engine.on("disbanded", (roomId: string) => {
   disbandedRooms.add(id);
   dirty.delete(id);
   lastPersistError.delete(id);
-  void cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
+  void cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS).catch(() => console.error("Shared room tombstone refresh failed:", id));
 });
 engine.on("evict", (roomId: string) => {
   // Residency is independent of durability. Never discard pending writes or a shared
@@ -129,21 +129,21 @@ engine.on("evict", (roomId: string) => {
   if (!dirty.has(roomId) && !inFlight.has(roomId)) lastPersistError.delete(roomId);
 });
 // Durable append-only audit event queue with non-blocking retry.
-const pendingEvents = new AuditQueue<EngineAuditEvent>(event => Buffer.byteLength(JSON.stringify(event)));
+const pendingEvents = new RoomAuditQueue<EngineAuditEvent>(event => Buffer.byteLength(JSON.stringify(event)));
 const configuredAuditBudget = Number(process.env.AUDIT_QUEUE_MAX_BYTES ?? 16 * 1024 * 1024);
 const auditQueueBudget = Number.isSafeInteger(configuredAuditBudget) && configuredAuditBudget > 0 ? configuredAuditBudget : 16 * 1024 * 1024;
 let eventFlushInFlight: Promise<void> | null = null;
-let failedEventWrites = 0;
-let nextEventRetryAt=0;
 
 async function flushEvents(): Promise<void> {
   if (eventFlushInFlight || !supabase.enabled || !pendingEvents.length) return eventFlushInFlight ?? undefined;
   eventFlushInFlight = (async () => {
     while (pendingEvents.length) {
-      const next = pendingEvents.peek()!;
+      const work = pendingEvents.next(Date.now(), 32, 512 * 1024);
+      if (!work) break;
+      const { id, entries: batch } = work;
+      const next = batch[0];
       try {
         let acknowledged = 1;
-        const batch = pendingEvents.peekBatch(32, 512 * 1024);
         if (batch.length > 1 && supabase.appendRoomEvents) {
           try {
             await supabase.appendRoomEvents(batch);
@@ -154,14 +154,10 @@ async function flushEvents(): Promise<void> {
             await supabase.appendRoomEvent(next);
           }
         } else await supabase.appendRoomEvent(next);
-        for (let i = 0; i < acknowledged; i++) pendingEvents.shift();
-        failedEventWrites = 0;
-        nextEventRetryAt=0;
+        pendingEvents.acknowledge(id, acknowledged);
       } catch {
-        failedEventWrites += 1;
-        nextEventRetryAt=Date.now()+Math.min(30000,500*2**Math.min(failedEventWrites,6))+Math.floor(Math.random()*250);
+        pendingEvents.fail(id, Date.now());
         console.error("Audit event log write failed for room:", next.roomId);
-        break;
       }
     }
   })().finally(() => { eventFlushInFlight = null; });
@@ -179,61 +175,67 @@ const persistenceInterval = setInterval(() => {
     if (inFlight.size >= 4) break;
     if (Date.now() - (lastPersistError.get(roomId) || 0) >= 5000) void flushRoom(roomId);
   }
-  if (pendingEvents.length && Date.now()>=nextEventRetryAt) void flushEvents();
+  if (pendingEvents.length) void flushEvents();
 }, 750).unref();
 
 const restoreInFlight = new Map<string, Promise<void>>();
 
 async function restoreRoom(roomId: string): Promise<void> {
   const id = roomId.trim().toUpperCase();
-  if (!/^[A-Z0-9-]{4,16}$/.test(id) || engine.hasRoom(id)) return;
-  if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) {
-    await cache.del("boundary:room:" + id);
-    return;
-  }
-  if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
+  if (!/^[A-Z0-9-]{4,16}$/.test(id)) return;
   const inflight = restoreInFlight.get(id);
   if (inflight) return inflight;
+  if (engine.hasRoom(id)) return;
+  if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
 
-  const task = (async () => {
+  const task = coordinator.recoverMissingRoom(id, async () => {
+    if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) return null;
     // Independent reads: preserve newest-version selection and existing recovery
     // semantics, but do not make the DB wait for a cache round-trip.
     const [redisRead, dbRead] = await Promise.allSettled([
-      dirty.has(id) ? Promise.resolve(dirty.get(id)!) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
+      cache.getSharedJson ? cache.getSharedJson<PersistedRoomSnapshot>("boundary:room:" + id) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
       supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id),
     ]);
     if (redisRead.status === "rejected") throw redisRead.reason;
-    const fromRedis = dirty.get(id) ?? redisRead.value;
+    const fromRedis = redisRead.value;
     const fromSupabase = dbRead.status === "fulfilled" ? dbRead.value : null;
     if (dbRead.status === "rejected") {
       if (!fromRedis) throw dbRead.reason;
       console.error("Using cached room while database is unavailable:", id);
     }
-    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; await cache.del("boundary:room:"+id); return; }
-    if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.del("boundary:room:"+id);return;}
-    const latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
-    if (latest) {
-      engine.hydrateRoomSnapshot(latest);
-      if (supabase.enabled && latest===fromRedis && (!fromSupabase || (latest.state.version??0)>(fromSupabase.state.version??0))) dirty.set(id, latest);
-    }
-    if(supabase.enabled && latest?.state.status!=="complete"){
-      if(!engine.hasRoom(id)){
-        const checkpoint=await supabase.loadLatestCheckpoint?.<PersistedRoomSnapshot>(id);
-        if(checkpoint)engine.hydrateRoomSnapshot(checkpoint);
-      }
-      if(engine.hasRoom(id)){
-        // Read from the current version, not the first 200 events in room history.
-        let count=0;
-        for(let page=0;page<10;page++){
-          const prior=engine.getRoomVersion(id),events=await supabase.loadRoomEvents<PersistedRoomSnapshot>(id,prior,200);
-          if(!events.length)break;
-          if(engine.replayRecoveryEvents(id,events))count+=events.length;
-          if(events.length<200||engine.getRoomVersion(id)<=prior)break;
-        }
-        if(count){const repaired=engine.exportRoomSnapshot(id, { omitDefaultQueue: true });if(repaired)dirty.set(id,repaired);}
+    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase && !fromRedis.state.settings.isTestRoom){ if(dbRead.status==="rejected")throw dbRead.reason; await cache.del("boundary:room:"+id); return null; }
+    if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);return null;}
+    let latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
+    if (supabase.enabled && !latest) latest = await supabase.loadLatestCheckpoint?.<PersistedRoomSnapshot>(id) ?? null;
+    if (!latest) return null;
+    const trailing: Awaited<ReturnType<typeof supabase.loadRoomEvents<PersistedRoomSnapshot>>> = [];
+    if (supabase.enabled && latest.state.status !== "complete") {
+      let cursor = latest.state.version ?? 0;
+      for (let page = 0; page < 10; page++) {
+        const events = await supabase.loadRoomEvents<PersistedRoomSnapshot>(id, cursor, 200);
+        trailing.push(...events);
+        if (events.length < 200) break;
+        const next = Math.max(...events.map(event => event.version));
+        if (next <= cursor || page === 9) throw new Error("Recovery event window exceeded; checkpoint required.");
+        cursor = next;
       }
     }
-  })().finally(() => {
+    if (disbandedRooms.has(id) || await cache.isRoomDisbanded?.(id)) return null;
+    // An exact shared checkpoint must retain its original representation (and
+    // version). Only an isolated cold recovery may change lifecycle state.
+    if (latest === fromRedis && trailing.length === 0) return latest;
+    const candidate = engine.prepareRecoverySnapshot(latest, trailing, !fromRedis);
+    const durable = supabase.enabled && !candidate.state.settings.isTestRoom && id !== "TEST";
+    if (durable && (candidate.state.version ?? 0) > (fromSupabase?.state.version ?? 0)) {
+      await supabase.saveRoomSnapshot(id, candidate, candidate.state.status);
+      const confirmed = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
+      if (!confirmed || confirmed.state.version !== candidate.state.version) throw new Error("Recovery checkpoint superseded or unavailable.");
+    }
+    return candidate;
+  }).catch(async error => {
+    if (await cache.isRoomDisbanded?.(id)) return;
+    throw error;
+  }).finally(() => {
     restoreInFlight.delete(id);
   });
   restoreInFlight.set(id, task);
@@ -244,13 +246,17 @@ const coordinator = new RoomCoordinator({
   engine,
   cache,
   supabase,
-  canMutate:()=>pendingEvents.length<1800 && pendingEvents.bytes<auditQueueBudget && dirty.size<500,
+  canMutate:(id)=> {
+    const usage = pendingEvents.roomUsage(id);
+    return pendingEvents.length<1800 && pendingEvents.bytes<auditQueueBudget && (dirty.size<500 || dirty.has(id))
+      && usage.length<128 && usage.bytes<Math.max(512*1024,Math.min(2*1024*1024,auditQueueBudget/4));
+  },
   canEvict:(id)=>!dirty.has(id)&&!inFlight.has(id)&&!restoreInFlight.has(id)&&!(io?.sockets.adapter.rooms.get(id)?.size),
   onAuditEvent: (event) => {
     if (!supabase.enabled || event.roomId === "TEST" || engine.isTestRoom(event.roomId)) return;
     // Do not silently discard accepted events. Coordinator admission limits new work below.
     pendingEvents.push(event);
-    if (!eventFlushInFlight && Date.now()>=nextEventRetryAt && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
+    if (!eventFlushInFlight && (event.eventType === "PLAYER_SOLD" || event.eventType === "AUCTION_COMPLETED")) {
       void flushEvents();
     }
   },
@@ -325,7 +331,7 @@ registerRoomRoutes(app, {
     pending: dirty.size,
     failed: lastPersistError.size,
     pendingEvents: pendingEvents.length,
-    failedEvents: failedEventWrites,
+    failedEvents: pendingEvents.failedRooms,
   }),
   resourceStatus: () => resourceMonitor.sample(false),
 });

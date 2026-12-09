@@ -74,3 +74,19 @@ test("concurrent requests for the same uncached image do not duplicate cache wri
   await Promise.all([dispatch(), dispatch()]);
   assert.equal(puts, 1);
 });
+
+test("origin zero freshness is not cached and short max-age expires", async t => {
+  let now=1000000;
+  t.mock.method(Date,"now",()=>now);
+  let policy="public, max-age=0";
+  const f=fixture(()=>new Response("1234",{headers:{"Content-Type":"image/webp","Content-Length":"4","Cache-Control":policy}}));
+  const url="https://app.invalid"+image;
+  await f.dispatch(url);
+  assert.equal(f.stored.size,0);
+  policy="public, max-age=5";
+  await f.dispatch(url);
+  assert.equal(f.stored.size,1);
+  now+=6000;
+  await f.dispatch(url);
+  assert.equal(f.calls,3);
+});

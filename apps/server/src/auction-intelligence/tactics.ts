@@ -1,11 +1,10 @@
-import { performance } from "node:perf_hooks";
 import { buildMarketBeliefs, type RoomMarketBeliefs } from "./marketModel.js";
 import { getPoolSummary } from "./portfolio.js";
 import { sample } from "./prng.js";
 import { evaluateWillingness } from "./valuation.js";
 import type { Bidder, Decision, Observation, PoolSummary } from "./types.js";
 
-/** Lightweight heuristic fallback when planning exceeds computeBudgetMs. */
+/** Lightweight heuristic fallback when detailed planning is explicitly disabled. */
 function fastFallbackWillingness(b: Bidder, o: Observation): number {
   if (
     !Number.isFinite(o.bid) ||
@@ -53,10 +52,11 @@ export function selectTacticalDecision(o: Observation): Decision {
     return { kind: "withdraw" };
   }
 
-  const startedAt = performance.now();
-  const budgetMs = o.computeBudgetMs ?? 3.5;
-
   const poolSummary: PoolSummary = o.poolSummary ?? getPoolSummary(o.future, o.lot.id);
+  // Budget the same estimated work for every bidder; never use wall-clock time or bidder order.
+  const requested = o.computeWorkBudget ?? 100_000;
+  const budget = Number.isFinite(requested) ? Math.max(0, Math.min(100_000, requested)) : 100_000;
+  const useFallback = o.computeBudgetMs === 0 || o.bidders.length * (64 + 4 * o.future.length) > budget;
   const catSupply = poolSummary.byCategory[o.lot.category]?.total ?? 0;
   const beliefs: RoomMarketBeliefs = buildMarketBeliefs(o, catSupply);
 
@@ -67,8 +67,7 @@ export function selectTacticalDecision(o: Observation): Decision {
 
   for (let idx = 0; idx < o.bidders.length; idx += 1) {
     const b = o.bidders[idx];
-    const overBudget = idx > 0 && performance.now() - startedAt > budgetMs;
-    const maxWtp = overBudget
+    const maxWtp = useFallback
       ? fastFallbackWillingness(b, o)
       : evaluateWillingness(b, o, poolSummary, beliefs);
 

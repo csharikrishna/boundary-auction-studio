@@ -1,5 +1,26 @@
 import type { RoomState } from "../types.js";
 import { invalidateTeamTrades } from "./transfers.js";
+import { OPEN_ROOM_AUTO_START_MS, OPEN_ROOM_WAIT_DISBAND_MS, OPEN_ROOM_DISCONNECT_GRACE_MS } from "./engineTypes.js";
+
+export function reconcileOpenLobby(state: RoomState, now = Date.now()): void {
+  if (!state.settings.isOpenMatchmaking || state.status === "complete") return;
+  const connected = (state.participants ?? []).filter(p => p.connected).length;
+  if (connected > 0) {
+    state.allDisconnectedAt = null;
+    state.disbandAt = null;
+  } else if (state.status !== "waiting") {
+    state.allDisconnectedAt ??= now;
+    state.disbandAt ??= state.allDisconnectedAt + OPEN_ROOM_DISCONNECT_GRACE_MS;
+  }
+  if (state.status !== "waiting") return;
+  if (connected >= 2) {
+    state.waitingExpiresAt = null;
+    state.autoStartAt ??= now + OPEN_ROOM_AUTO_START_MS;
+  } else {
+    state.autoStartAt = null;
+    state.waitingExpiresAt ??= now + OPEN_ROOM_WAIT_DISBAND_MS;
+  }
+}
 
 /** Claims or updates a franchise seat for a participant, calibrating purse for mid-game joiners. */
 export function joinRoomParticipant(
@@ -55,8 +76,10 @@ export function joinRoomParticipant(
     );
     if (activePeers.some((t) => t.spentLakh > 0 || t.squad.length > 0)) {
       const avgRemaining = activePeers.reduce((sum, t) => sum + t.purseLakh, 0) / activePeers.length;
-      const fairPurse = Math.min(targetTeam.purseLakh, Math.max(0, Math.round(avgRemaining / 5) * 5));
+      const reserved = state.currentAuction?.status === "active" && state.currentAuction.highestTeamCode === targetTeam.code ? state.currentAuction.currentBidLakh : 0;
+      const fairPurse = Math.min(targetTeam.purseLakh, Math.max(reserved, Math.round(avgRemaining / 5) * 5, 0));
       if (fairPurse < targetTeam.purseLakh) {
+        targetTeam.purseAdjustmentLakh = (targetTeam.purseAdjustmentLakh ?? 0) + fairPurse - targetTeam.purseLakh;
         targetTeam.purseLakh = fairPurse;
         calibratedPurseNote = ` Starting purse calibrated to ₹${(fairPurse / 100).toFixed(2)} Cr (room average).`;
       }
@@ -174,7 +197,7 @@ export function applyParticipantConnectionState(
       state.hostParticipantId = nextHost.id;
       autoHostMessage = `Auto (host away) changed host to ${nextHost.name}`;
     }
-  } else if (connected && !state.hostParticipantId) {
+  } else if (connected && (!state.hostParticipantId || (state.allDisconnectedAt != null && !state.participants.some(p => p.id === state.hostParticipantId && p.connected)))) {
     for (const p of state.participants) p.isHost = false;
     participant.isHost = true;
     state.hostParticipantId = participant.id;

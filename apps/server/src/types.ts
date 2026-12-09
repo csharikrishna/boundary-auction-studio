@@ -112,6 +112,8 @@ export type Franchise = {
   purseLakh: number;
   spentLakh: number;
   tradeNetLakh?: number;
+  /** Explicit signed change to initial purse, excluding purchases and trades. */
+  purseAdjustmentLakh?: number;
   squad: Purchase[];
   playingXI?: string[];
   maxSquadSize: number;
@@ -229,6 +231,9 @@ export type RoomParticipant = {
 };
 
 export type ChatMessage = {
+  roomId?: string;
+  roomVersion?: number;
+  roomPoolVersion?: number;
   id: string;
   senderId: string;
   senderName: string;
@@ -347,6 +352,9 @@ export type RoomPoolResponse = {
 };
 
 export type BidTickDelta = {
+  lastMeaningfulActivityAt?: number | null;
+  inactivityWarningAt?: number | null;
+  inactivityPauseAt?: number | null;
   auctionBidCounts?:Record<string,number>;
   roomId: string;
   version: number;
@@ -366,9 +374,14 @@ export type PresenceDelta = {
   serverNow: number;
   participants: RoomParticipant[];
   hostParticipantId: string | null;
+  allDisconnectedAt?: number | null;
+  disbandAt?: number | null;
+  autoStartAt?: number | null;
+  waitingExpiresAt?: number | null;
 };
 
 export type LotStateDelta = {
+  lastMeaningfulActivityAt?: number | null;
   roomId: string;
   version: number;
   poolVersion: number;

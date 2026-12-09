@@ -212,7 +212,7 @@ test("private rooms block unauthenticated reads/joins until passcode unlocked, a
   });
   assert.equal(unlockRes.status, 200);
   const { roomAccessToken } = await unlockRes.json();
-  assert.match(roomAccessToken, /^r1\./);
+  assert.match(roomAccessToken, /^r[12]\./);
 
   // Guest can now read & join with x-room-access
   assert.equal((await fetch(`${base}/api/rooms/PRIV01`, { headers: { "x-room-access": roomAccessToken } })).status, 200);
@@ -333,4 +333,30 @@ test("durable trade barrier survives a worker losing its cache acknowledgement",
  await second.withRoomMutation("STARTER",()=>undefined);
  assert.equal(b.getState("STARTER").transfers?.length,1);
  assert.equal(await cache.getPendingTrade!("STARTER"),null);
+});
+
+test("durable revocation survives cache acknowledgement failure",async t=>{
+ const snap=await new DataRepository().load(),cache=await createCacheClient("");
+ t.after(()=>cache.close());
+ const a=new AuctionEngine(snap),b=new AuctionEngine(snap);
+ a.joinRoom("STARTER",{participantId:"host",managerName:"Host",teamCode:"CSK"});
+ a.joinRoom("STARTER",{participantId:"guest",managerName:"Guest",teamCode:"MI"});
+ const before=a.exportRoomSnapshot("STARTER")!;
+ b.replaceRoomSnapshot(before);
+ await cache.setJson("boundary:room:STARTER",before);
+ let stored:PersistedRoomSnapshot|null=null, commits=0;
+ const db={...createSupabaseStore("",""),enabled:true,
+  async commitRevocationSnapshot(_id:string,_version:number,value:unknown){stored=JSON.parse(JSON.stringify(value));commits++;return true;},
+  async loadRoomSnapshot<T>(){return stored as T|null;}
+ };
+ const first=new RoomCoordinator({engine:a,cache:{...cache,async markRevoked(){throw new Error("injected revocation cache failure");}},supabase:db});
+ const second=new RoomCoordinator({engine:b,cache,supabase:db});
+ await assert.rejects(first.withRoomMutation("STARTER",()=>a.revokeParticipant("STARTER",{actorParticipantId:"host",targetSeatId:a.getSeatId("guest")!}),{revokeReason:"Removed"}),/injected revocation cache failure/);
+ assert.ok(a.hasParticipant("STARTER","guest"));
+ assert.ok(await cache.getPendingTrade!("STARTER"));
+ await second.withRoomRead("STARTER",()=>b.getState("STARTER"));
+ assert.equal(b.hasParticipant("STARTER","guest"),false);
+ assert.equal(await second.isTokenRevoked("guest"),true);
+ assert.equal(await cache.getPendingTrade!("STARTER"),null);
+ assert.equal(commits,2);
 });

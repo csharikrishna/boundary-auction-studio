@@ -37,3 +37,52 @@ export class AuditQueue<T> {
     return entry.value;
   }
 }
+
+/** FIFO per room with fair round-robin admission. Failed heads block only their own room. */
+export class RoomAuditQueue<T extends { roomId: string }> {
+  private rooms = new Map<string, { queue: AuditQueue<T>; failures: number; retryAt: number }>();
+  private count = 0;
+  private size = 0;
+  constructor(private readonly sizeOf: (value: T) => number) {}
+  get length() { return this.count; }
+  get bytes() { return this.size; }
+  get failedRooms() { return [...this.rooms.values()].filter(room => room.failures > 0).length; }
+  roomUsage(id: string) {
+    const q = this.rooms.get(id)?.queue;
+    return { length: q?.length ?? 0, bytes: q?.bytes ?? 0 };
+  }
+  push(value: T) {
+    let room = this.rooms.get(value.roomId);
+    if (!room) {
+      room = { queue: new AuditQueue(this.sizeOf), failures: 0, retryAt: 0 };
+      this.rooms.set(value.roomId, room);
+    }
+    const before = room.queue.bytes;
+    room.queue.push(value);
+    this.size += room.queue.bytes - before;
+    this.count++;
+  }
+  next(now: number, maxItems: number, maxBytes: number): { id: string; entries: T[] } | null {
+    for (const [id, room] of this.rooms) {
+      if (room.retryAt > now) continue;
+      this.rooms.delete(id); this.rooms.set(id, room);
+      return { id, entries: room.queue.peekBatch(maxItems, maxBytes) };
+    }
+    return null;
+  }
+  acknowledge(id: string, count: number) {
+    const room = this.rooms.get(id);
+    if (!room) return;
+    const before = room.queue.bytes;
+    for (let i = 0; i < count && room.queue.length; i++) { room.queue.shift(); this.count--; }
+    this.size -= before - room.queue.bytes;
+    room.failures = 0; room.retryAt = 0;
+    if (!room.queue.length) this.rooms.delete(id);
+  }
+  fail(id: string, now: number) {
+    const room = this.rooms.get(id);
+    if (!room) return;
+    room.failures++;
+    room.retryAt = now + Math.min(30000, 500 * 2 ** Math.min(room.failures, 6));
+  }
+}

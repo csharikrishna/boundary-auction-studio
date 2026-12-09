@@ -10,47 +10,43 @@ export function normalizeRole(role = ""): RoleKey {
   return "bat";
 }
 
+/** Provisional catalogue-only experience proxy, not an empirical performance rating. */
 function playerImpactScore(player: Purchase): number {
-  const baseWeight = Math.min(18, Math.sqrt(Math.max(20, player.priceLakh)) * 0.52);
-  const cappedBonus = player.isCapped ? 5 : 1.5;
-  const setBonus = player.auctionSet.toLowerCase().includes("marquee") ? 4 : 0;
-  const demandBonus = Math.min(4, player.bidCount * 0.35);
-  return baseWeight + cappedBonus + setBonus + demandBonus;
+  return 12 + (player.isCapped ? 5 : 1.5) + (player.auctionSet.toLowerCase().includes("marquee") ? 4 : 0);
 }
 
-/** Selects the strongest 11-player Playing XI respecting the 4-overseas XI limit and core roles. */
-export function selectBestPlayingXI(squad: Purchase[]): Purchase[] {
-  if (!squad.length) return [];
-  const ranked = squad.map(player=>({player,score:playerImpactScore(player)})).sort((a,b)=>b.score-a.score).map(x=>x.player);
-  const selected: Purchase[] = [];
-  const selectedIds = new Set<string>();
-  let overseasInXI = 0;
+const roles: RoleKey[] = ["wk", "bat", "ar", "bowl"];
+const quotas = [1, 3, 2, 3];
+type Candidate = { players: Purchase[]; overseas: number; counts: number[]; score: number };
+const covered = (c: Candidate) => c.counts.reduce((sum, count) => sum + count, 0);
 
-  const tryAdd = (player: Purchase) => {
-    if (selected.length >= 11 || selectedIds.has(player.playerId)) return false;
-    if (player.isOverseas && overseasInXI >= 4) return false;
-    selected.push(player);
-    selectedIds.add(player.playerId);
-    if (player.isOverseas) overseasInXI += 1;
-    return true;
-  };
-
-  // Guarantee core role balance first (1 WK, 3 BAT, 2 AR, 3 BOWL)
-  const quotas: Array<[RoleKey, number]> = [["wk", 1], ["bat", 3], ["ar", 2], ["bowl", 3]];
-  for (const [roleKey, count] of quotas) {
-    let added = 0;
-    for (const player of ranked) {
-      if (added >= count) break;
-      if (normalizeRole(player.role) === roleKey && tryAdd(player)) added += 1;
+/** Bounded deterministic DP: maximize XI size, then role coverage, then catalogue quality.
+ * Clipped role counts keep the state space independent of squad size.
+ */
+export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4): Purchase[] {
+  const cap = Math.max(0, Math.min(4, Math.floor(maxOverseas)));
+  const unique = [...new Map(squad.map(p => [p.playerId, p])).values()].sort((a, b) => a.playerId.localeCompare(b.playerId));
+  const initial: Candidate = { players: [], overseas: 0, counts: [0, 0, 0, 0], score: 0 };
+  const key = (c: Candidate) => [c.players.length, c.overseas, ...c.counts].join(":");
+  const states = new Map<string, Candidate>([[key(initial), initial]]);
+  for (const player of unique) {
+    const role = roles.indexOf(normalizeRole(player.role));
+    for (const candidate of [...states.values()]) {
+      if (candidate.players.length >= 11 || (player.isOverseas && candidate.overseas >= cap)) continue;
+      const counts = [...candidate.counts];
+      counts[role] = Math.min(quotas[role], counts[role] + 1);
+      const next: Candidate = { players: [...candidate.players, player], overseas: candidate.overseas + Number(Boolean(player.isOverseas)), counts, score: candidate.score + playerImpactScore(player) };
+      const old = states.get(key(next));
+      if (!old || next.score > old.score) states.set(key(next), next);
     }
   }
-
-  for (const player of ranked) {
-    if (selected.length >= 11) break;
-    tryAdd(player);
+  let best = initial;
+  for (const c of states.values()) {
+    if (c.players.length > best.players.length ||
+        (c.players.length === best.players.length && (covered(c) > covered(best) ||
+          (covered(c) === covered(best) && c.score > best.score)))) best = c;
   }
-
-  return selected;
+  return best.players;
 }
 
 function scoreDepth(playersCount: number, overseasCount: number, maxOverseas: number): number {
@@ -102,18 +98,21 @@ export function rankFranchises(teams: Franchise[], startingPurseLakh: number): L
     const counts: RoleCounts = { wk: 0, bat: 0, ar: 0, bowl: 0 };
     for (const player of team.squad) counts[normalizeRole(player.role)] += 1;
     const overseasCount = team.squad.filter((p) => p.isOverseas).length;
-    const bestXI = selectBestPlayingXI(team.squad);
-    const mvpSigning = [...team.squad].sort((a, b) => playerImpactScore(b) - playerImpactScore(a))[0] || null;
+    const bestXI = selectBestPlayingXI(team.squad, team.maxOverseasPlayers);
+    const mvpSigning = [...team.squad].sort((a, b) => playerImpactScore(b) - playerImpactScore(a) || a.playerId.localeCompare(b.playerId))[0] || null;
 
     const depth = scoreDepth(team.squad.length, overseasCount, team.maxOverseasPlayers);
     const balance = scoreBalance(counts);
     const starXI = scoreStarXI(bestXI, team.squad);
-    const efficiency = scoreEfficiency(team.spentLakh, startingPurseLakh, team.squad.length);
+    const efficiency = scoreEfficiency(team.spentLakh, Math.max(0, startingPurseLakh + (team.purseAdjustmentLakh ?? 0)), team.squad.length);
     const totalScore = Math.round((depth + balance + starXI + efficiency) * 10) / 10;
 
     const strengths: string[] = [];
     const gaps: string[] = [];
-    if (bestXI.length === 11) strengths.push("Full 11-player match XI ready");
+    const xiRoles = roles.map(role => bestXI.filter(player => normalizeRole(player.role) === role).length);
+    const missingRoles = roles.filter((_, i) => xiRoles[i] < quotas[i]);
+    if (bestXI.length === 11 && missingRoles.length === 0) strengths.push("Full role-balanced 11-player match XI ready");
+    if (missingRoles.length) gaps.push("XI role shortages: " + missingRoles.join(", "));
     if (counts.wk >= 2 && counts.bowl >= 5) strengths.push("Strong keeper & bowling depth");
     if (counts.ar >= 4) strengths.push("Flexible all-rounder core");
     if (team.squad.length < 15) gaps.push(`Needs ${15 - team.squad.length}+ more squad signings`);
@@ -143,7 +142,7 @@ export function rankFranchises(teams: Franchise[], startingPurseLakh: number): L
   entries.sort((a, b) =>
     b.totalScore - a.totalScore ||
     b.playersCount - a.playersCount ||
-    b.spentLakh - a.spentLakh,
+    a.teamCode.localeCompare(b.teamCode),
   );
   return entries.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }

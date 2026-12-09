@@ -217,3 +217,44 @@ test("specialized stages reject cross-room commands and commands outside their w
   e.commitPreparedBid(prepared);
   assert.equal(e.getState(room).currentAuction?.highestTeamCode,"CSK");
 });
+
+test("compact snapshots bind the catalogue and reconstruct replica AI timing", () => {
+  const e=setup();
+  const compact=e.exportRoomSnapshot(room,{omitDefaultQueue:true})!;
+  assert.ok(compact.queueFingerprint);
+  const replica=new AuctionEngine(data);
+  replica.replaceRoomSnapshot(compact);
+  assert.equal(timing(replica).aiStepStartedAt.get(room),timing(e).aiStepStartedAt.get(room));
+  assert.equal(timing(replica).aiNextActionAt.get(room),timing(e).aiNextActionAt.get(room));
+  const invalid={...compact,queueFingerprint:"invalid"};
+  const empty=new AuctionEngine(data);
+  assert.throws(()=>empty.hydrateRoomSnapshot(invalid),/catalogue mismatch/);
+  assert.equal(empty.hasRoom(room),false);
+});
+
+test("general presence and timer transitions retain a terminal recovery checkpoint", () => {
+  const e=setup();
+  const before=e.exportRoomSnapshot(room,{omitDefaultQueue:true})!;
+  const prepared=e.prepareGeneralMutation(room,()=>e.setParticipantConnection(room,"human",false));
+  assert.ok(prepared.snapshot);
+  assert.ok(prepared.events.some(event=>event.snapshot?.state.version===prepared.snapshot!.state.version));
+  const replica=new AuctionEngine(data);
+  replica.replaceRoomSnapshot(before);
+  replica.replayRecoveryEvents(room,prepared.events.map(event=>({version:event.version,event_type:event.eventType,payload_json:event.payload,snapshot_json:event.snapshot})));
+  assert.equal(replica.getState(room).version,prepared.snapshot.state.version);
+  assert.equal(replica.getState(room).participants?.[0].connected,false);
+});
+
+test("cold recovery is staged, revisioned once, and never changes a live replica", () => {
+  const e=setup();
+  const snapshot=e.exportRoomSnapshot(room,{omitDefaultQueue:true})!;
+  const now=snapshot.state.currentAuction!.deadlineAt+1000;
+  const cold=e.prepareRecoverySnapshot(snapshot,[],true,now);
+  assert.equal(cold.state.version,snapshot.state.version!+1);
+  assert.equal(cold.state.participants?.[0].connected,false);
+  assert.equal(cold.state.currentAuction?.deadlineAt,now+4000);
+  assert.deepEqual(e.exportRoomSnapshot(room,{omitDefaultQueue:true}),snapshot);
+  const replica=e.prepareRecoverySnapshot(snapshot,[],false,now);
+  assert.equal(replica.state.version,snapshot.state.version);
+  assert.equal(replica.state.currentAuction?.deadlineAt,snapshot.state.currentAuction?.deadlineAt);
+});

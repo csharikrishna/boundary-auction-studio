@@ -3,9 +3,11 @@ import {isDeepStrictEqual} from "node:util";
 import type { Server } from "socket.io";
 import { OPEN_ROOM_TOMBSTONE_TTL_SECONDS } from "../auction/engineTypes.js";
 import type { AuctionEngine, EngineAuditEvent, PersistedRoomSnapshot } from "../auction/engine.js";
-import { getParticipantTokenId } from "./participantSession.js";
+import { getCredentialExpirySeconds, getParticipantTokenId } from "./participantSession.js";
 import type { CacheClient } from "./redisCache.js";
-import type { SupabaseStore } from "./supabaseStore.js";
+import type { SupabaseStore, RevocationRecord } from "./supabaseStore.js";
+
+type PendingRoomAction = PersistedRoomSnapshot | { kind: "disband"; reason: string } | { kind: "revocation"; snapshot: PersistedRoomSnapshot; beforeVersion: number; record: RevocationRecord };
 
 const FANOUT_CHANNEL = "boundary:ws:fanout";
 
@@ -35,7 +37,8 @@ export class RoomCoordinator {
   // Admission limits bound retained command closures during contention or storage outages.
   private readonly maxQueuedPerRoom = 32;
   private readonly maxQueuedTotal = 512;
-  private revokedTokens = new Set<string>();
+  private revokedTokens = new Map<string, number>();
+  private readonly maxLocalRevokedTokens = 5000;
   private revocationRestore: Promise<void> | null = null;
   private tickLeasesUntil = new Map<string, number>();
   private tickBusyRooms = new Set<string>();
@@ -48,13 +51,46 @@ export class RoomCoordinator {
       cache: CacheClient;
       supabase: SupabaseStore;
       instanceId?: string;
-      canMutate?:()=>boolean;
+      canMutate?:(roomId: string)=>boolean;
       canEvict?: (roomId: string) => boolean;
       onAuditEvent?: (event: EngineAuditEvent) => void;
     },
   ) {
     this.instanceId = deps.instanceId || process.env.RENDER_INSTANCE_ID || randomUUID();
     deps.engine.on("evict",(id:string)=>this.tickLeasesUntil.delete(id));
+  }
+
+  private rememberRevokedToken(tokenId: string, ttlSeconds = 3600): void {
+    if (!tokenId) return;
+    const now = Date.now();
+    if (this.revokedTokens.size >= this.maxLocalRevokedTokens) {
+      for (const [k, exp] of this.revokedTokens) if (exp <= now) this.revokedTokens.delete(k);
+      if (this.revokedTokens.size >= this.maxLocalRevokedTokens && (this.deps.cache.mode === "redis" || this.deps.supabase.enabled)) {
+        const oldest = this.revokedTokens.keys().next().value;
+        if (oldest !== undefined) this.revokedTokens.delete(oldest);
+      }
+    }
+    const expiresAt = now + Math.max(60, ttlSeconds) * 1000;
+    this.revokedTokens.set(tokenId, Math.max(this.revokedTokens.get(tokenId) ?? 0, expiresAt));
+  }
+
+  private hasLocalRevokedToken(tokenId: string): boolean {
+    const exp = this.revokedTokens.get(tokenId);
+    if (!exp) return false;
+    if (exp <= Date.now()) { this.revokedTokens.delete(tokenId); return false; }
+    return true;
+  }
+
+  async renewPresenceLease(roomId: string, participantId: string, connectionId: string, ttlMs = 45_000): Promise<number> {
+    return (await this.deps.cache.renewPresenceLease?.(roomId, participantId, connectionId, this.instanceId, ttlMs)) ?? 1;
+  }
+
+  async releasePresenceLease(roomId: string, participantId: string, connectionId: string): Promise<number> {
+    return (await this.deps.cache.releasePresenceLease?.(roomId, participantId, connectionId, this.instanceId)) ?? 0;
+  }
+
+  async countActivePresence(roomId: string, participantId: string): Promise<number> {
+    return (await this.deps.cache.countActivePresence?.(roomId, participantId)) ?? 0;
   }
 
   private async ensureRevocationIndex(): Promise<void> {
@@ -99,7 +135,7 @@ export class RoomCoordinator {
           for (const row of active) {
             const ttl = Math.ceil((Date.parse(row.expires_at) - Date.now()) / 1000);
             if (ttl <= 0) continue;
-            this.revokedTokens.add(row.token_id);
+            this.rememberRevokedToken(row.token_id, ttl);
             await cache.markRevoked(row.token_id, ttl);
           }
         }
@@ -115,7 +151,7 @@ export class RoomCoordinator {
         if (msg.type === "revoke") {
           const data = (msg.payload || {}) as { tokenId?: string; reason?: string };
           if (data.tokenId) {
-            this.revokedTokens.add(data.tokenId);
+            this.rememberRevokedToken(data.tokenId, 3600);
             for (const cb of this.onLocalRevokeCallbacks) cb(data.tokenId, data.reason || "Session revoked.");
           }
           return;
@@ -161,9 +197,10 @@ export class RoomCoordinator {
   async revokeToken(rawToken: string, roomId: string, seatId: string | null, reason = "Session revoked"): Promise<void> {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return;
-    this.revokedTokens.add(tokenId);
-    const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
-    await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
+    const ttlSeconds = getCredentialExpirySeconds(rawToken);
+    this.rememberRevokedToken(tokenId, ttlSeconds);
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+    await this.deps.cache.markRevoked(tokenId, ttlSeconds);
     if (this.deps.supabase.enabled) {
       await this.deps.supabase.revokeSession({
         tokenId,
@@ -173,16 +210,23 @@ export class RoomCoordinator {
         expiresAt,
       });
       // Reassert after durable acknowledgement in case Redis restarted during the DB write.
-      await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
+      await this.deps.cache.markRevoked(tokenId, ttlSeconds);
     }
     for (const cb of this.onLocalRevokeCallbacks) cb(tokenId, reason);
     await this.publishFanout("revoke", roomId, { tokenId, reason });
   }
 
+  private async publishCommittedRevocation(record: RevocationRecord): Promise<void> {
+    await this.deps.cache.markRevoked(record.tokenId, Math.max(60, Math.ceil((Date.parse(record.expiresAt)-Date.now())/1000)));
+    this.rememberRevokedToken(record.tokenId, Math.max(60, Math.ceil((Date.parse(record.expiresAt)-Date.now())/1000)));
+    for (const cb of this.onLocalRevokeCallbacks) cb(record.tokenId, record.reason);
+    await this.publishFanout("revoke",record.roomId,{tokenId:record.tokenId,reason:record.reason});
+  }
+
   async isTokenRevoked(rawToken: string): Promise<boolean> {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return false;
-    if (this.revokedTokens.has(tokenId)) return true;
+    if (this.hasLocalRevokedToken(tokenId)) return true;
     const { cache, supabase } = this.deps;
     if (supabase.enabled && cache.readRevocationStatus && cache.restoreRevocationIndex) {
       let status = await cache.readRevocationStatus(tokenId);
@@ -191,17 +235,17 @@ export class RoomCoordinator {
         status = await cache.readRevocationStatus(tokenId);
       }
       if (status === "uninitialized") throw new Error("Revocation index unavailable.");
-      if (status === "revoked") { this.revokedTokens.add(tokenId); return true; }
+      if (status === "revoked") { this.rememberRevokedToken(tokenId, 3600); return true; }
       return false;
     }
     if (await this.deps.cache.isRevoked(tokenId)) {
-      this.revokedTokens.add(tokenId);
+      this.rememberRevokedToken(tokenId, 3600);
       return true;
     }
     if (this.deps.supabase.enabled && this.deps.cache.mode === "memory") {
       try {
         if (await this.deps.supabase.isSessionRevoked(tokenId)) {
-          this.revokedTokens.add(tokenId);
+          this.rememberRevokedToken(tokenId, 3600);
           return true;
         }
       } catch { throw new Error("Durable revocation verification unavailable."); }
@@ -210,6 +254,15 @@ export class RoomCoordinator {
   }
 
   /** Serializes a room mutation locally and across instances via Redis lock + version barrier. */
+  /** Refreshes the shared state under the room lock; the read callback is synchronous. */
+  async withRoomRead<T>(roomId: string, read: () => T, authorize?: () => Promise<void>): Promise<T> {
+    return this.withRoomMutation(roomId, read, { authorize, readOnly: true });
+  }
+
+  async recoverMissingRoom(roomId: string, load: () => Promise<PersistedRoomSnapshot | null>): Promise<void> {
+    return this.withRoomMutation(roomId, () => {}, { readOnly: true, recover: load });
+  }
+
   async withTradeMutation<T>(roomId:string,fn:()=>T,authorize?:()=>Promise<void>):Promise<T>{
     return this.withRoomMutation(roomId,fn,{trade:true,authorize});
   }
@@ -217,22 +270,22 @@ export class RoomCoordinator {
   async withRoomMutation<T>(
     roomId: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; recover?:()=>Promise<PersistedRoomSnapshot|null>; revokeReason?:string; authorize?:()=>Promise<void> },
   ): Promise<T> {
-    if(this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+    const id = roomId.trim().toUpperCase();
+    if(!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate(id)) throw new Error("Storage backlog; mutations temporarily unavailable.");
     if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
     if(this.draining) throw new Error("Server is restarting; retry shortly.");
-    const id = roomId.trim().toUpperCase();
     if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
     const queued = this.queuedByRoom.get(id) ?? 0;
-    if (queued >= this.maxQueuedPerRoom || this.queuedMutations >= this.maxQueuedTotal) {
+    if (queued >= this.maxQueuedPerRoom + (opts?.readOnly ? 4 : 0) || this.queuedMutations >= this.maxQueuedTotal + (opts?.readOnly ? 32 : 0)) {
       throw new Error("Server is busy; wait for current actions to complete.");
     }
     this.queuedByRoom.set(id, queued + 1);
     this.queuedMutations++;
     const prev = this.localChains.get(id) || Promise.resolve();
     const task = prev.catch(() => undefined).then(() => {
-      if (this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
+      if (!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate(id)) throw new Error("Storage backlog; mutations temporarily unavailable.");
       return this.runLockedMutation(id, fn, opts);
     });
     this.localChains.set(id, task);
@@ -249,7 +302,7 @@ export class RoomCoordinator {
   private async runLockedMutation<T>(
     id: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; recover?:()=>Promise<PersistedRoomSnapshot|null>; revokeReason?:string; authorize?:()=>Promise<void> },
   ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
@@ -277,23 +330,54 @@ export class RoomCoordinator {
       // Shared recovery barrier: a different node must not overwrite a committed trade
       // if its original worker crashed before advancing the Redis snapshot.
       const sharedRead = !opts?.skipPreRead && this.deps.cache.readRoomForMutation
-        ? await this.deps.cache.readRoomForMutation<PersistedRoomSnapshot>(id, this.deps.engine.getRoomVersion(id))
+        ? await this.deps.cache.readRoomForMutation<PendingRoomAction>(id, this.deps.engine.getRoomVersion(id))
         : undefined;
-      const pending = sharedRead ? sharedRead.pending : await this.deps.cache.getPendingTrade?.<PersistedRoomSnapshot>(id);
-      if(pending){
-        const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
-        if(!isDeepStrictEqual(stored,pending))throw new Error("Trade outcome is uncertain. Room requires storage recovery before further mutations.");
-        if(this.deps.cache.commitRoomSnapshot){
-          if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,pending,6*3600))throw new Error("Shared trade recovery failed.");
-        }else await this.deps.cache.setJson(`boundary:room:${id}`,pending,6*3600);
-        this.deps.engine.replaceRoomSnapshot(pending);
-        if(!await this.deps.cache.clearPendingTrade?.(id,lockKey,lockToken))throw new Error("Shared trade recovery acknowledgement failed.");
-        this.deps.engine.emit("update",id,this.deps.engine.getState(id));
+      const pending = sharedRead ? sharedRead.pending : await this.deps.cache.getPendingTrade?.<PendingRoomAction>(id);
+      if (pending) {
+        if ("kind" in pending && pending.kind === "disband") {
+          if (!this.deps.supabase.disbandRoom || !this.deps.cache.commitRoomDisband) throw new Error("Disband recovery unavailable.");
+          await this.deps.supabase.disbandRoom(id);
+          if (!await this.deps.cache.commitRoomDisband(id,lockKey,lockToken,OPEN_ROOM_TOMBSTONE_TTL_SECONDS)) throw new Error("Disband recovery fence failed.");
+          this.deps.engine.disbandRoom(id,pending.reason);
+          throw new Error("This open room has been disbanded.");
+        }
+        const revocation = "kind" in pending && pending.kind === "revocation" ? pending : null;
+        const snapshot = revocation ? revocation.snapshot : pending as PersistedRoomSnapshot;
+        const stored = await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
+        const exact = isDeepStrictEqual(stored, snapshot);
+        let accepted: boolean | undefined = exact;
+        try {
+          if (revocation) accepted = await this.deps.supabase.commitRevocationSnapshot?.(id,revocation.beforeVersion,snapshot,revocation.record);
+          else if (!exact) accepted = await this.deps.supabase.commitTradeSnapshot?.(id,(snapshot.state.version ?? 0)-1,snapshot);
+        } catch { throw new Error("Trade or session outcome is uncertain. Room requires storage recovery before further mutations."); }
+        if (accepted === undefined) throw new Error("Transaction outcome is uncertain. Room requires storage recovery before further mutations.");
+        if (accepted) {
+          if (revocation) await this.publishCommittedRevocation(revocation.record);
+          if (this.deps.cache.commitRoomSnapshot) {
+            if (!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,snapshot,6*3600)) throw new Error("Shared transaction recovery failed.");
+          } else await this.deps.cache.setJson(`boundary:room:${id}`,snapshot,6*3600);
+          this.deps.engine.replaceRoomSnapshot(snapshot);
+        }
+        if (!await this.deps.cache.clearPendingTrade?.(id,lockKey,lockToken)) throw new Error("Shared transaction recovery acknowledgement failed.");
+        if (accepted) this.deps.engine.emit("update",id,this.deps.engine.getState(id));
+        else throw new Error("Pending transaction rejected by storage. Refresh the room before retrying.");
+      }
+      if (opts?.recover) {
+        if (this.deps.engine.hasRoom(id)) return fn();
+        const candidate = await opts.recover();
+        if (candidate) {
+          const ttl = candidate.state.settings.isTestRoom ? 3600 : candidate.state.status === "complete" ? 1200 : 6*3600;
+          if (this.deps.cache.commitRoomSnapshot) {
+            if (!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`, lockKey, lockToken, candidate, ttl)) throw new Error("Recovery snapshot fence rejected; retry.");
+          } else await this.deps.cache.setJson(`boundary:room:${id}`, candidate, ttl);
+          this.deps.engine.replaceRoomSnapshot(candidate);
+        }
+        return fn();
       }
       if (!opts?.skipPreRead) {
         const key=`boundary:room:${id}`;
         const localVersion=this.deps.engine.getRoomVersion(id);
-        const sharedSnap=sharedRead && !pending ? sharedRead.snapshot : this.deps.cache.getRoomSnapshotIfNewer
+        const sharedSnap=sharedRead && !pending ? sharedRead.snapshot as PersistedRoomSnapshot | null : this.deps.cache.getRoomSnapshotIfNewer
           ? await this.deps.cache.getRoomSnapshotIfNewer<PersistedRoomSnapshot>(key,localVersion)
           : this.deps.cache.getSharedJson ? await this.deps.cache.getSharedJson<PersistedRoomSnapshot>(key) : await this.deps.cache.getJson<PersistedRoomSnapshot>(key);
         if (sharedSnap?.state && (sharedSnap.state.version ?? 0) > this.deps.engine.getRoomVersion(id)) {
@@ -301,24 +385,30 @@ export class RoomCoordinator {
         }
       }
       await opts?.authorize?.();
+      if (opts?.readOnly) return fn();
       if(opts?.trade){
         const prepared=this.deps.engine.prepareTradeMutation(id,fn as ()=>T);
         if(!prepared.snapshot)return prepared.result;
         const snapshot=prepared.snapshot;
         const durable=this.deps.supabase.enabled&&!snapshot.state.settings.isTestRoom&&id!=="TEST";
         let dbCommitted=false;
+        let rejectedAndReleased=false;
         try{
           if(durable){
             if(!this.deps.supabase.commitTradeSnapshot||!this.deps.cache.markPendingTrade||!this.deps.cache.clearPendingTrade||!this.deps.cache.getPendingTrade)throw new Error("Trade storage contract unavailable.");
             if(!await this.deps.cache.markPendingTrade(id,lockKey,lockToken,snapshot))throw new Error("Shared trade reservation failed.");
             try{
               dbCommitted=await this.deps.supabase.commitTradeSnapshot(id,prepared.beforeVersion,snapshot);
-              if(!dbCommitted)throw new Error("Trade snapshot rejected by storage.");
+
             }catch(error){
               // A lost HTTP reply may conceal a successful commit. Check the exact stored snapshot.
               const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id).catch(()=>null);
               dbCommitted=isDeepStrictEqual(stored,JSON.parse(JSON.stringify(snapshot)));
               if(!dbCommitted)throw error;
+            }
+            if (!dbCommitted) {
+              rejectedAndReleased = await this.deps.cache.clearPendingTrade(id, lockKey, lockToken);
+              throw new Error("Trade snapshot rejected by storage.");
             }
           }
           if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,snapshot,6*3600))throw new Error("Shared trade confirmation failed.");}
@@ -327,6 +417,7 @@ export class RoomCoordinator {
           if(durable&&!await this.deps.cache.clearPendingTrade!(id,lockKey,lockToken))throw new Error("Shared trade completion acknowledgement failed.");
           return prepared.result;
         }catch(error){
+          if(rejectedAndReleased)throw new Error("Trade rejected by storage. Refresh the room before retrying.");
           if(!durable)this.blockedTradeRooms.add(id);
           // A durable candidate remains in the shared barrier until recovery verifies it.
           // Do not publish merely staged state on an ambiguous failure.
@@ -351,18 +442,41 @@ export class RoomCoordinator {
       }
       const prepared = this.deps.engine.prepareGeneralMutation(id, fn as () => T);
       if (prepared.disbandReason) {
-        if (this.deps.supabase.enabled) {
-          if (!this.deps.supabase.disbandRoom) throw new Error("Room disband storage is unavailable; retry shortly.");
+        if (this.deps.supabase.enabled && !this.deps.engine.isTestRoom(id) && id !== "TEST") {
+          if (!this.deps.supabase.disbandRoom || !this.deps.cache.markPendingTrade || !this.deps.cache.commitRoomDisband) throw new Error("Room disband storage is unavailable; retry shortly.");
+          if (!await this.deps.cache.markPendingTrade(id,lockKey,lockToken,{kind:"disband",reason:prepared.disbandReason})) throw new Error("Room disband reservation failed.");
           await this.deps.supabase.disbandRoom(id);
         }
-        await this.deps.cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
+        if (this.deps.cache.commitRoomDisband) {
+          if (!await this.deps.cache.commitRoomDisband(id,lockKey,lockToken,OPEN_ROOM_TOMBSTONE_TTL_SECONDS)) throw new Error("Room disband fence failed.");
+        } else await this.deps.cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);
         this.deps.engine.commitPreparedGeneral(prepared, true);
         return prepared.result;
       }
       const updated = prepared.snapshot;
+      let revocation: RevocationRecord | undefined;
+      let durableRevocation = false;
+      if (updated && opts?.revokeReason && prepared.result && typeof prepared.result === "object") {
+        const result = prepared.result as {revokedRawParticipantId?:string;revokedSeatId?:string};
+        if (result.revokedRawParticipantId) {
+          const ttlSeconds = getCredentialExpirySeconds(result.revokedRawParticipantId);
+          revocation = { tokenId:getParticipantTokenId(result.revokedRawParticipantId),roomId:id,seatId:result.revokedSeatId,reason:opts.revokeReason,expiresAt:new Date(Date.now()+ttlSeconds*1000).toISOString() };
+          durableRevocation = this.deps.supabase.enabled && !updated.state.settings.isTestRoom && id !== "TEST";
+          if (durableRevocation) {
+            if (!this.deps.supabase.commitRevocationSnapshot || !this.deps.cache.markPendingTrade || !this.deps.cache.clearPendingTrade) throw new Error("Atomic session storage unavailable.");
+            if (!await this.deps.cache.markPendingTrade(id,lockKey,lockToken,{kind:"revocation",snapshot:updated,beforeVersion:prepared.beforeVersion,record:revocation})) throw new Error("Session reservation failed.");
+            const accepted = await this.deps.supabase.commitRevocationSnapshot(id,prepared.beforeVersion,updated,revocation);
+            if (!accepted) {
+              if (!await this.deps.cache.clearPendingTrade(id,lockKey,lockToken)) throw new Error("Session recovery acknowledgement failed.");
+              throw new Error("Session removal rejected by storage.");
+            }
+          }
+          await this.publishCommittedRevocation(revocation);
+        }
+      }
       if (updated) {
         // Finalization must reach durable storage before reporting success.
-        if(updated.state.status==="complete" && this.deps.supabase.enabled)await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
+        if(updated.state.status==="complete" && this.deps.supabase.enabled && !updated.state.settings.isTestRoom && id !== "TEST")await this.deps.supabase.saveRoomSnapshot(id,updated,"complete");
         const ttl=updated.state.status==="complete"?1200:6*3600;
         if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,updated,ttl))throw new Error("Shared state confirmation failed; refresh before retrying.");}
         else await this.deps.cache.setJson(`boundary:room:${id}`,updated,ttl);
@@ -372,6 +486,7 @@ export class RoomCoordinator {
         }
       }
       this.deps.engine.commitPreparedGeneral(prepared, Boolean(updated));
+      if (durableRevocation && !await this.deps.cache.clearPendingTrade!(id,lockKey,lockToken)) throw new Error("Session removal requires recovery acknowledgement.");
       return prepared.result;
     } finally {
       await this.deps.cache.releaseLock(lockKey, lockToken);

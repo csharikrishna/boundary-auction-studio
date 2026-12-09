@@ -91,7 +91,10 @@ test("Supabase store disables cleanly when credentials are unset and engine rest
 
   const engineB = new AuctionEngine(snapshot);
   assert.equal(engineB.hasRoom("COLD1"), false);
-  engineB.hydrateRoomSnapshot(exported);
+  const candidate = engineB.prepareRecoverySnapshot(exported, [], true);
+  assert.equal(candidate.state.version, (exported.state.version ?? 0) + 1);
+  assert.equal(engineB.hasRoom("COLD1"), false);
+  engineB.hydrateRoomSnapshot(candidate);
   assert.equal(engineB.hasRoom("COLD1"), true);
   const restored = engineB.getState("COLD1");
   assert.equal(restored.currentAuction?.highestTeamCode, "CSK");
@@ -343,4 +346,20 @@ test("coordinated general mutations isolate uncommitted state, roll back on Redi
     await coordinator.close();
     await cache.close();
   }
+});
+
+test("room audit backpressure keeps other rooms moving and preserves per-room FIFO", async () => {
+  const { RoomAuditQueue } = await import("../src/infra/auditQueue.js");
+  const q = new RoomAuditQueue<{roomId:string;seq:number}>(()=>100);
+  q.push({roomId:"A",seq:1}); q.push({roomId:"A",seq:2}); q.push({roomId:"B",seq:1});
+  assert.equal(q.next(100,32,1000)?.id,"A");
+  q.fail("A",100);
+  const healthy=q.next(100,32,1000)!;
+  assert.equal(healthy.id,"B"); q.acknowledge("B",1);
+  assert.equal(q.next(100,32,1000),null);
+  assert.equal(q.roomUsage("A").bytes,200);
+  const retry=q.next(1200,32,1000)!;
+  assert.deepEqual(retry.entries.map(e=>e.seq),[1,2]);
+  q.acknowledge("A",2);
+  assert.equal(q.length,0); assert.equal(q.bytes,0);
 });

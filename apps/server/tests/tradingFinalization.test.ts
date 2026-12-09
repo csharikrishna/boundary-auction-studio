@@ -257,3 +257,17 @@ test("15-manager concurrent mixed cash trades, swaps, simultaneous bidding, and 
   await cache.close();
  }
 });
+
+test("definitive trade rejection releases pending barrier without publishing candidate", async () => {
+ const e=setup(),cache=await createCacheClient("");
+ const store={...createSupabaseStore("",""),enabled:true,async commitTradeSnapshot(){return false;}};
+ const coordinator=new RoomCoordinator({engine:e,cache,supabase:store});
+ try {
+  const before=e.exportRoomSnapshot(room);
+  const player=team(e,"CSK").squad[0];
+  await assert.rejects(coordinator.withTradeMutation(room,()=>e.listPlayerForTrade(room,{sellerTeamCode:"CSK",playerId:player.playerId,askingPriceLakh:400,participantId:"p-CSK"})),/Trade rejected by storage/);
+  assert.deepEqual(e.exportRoomSnapshot(room),before);
+  assert.equal(await cache.getPendingTrade?.(room),null);
+  await coordinator.withRoomMutation(room,()=>{});
+ } finally {await coordinator.close();await cache.close();}
+});

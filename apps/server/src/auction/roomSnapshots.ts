@@ -4,6 +4,7 @@ import { MAX_ACTIVE_ROOMS, type PersistedRoomSnapshot } from "./engineTypes.js";
 import { applySnapshotToMaps, buildExportSnapshot, type RoomMapSet } from "./roomStoreBags.js";
 import { buildQueue } from "./rules.js";
 import { replayTrailingAuditEvents } from "./stateProjection.js";
+import { reconcileOpenLobby } from "./participantLifecycle.js";
 
 export type RecoveryEvent = {
   version: number;
@@ -73,6 +74,33 @@ export class RoomSnapshots {
     this.ports.touchRoom(id);
   }
 
+  /** Prepare recovery on isolated maps; callers publish only after fenced storage. */
+  prepareRecovery(snapshot: PersistedRoomSnapshot, events: RecoveryEvent[], cold: boolean, now = Date.now()): PersistedRoomSnapshot {
+    const maps: RoomMapSet = {
+      rooms: new Map(), queues: new Map(), purchases: new Map(), unsold: new Map(),
+      totalBidsByRoom: new Map(), aiStrategySeeds: new Map(), aiNextActionAt: new Map(),
+      aiStepStartedAt: new Map(), lastActivityAt: new Map(), lastDisconnectAt: new Map(),
+      roomCreatedAt: new Map(), roomPasscodes: new Map(), lastPoolDigest: new Map(),
+    };
+    const staged = new RoomSnapshots({ ...this.ports, maps: () => maps, invalidatePoolCache: () => {}, touchRoom: () => {} });
+    staged.hydrate(snapshot);
+    staged.replay(snapshot.state.roomId, events);
+    const candidate = staged.export(snapshot.state.roomId, { omitDefaultQueue: true })!;
+    if (cold && candidate.state.status !== "complete") {
+      const state = candidate.state;
+      const before = structuredClone(state);
+      if (state.status === "active" && !state.paused && state.currentAuction) {
+        state.currentAuction.deadlineAt = Math.max(now + 4000, state.currentAuction.deadlineAt);
+      } else if (state.status === "ready" && !state.paused && state.readyAdvanceAt != null) {
+        state.readyAdvanceAt = Math.max(now + 1000, state.readyAdvanceAt);
+      }
+      for (const participant of state.participants ?? []) participant.connected = false;
+      reconcileOpenLobby(state, now);
+      if (!isDeepStrictEqual(before, state)) state.version = (state.version ?? 0) + 1;
+    }
+    return candidate;
+  }
+
   replay(roomId: string, events: RecoveryEvent[]): boolean {
     const id = roomId.trim().toUpperCase();
     const maps = this.ports.maps();
@@ -83,7 +111,7 @@ export class RoomSnapshots {
       initialVersion: state.version || 0,
       events,
       getState: () => maps.rooms.get(state.roomId)!,
-      applySnapshot: snap => this.apply(snap, true),
+      applySnapshot: snap => this.apply(snap, false),
       incrementTotalBids: () => {
         maps.totalBidsByRoom.set(state.roomId, (maps.totalBidsByRoom.get(state.roomId) || 0) + 1);
       },

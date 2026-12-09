@@ -11,12 +11,12 @@ import { DEFAULT_TEAMS } from "../auction/rules.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
 import {
-  hashRoomPasscode,
+  hashRoomPasscodeAsync,
   issueParticipantCredential,
   issueRoomAccessToken,
   verifyParticipantCredential,
   verifyRoomAccessToken,
-  verifyRoomPasscode,
+  verifyRoomPasscodeAsync,
 } from "../infra/participantSession.js";
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
@@ -44,7 +44,7 @@ export function registerRoomRoutes(
   },
 ): void {
   const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator, flushRoom } = deps;
-  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean; bid?: boolean }): Promise<T> =>
+  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean; bid?: boolean; revokeReason?: string }): Promise<T> =>
     coordinator ? coordinator.withRoomMutation(roomId, fn, opts) : fn();
   const ensureRoom = async (rawRoomId: string | string[] | undefined) => {
     const roomId = String(rawRoomId || "");
@@ -173,7 +173,7 @@ export function registerRoomRoutes(
       const existingRaw = req.headers?.["x-participant-id"] || parsed.data.participantId;
       const existingCred = verifyParticipantCredential(targetId, existingRaw);
       const validExisting = existingCred && !(await coordinator?.isTokenRevoked(existingCred)) ? existingCred : "";
-      const credential = validExisting || issueParticipantCredential(targetId);
+      let credential = issueParticipantCredential(targetId);
       const state = await runMutate(targetId, () => {
         const current = engine.getState(targetId);
         if (!current.settings.isOpenMatchmaking || current.settings.isPrivate || current.settings.isTestRoom || current.status === "complete") {
@@ -183,7 +183,8 @@ export function registerRoomRoutes(
         }
         const existingSeatId = validExisting ? engine.getSeatId(validExisting) : null;
         const existingSeat = existingSeatId ? current.teams.find((t) => t.ownerParticipantId === existingSeatId) : undefined;
-        if (existingSeat) {
+        if (existingSeat && engine.hasParticipant(targetId, validExisting)) {
+          credential = validExisting;
           return engine.joinRoom(targetId, { participantId: credential, managerName: parsed.data.managerName, teamCode: existingSeat.code, connected: false });
         }
         if (current.status === "waiting" && (current.participants?.length || 0) < 2 && current.waitingExpiresAt != null && Date.now() >= current.waitingExpiresAt) {
@@ -358,7 +359,7 @@ export function registerRoomRoutes(
 
   const hasRoomAccess = (roomId: string, req: { headers?: Record<string, unknown> }, validPid: string) => {
     if (!engine.hasRoom(roomId) || !engine.isPrivateRoom(roomId)) return true;
-    if (validPid) return true;
+    if (engine.hasParticipant(roomId, validPid)) return true;
     return verifyRoomAccessToken(roomId, req.headers?.["x-room-access"]);
   };
 
@@ -470,13 +471,13 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "").trim().toUpperCase();
     if(!engine.hasRoom(roomId)&&supabase.enabled&&supabase.loadArchive){
       const archive=await supabase.loadArchive<import("../auction/engine.js").PersistedRoomSnapshot>(roomId);
-      if(archive){res.setHeader("Cache-Control","no-store");if(!archive.snapshot_json.state.settings.isPrivate)return res.json({ok:true});if(!verifyRoomPasscode(roomId,parsed.data.passcode,archive.snapshot_json.passcodeHash))return res.status(403).json({error:"Incorrect room passcode."});return res.json({ok:true,roomAccessToken:issueRoomAccessToken(roomId)});}
+      if(archive){res.setHeader("Cache-Control","no-store");if(!archive.snapshot_json.state.settings.isPrivate)return res.json({ok:true});if(!await verifyRoomPasscodeAsync(roomId,parsed.data.passcode,archive.snapshot_json.passcodeHash))return res.status(403).json({error:"Incorrect room passcode."});return res.json({ok:true,roomAccessToken:issueRoomAccessToken(roomId)});}
     }
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     if (!engine.hasRoom(roomId)) return res.status(404).json({ error: "Room not found." });
     res.setHeader("Cache-Control", "no-store");
     if (!engine.isPrivateRoom(roomId)) return res.json({ ok: true });
-    if (!verifyRoomPasscode(roomId, parsed.data.passcode, engine.getRoomPasscodeHash(roomId))) {
+    if (!await verifyRoomPasscodeAsync(roomId, parsed.data.passcode, engine.getRoomPasscodeHash(roomId))) {
       return res.status(403).json({ error: "Incorrect room passcode." });
     }
     res.json({ ok: true, roomAccessToken: issueRoomAccessToken(roomId) });
@@ -508,7 +509,7 @@ export function registerRoomRoutes(
         res.status(403).json({ error: "This room is private. Enter the room passcode first.", requiresPasscode: true });
         return;
       }
-      if (req.path !== "/join" && !validPid) {
+      if (req.path !== "/join" && !engine.hasParticipant(roomId, validPid)) {
         res.status(401).json({ error: readParticipantId(req) ? "Session revoked. Rejoin the room to continue." : "Join the room before performing this action." });
         return;
       }
@@ -596,7 +597,7 @@ export function registerRoomRoutes(
         for(let i=0;i<5;i++){if(await supabase.reserveRoomCode(roomId.trim().toUpperCase())){reserved=true;break;} if(parsed.data.roomId)break; roomId=generateRoomCode();}
         if(!reserved) return res.status(409).json({error:"Room code already reserved. Choose another."});
       }
-      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? hashRoomPasscode(roomId, parsed.data.roomPasscode) : undefined;
+      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? await hashRoomPasscodeAsync(roomId, parsed.data.roomPasscode) : undefined;
       const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       const out = await runMutate(
         roomId,
@@ -682,8 +683,12 @@ export function registerRoomRoutes(
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     try {
       const existingPid = await readValidParticipantId(req);
-      const participantId = existingPid || issueParticipantCredential(roomId);
-      const state = await runMutate(roomId, () => engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false }));
+      let participantId = issueParticipantCredential(roomId);
+      const state = await runMutate(roomId, () => {
+        if (!hasRoomAccess(roomId, req, existingPid)) throw new Error("Room access required.");
+        if (engine.hasParticipant(roomId, existingPid)) participantId = existingPid;
+        return engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false });
+      });
       res.setHeader("Cache-Control", "no-store");
       res.json({ ...state, participantCredential: participantId });
     }
@@ -694,10 +699,10 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "");
     const pid = await readValidParticipantId(req);
     try {
-      const { revokedRawParticipantId, revokedSeatId, state } = await runMutate(roomId, () =>
+      const { state } = await runMutate(roomId, () =>
         engine.revokeParticipant(roomId, { actorParticipantId: pid, selfSignOut: true }),
+        { revokeReason: "Signed out" },
       );
-      await coordinator?.revokeToken(revokedRawParticipantId, roomId, revokedSeatId, "Signed out");
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, state });
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
@@ -708,10 +713,10 @@ export function registerRoomRoutes(
     const seatId = String(req.params.seatId || "");
     const pid = await readValidParticipantId(req);
     try {
-      const { revokedRawParticipantId, revokedSeatId, state } = await runMutate(roomId, () =>
+      const { state } = await runMutate(roomId, () =>
         engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false }),
+        { revokeReason: "Revoked by room host" },
       );
-      await coordinator?.revokeToken(revokedRawParticipantId, roomId, revokedSeatId, "Revoked by room host");
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, state });
     } catch (error) {
@@ -727,10 +732,8 @@ export function registerRoomRoutes(
     try {
       const outcome = await runMutate(roomId, () =>
         engine.voteKickParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid }),
+        { revokeReason: "Removed by majority vote" },
       );
-      if (outcome.kicked && outcome.revokedRawParticipantId && outcome.revokedSeatId) {
-        await coordinator?.revokeToken(outcome.revokedRawParticipantId, roomId, outcome.revokedSeatId, "Removed by majority vote");
-      }
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, kicked: outcome.kicked, voteCount: outcome.voteCount, requiredVotes: outcome.requiredVotes, state: outcome.state });
     } catch (error) {

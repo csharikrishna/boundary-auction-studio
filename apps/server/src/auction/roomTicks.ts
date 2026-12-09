@@ -16,12 +16,12 @@ interface TickActions {
 /** A room needs a mutation only when a lifecycle deadline or AI action is due. */
 export function needsRoomTick(s:RoomState|undefined,aiNextActionAt:ReadonlyMap<string,number>,now:number):boolean {
   if(!s) return false;
-  if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||(s.settings.aiBotsEnabled&&now>=(aiNextActionAt.get(s.roomId)??0))))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
+  if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||(s.settings.aiBotsEnabled&&now>=(aiNextActionAt.get(s.roomId)??0))))||(s.status==="ready"&&!s.paused&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
   if(s.settings.isOpenMatchmaking && s.status!=="complete"){
     if(s.disbandAt!=null && now>=s.disbandAt) return true;
     if(s.status==="waiting"){
-      if((s.participants?.length||0)>=2 && s.autoStartAt!=null && now>=s.autoStartAt) return true;
-      if((s.participants?.length||0)<2 && s.waitingExpiresAt!=null && now>=s.waitingExpiresAt) return true;
+      if((s.participants?.filter(p => p.connected).length||0)>=2 && s.autoStartAt!=null && now>=s.autoStartAt) return true;
+      if((s.participants?.filter(p => p.connected).length||0)<2 && s.waitingExpiresAt!=null && now>=s.waitingExpiresAt) return true;
     }
     if((s.status==="active"||s.status==="ready") && !s.paused && s.lastMeaningfulActivityAt!=null){
       const elapsed=now-s.lastMeaningfulActivityAt;
@@ -46,13 +46,13 @@ export function tickRoomState(state:RoomState|undefined,now:number,actions:TickA
       state.allDisconnectedAt = null;
     }
     if (state.status === "waiting") {
-      const humanCount = state.participants?.length || 0;
+      const humanCount = state.participants?.filter(p => p.connected).length || 0;
       if (humanCount >= 2 && state.autoStartAt != null && now >= state.autoStartAt) {
         actions.start(state.roomId, SYSTEM_ACTOR);
         return;
       }
       if (humanCount < 2 && state.waitingExpiresAt != null && now >= state.waitingExpiresAt) {
-        actions.disbandRoom(state.roomId, "Not enough human managers joined within 120 seconds.");
+        actions.disbandRoom(state.roomId, "Not enough human managers connected within 120 seconds.");
         return;
       }
     }
@@ -61,7 +61,7 @@ export function tickRoomState(state:RoomState|undefined,now:number,actions:TickA
       if (elapsed >= OPEN_ROOM_INACTIVITY_PAUSE_MS) {
         state.paused = true;
         state.pausedReason = "inactivity";
-        state.pausedRemainingMs = state.currentAuction ? Math.max(2000, state.currentAuction.deadlineAt - now) : null;
+        state.pausedRemainingMs = state.status === "ready" ? (state.readyAdvanceAt == null ? null : Math.max(0, state.readyAdvanceAt - now)) : state.currentAuction ? Math.max(2000, state.currentAuction.deadlineAt - now) : null;
         state.inactivityPauseAt = null;
         actions.addEvent(state.roomId, "AUCTION_PAUSED", "Auction paused after 3 minutes of inactivity.");
         actions.publishLotDelta(state.roomId);
@@ -88,7 +88,7 @@ export function tickRoomState(state:RoomState|undefined,now:number,actions:TickA
     if (state.settings.aiBotsEnabled) {
       actions.maybePlaceAiBid(state, now);
     }
-  } else if (state.status === "ready" && state.readyAdvanceAt && now >= state.readyAdvanceAt) {
+  } else if (state.status === "ready" && !state.paused && state.readyAdvanceAt && now >= state.readyAdvanceAt) {
     try { actions.next(state.roomId, SYSTEM_ACTOR); }
     catch { /* Ignore if already transitioned */ }
   }
