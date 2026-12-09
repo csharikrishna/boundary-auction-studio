@@ -188,3 +188,16 @@ test("custom player queues survive replaceRoomSnapshot and replayRecoveryEvents 
   assert.equal(exportedAfterReplay.queue?.[0].name, "Synced Star Override");
   assert.ok(!("customQueue" in replica.getState("CUSTREC")));
 });
+
+test("candidate storage is room-scoped: rollback and commit leave a second room untouched",()=>{
+  const e=setup();
+  e.createRoom("OTHER",settings);
+  const other=e.exportRoomSnapshot("OTHER");
+  const before=e.exportRoomSnapshot(room);
+  const candidate=e.prepareBidMutation(room,()=>e.bidRealtime(room,"CSK","human"));
+  assert.deepEqual(e.exportRoomSnapshot(room),before);
+  assert.deepEqual(e.exportRoomSnapshot("OTHER"),other);
+  e.commitPreparedBid(candidate);
+  assert.deepEqual(e.exportRoomSnapshot("OTHER"),other);
+  assert.equal(e.getState(room).currentAuction?.highestTeamCode,"CSK");
+});

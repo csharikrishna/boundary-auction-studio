@@ -1,6 +1,7 @@
 import { needsRoomTick, tickRoomState } from "./roomTicks.js";
 import { EnginePublication } from "./enginePublication.js";
 import { MutationSession } from "./mutationSession.js";
+import { RoomMutationStore } from "./roomMutationStore.js";
 import { RoomSnapshots, type RecoveryEvent } from "./roomSnapshots.js";
 import { deliverWebhook } from "../infra/webhookDelivery.js";
 import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
@@ -43,14 +44,13 @@ import {
   resolveCurrentLot,
 } from "./lotLifecycle.js";
 import {
-  applyPreparedRoomMaps,
   deleteRoomFromMaps,
   storeNewRoomInMaps,
   type RoomMapSet,
 } from "./roomStoreBags.js";
 import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant } from "./participantLifecycle.js";
 import {
-  applyCommittedBid,
+  emitCommittedBidOutputs,
   emitCommittedGeneralOutputs,
   runPreparedBidMutation,
   runPreparedGeneralMutation,
@@ -155,6 +155,8 @@ export class AuctionEngine extends EventEmitter {
       lastPoolDigest: this.lastPoolDigest,
     };
   }
+
+  private readonly mutationStore = new RoomMutationStore(this.roomMaps);
 
   constructor(
     private readonly snapshot: AuctionSnapshot,
@@ -322,9 +324,8 @@ export class AuctionEngine extends EventEmitter {
     const id = roomId.toUpperCase(), original = this.requireRoom(id);
     this.mutation.assertIdle();
     return runPreparedTradeMutation(
-      this.roomMaps,
+      this.mutationStore.beginTrade(id, original),
       id,
-      original,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
       stage => this.mutation.setTrade(stage),
@@ -349,9 +350,8 @@ export class AuctionEngine extends EventEmitter {
     const original = this.requireRoom(id);
     this.mutation.assertIdle();
     return runPreparedBidMutation(
-      this.roomMaps,
+      this.mutationStore.beginBid(id, original),
       id,
-      original,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
       stage => this.mutation.setBid(stage),
@@ -361,7 +361,8 @@ export class AuctionEngine extends EventEmitter {
   commitPreparedBid<T>(prepared: PreparedBid<T>): void {
     const id = prepared.snapshot.state.roomId;
     if (this.getRoomVersion(id) !== prepared.beforeVersion) throw new Error("Room changed during bid storage confirmation; resynchronization required.");
-    applyCommittedBid(this.roomMaps, prepared, (rid) => this.touchRoom(rid), (ev, ...args) => this.emit(ev, ...args));
+    this.mutationStore.commitBid(prepared);
+    emitCommittedBidOutputs(prepared, (rid) => this.touchRoom(rid), (ev, ...args) => this.emit(ev, ...args));
   }
 
   /**
@@ -373,7 +374,7 @@ export class AuctionEngine extends EventEmitter {
     const id = roomId.trim().toUpperCase();
     this.mutation.assertIdle();
     return runPreparedGeneralMutation(
-      this.roomMaps,
+      this.mutationStore.beginGeneral(id),
       id,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
@@ -392,7 +393,7 @@ export class AuctionEngine extends EventEmitter {
       this.evictRoom(id);
       return;
     }
-    applyPreparedRoomMaps(this.roomMaps, id, prepared);
+    this.mutationStore.commitGeneral(prepared);
     this.invalidatePoolCache(id);
     emitCommittedGeneralOutputs(
       prepared,

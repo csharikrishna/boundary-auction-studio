@@ -1,73 +1,43 @@
 import type { RoomState } from "../types.js";
 import type { EngineAuditEvent, PersistedRoomSnapshot, PreparedBid, PreparedGeneral, PreparedTrade } from "./engineTypes.js";
-import { applyPreparedRoomMaps, captureAndCloneRoomMaps, restoreCapturedRoomMaps, type RoomMapSet } from "./roomStoreBags.js";
-
-function restoreEntry<T>(map: Map<string, T>, id: string, value: T | undefined): void {
-  if (value === undefined) map.delete(id);
-  else map.set(id, value);
-}
+import type { BidCandidate, GeneralCandidate, TradeCandidate } from "./roomMutationStore.js";
 
 /** Stages a trade command against isolated room and ledger clones. */
 export function runPreparedTradeMutation<T>(
-  maps: RoomMapSet,
+  candidate: TradeCandidate,
   id: string,
-  original: RoomState,
   fn: () => T,
   exportCompact: (roomId: string) => PersistedRoomSnapshot | null,
   setStagedTrade: (stage: { roomId: string; events: EngineAuditEvent[] } | null) => void,
   invalidatePoolCache: (roomId: string) => void,
 ): PreparedTrade<T> {
-  const ledger = maps.purchases.get(id) || [];
-  const beforeVersion = original.version || 0;
-  const digest = maps.lastPoolDigest.get(id);
-  const previousAi = maps.aiNextActionAt.get(id);
-  const previousAiStep = maps.aiStepStartedAt.get(id);
-  const previousActivity = maps.lastActivityAt.get(id);
+  const { beforeVersion } = candidate;
   const events: EngineAuditEvent[] = [];
-  maps.rooms.set(id, structuredClone(original));
-  maps.purchases.set(id, structuredClone(ledger));
   setStagedTrade({ roomId: id, events });
   try {
     const result = fn();
     if (result && typeof (result as { then?: unknown }).then === "function") {
       throw new Error("Trade domain commands must be synchronous.");
     }
-    const snapshot = (maps.rooms.get(id)?.version || 0) !== beforeVersion ? exportCompact(id) : null;
-    return { result, snapshot, events, beforeVersion, aiNextActionAt: maps.aiNextActionAt.get(id), aiStepStartedAt: maps.aiStepStartedAt.get(id) };
+    const snapshot = candidate.version() !== beforeVersion ? exportCompact(id) : null;
+    return { result, snapshot, events, beforeVersion, ...candidate.timing() };
   } finally {
     setStagedTrade(null);
-    maps.rooms.set(id, original);
-    maps.purchases.set(id, ledger);
-    if (digest === undefined) maps.lastPoolDigest.delete(id);
-    else maps.lastPoolDigest.set(id, digest);
-    restoreEntry(maps.aiNextActionAt, id, previousAi);
-    restoreEntry(maps.aiStepStartedAt, id, previousAiStep);
-    restoreEntry(maps.lastActivityAt, id, previousActivity);
+    candidate.rollback();
     invalidatePoolCache(id);
   }
 }
 
 /** Stages only the fields touched by a synchronous human bid. */
 export function runPreparedBidMutation<T>(
-  maps: RoomMapSet,
+  candidate: BidCandidate,
   id: string,
-  original: RoomState,
   fn: () => T,
   exportCompact: (roomId: string) => PersistedRoomSnapshot | null,
   setStagedBid: (stage: { roomId: string; events: EngineAuditEvent[]; delta?: PreparedBid<T>["delta"] } | null) => void,
 ): PreparedBid<T> {
-  const previousTotal = maps.totalBidsByRoom.get(id);
-  const previousAi = maps.aiNextActionAt.get(id);
-  const previousAiStep = maps.aiStepStartedAt.get(id);
-  const previousActivity = maps.lastActivityAt.get(id);
-  const staged: RoomState = {
-    ...original,
-    currentAuction: original.currentAuction ? { ...original.currentAuction } : original.currentAuction,
-    events: [...original.events],
-    auctionBidCounts: original.auctionBidCounts ? { ...original.auctionBidCounts } : undefined,
-  };
+  const { state: staged, beforeVersion } = candidate;
   const events: EngineAuditEvent[] = [];
-  maps.rooms.set(id, staged);
   const stage: { roomId: string; events: EngineAuditEvent[]; delta?: PreparedBid<T>["delta"] } = { roomId: id, events };
   setStagedBid(stage);
   try {
@@ -76,32 +46,27 @@ export function runPreparedBidMutation<T>(
       throw new Error("Bid commands must be synchronous.");
     }
     const snapshot = exportCompact(id);
-    if (!stage.delta || !snapshot || snapshot.state.version !== (original.version ?? 0) + 1) {
+    if (!stage.delta || !snapshot || snapshot.state.version !== beforeVersion + 1) {
       throw new Error("Bid did not produce a valid state transition.");
     }
     return {
       result,
-      beforeVersion: original.version ?? 0,
+      beforeVersion,
       snapshot,
       state: staged,
       delta: stage.delta,
       events,
-      aiNextActionAt: maps.aiNextActionAt.get(id),
-      aiStepStartedAt: maps.aiStepStartedAt.get(id),
+      ...candidate.timing(),
     };
   } finally {
     setStagedBid(null);
-    maps.rooms.set(id, original);
-    if (previousTotal === undefined) maps.totalBidsByRoom.delete(id); else maps.totalBidsByRoom.set(id, previousTotal);
-    if (previousAi === undefined) maps.aiNextActionAt.delete(id); else maps.aiNextActionAt.set(id, previousAi);
-    if (previousAiStep === undefined) maps.aiStepStartedAt.delete(id); else maps.aiStepStartedAt.set(id, previousAiStep);
-    if (previousActivity === undefined) maps.lastActivityAt.delete(id); else maps.lastActivityAt.set(id, previousActivity);
+    candidate.rollback();
   }
 }
 
 /** Stages a general room mutation against isolated state copies and defers side effects. */
 export function runPreparedGeneralMutation<T>(
-  maps: RoomMapSet,
+  candidate: GeneralCandidate,
   id: string,
   fn: () => T,
   exportCompact: (roomId: string) => PersistedRoomSnapshot | null,
@@ -120,8 +85,7 @@ export function runPreparedGeneralMutation<T>(
   } | null) => void,
   invalidatePoolCache: (roomId: string) => void,
 ): PreparedGeneral<T> {
-  const cap = captureAndCloneRoomMaps(maps, id);
-  const beforeVersion = cap.original?.version || 0;
+  const { beforeVersion } = candidate;
   const stage = {
     roomId: id,
     events: [] as EngineAuditEvent[],
@@ -142,26 +106,14 @@ export function runPreparedGeneralMutation<T>(
     if (result && typeof (result as { then?: unknown }).then === "function") {
       throw new Error("Coordinated room commands must be synchronous.");
     }
-    const changed = (maps.rooms.get(id)?.version || 0) !== beforeVersion;
+    const changed = candidate.version() !== beforeVersion;
     const snapshot = changed ? exportCompact(id) : null;
     return {
       roomId: id,
       result,
       beforeVersion,
       snapshot,
-      stagedState: maps.rooms.get(id),
-      stagedPurchases: maps.purchases.get(id),
-      stagedUnsold: maps.unsold.get(id),
-      stagedTotalBids: maps.totalBidsByRoom.get(id),
-      stagedQueue: maps.queues.get(id),
-      stagedAiStrategySeed: maps.aiStrategySeeds.get(id),
-      stagedAiNextActionAt: maps.aiNextActionAt.get(id),
-      stagedAiStepStartedAt: maps.aiStepStartedAt.get(id),
-      stagedLastActivityAt: maps.lastActivityAt.get(id),
-      stagedLastDisconnectAt: maps.lastDisconnectAt.get(id),
-      stagedRoomCreatedAt: maps.roomCreatedAt.get(id),
-      stagedPasscodeHash: maps.roomPasscodes.get(id),
-      stagedPoolDigest: maps.lastPoolDigest.get(id),
+      ...candidate.fields(),
       events: stage.events,
       chats: stage.chats,
       purchases: stage.purchases,
@@ -176,26 +128,18 @@ export function runPreparedGeneralMutation<T>(
     };
   } finally {
     setStagedGeneral(null);
-    restoreCapturedRoomMaps(maps, id, cap);
+    candidate.rollback();
     invalidatePoolCache(id);
   }
 }
 
-export { applyPreparedRoomMaps };
-
-/** Applies a committed PreparedBid onto engine maps and returns its roomId. */
-export function applyCommittedBid<T>(
-  maps: RoomMapSet,
+/** Emits committed bid outputs after storage installs candidate state. */
+export function emitCommittedBidOutputs<T>(
   prepared: PreparedBid<T>,
   touchRoom: (roomId: string) => void,
   emit: (event: string, ...args: unknown[]) => void,
 ): void {
   const id = prepared.snapshot.state.roomId;
-  maps.rooms.set(id, prepared.state);
-  maps.totalBidsByRoom.set(id, prepared.snapshot.totalBids);
-  if (prepared.aiNextActionAt === undefined) maps.aiNextActionAt.delete(id);
-  else maps.aiNextActionAt.set(id, prepared.aiNextActionAt);
-  restoreEntry(maps.aiStepStartedAt, id, prepared.aiStepStartedAt);
   if (!prepared.isSystemActor) touchRoom(id);
   for (const event of prepared.events) emit("auditEvent", event);
   emit("bidTick", id, prepared.delta);
