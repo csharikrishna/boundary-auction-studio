@@ -98,3 +98,21 @@ begin
  if public.save_auction_bid_checkpoint('BIDQA01',2,3,jsonb_set(jsonb_set(patch,'{version}','3'),'{currentAuction,player,id}',to_jsonb('wrong'::text)),2) then raise exception 'different lot accepted'; end if;
 end $$;
 rollback;
+
+-- Disband tombstones must reject ordinary and checked snapshots, including delayed
+-- writes with a larger revision. The trigger serializes against the room-code row.
+begin;
+do $$
+declare first jsonb:='{"state":{"roomId":"DISQA01","version":1,"status":"active"},"purchases":[]}'::jsonb;
+ late jsonb;
+begin
+ if not public.reserve_auction_room_code('DISQA01') then raise exception 'reservation failed'; end if;
+ if public.save_auction_snapshot_checked('DISQA01','active',first,14)<>'stored' then raise exception 'initial save failed'; end if;
+ perform public.disband_auction_room('DISQA01');
+ late:=jsonb_set(first,'{state,version}','999');
+ perform public.save_auction_snapshot('DISQA01','active',late,14);
+ if public.save_auction_snapshot_checked('DISQA01','active',late,14)='stored' then raise exception 'disbanded checked save accepted'; end if;
+ if exists(select 1 from public.auction_rooms where room_id='DISQA01') then raise exception 'disbanded room resurrected'; end if;
+ if not public.is_auction_room_expired('DISQA01') then raise exception 'tombstone lost'; end if;
+end $$;
+rollback;
