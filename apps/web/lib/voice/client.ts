@@ -136,7 +136,8 @@ export class VoiceClient {
           blocked:()=>this.update({playbackBlocked:true}),changed:()=>{if(!document.hidden)void this.sampleStats();},
         });
         this.update({status:"connected",mode:res.mode==="p2p"?"p2p":"sfu",self:res.self,channel:res.channel,members:res.members,error:""});
-        if(this.mesh&&this.pendingPlan?.channel===res.channel)this.mesh.reconcile(this.pendingPlan.grants);
+        const pending=this.pendingPlan;
+        if(this.mesh&&pending&&pending.channel===res.channel)this.mesh.reconcile(pending.grants);
         this.pendingPlan=null;
         this.scheduleSync();
       }).catch(e=>{if(this.socket===socket){this.error(e);this.leave(false);}});
