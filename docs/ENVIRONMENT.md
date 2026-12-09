@@ -12,7 +12,7 @@ The checked-in [root example](../.env.example) and [web example](../apps/web/.en
 
 ## Example key inventories
 
-The following lists track declared keys, not all environment variables read by Node or hosting platforms. No values or credentials are copied.
+The following lists track declared keys, not all environment variables read by Node or hosting platforms. No values or credentials are copied. CI additionally checks static process.env reads in the central server settings and web URL resolver against the corresponding examples. Feature-specific or dynamically read keys still require review.
 
 <!-- root-env:begin -->
 - ALLOW_LOCAL_ADMIN_BYPASS

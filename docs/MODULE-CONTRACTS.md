@@ -9,7 +9,8 @@ This is the current modular-monolith design. Keep the two deployables and existi
 | --- | --- | --- |
 | [Auction facade](../apps/server/src/auction/engine.ts) | Authoritative orchestration, room/ledger maps, revisions, public commands | Redis/Supabase transaction guarantees or HTTP authorization |
 | [Mutation session](../apps/server/src/auction/mutationSession.ts) | Exclusive synchronous candidate buffer and audit routing | Durable commits, network I/O |
-| [Staged mutations](../apps/server/src/auction/stagedMutations.ts) | Candidate isolation, rollback, commit application and deferred outputs | Distributed locking or transport |
+| [Candidate storage](../apps/server/src/auction/roomMutationStore.ts) | Room-scoped candidate access and map restoration | Command execution or publication |
+| [Staged mutations](../apps/server/src/auction/stagedMutations.ts) | Synchronous candidate execution, validation and deferred outputs | Distributed locking or transport |
 | [Room snapshots](../apps/server/src/auction/roomSnapshots.ts) | Versioned replacement, hydration, replay, compact queue eligibility | Public projection or a second state store |
 | [Publication](../apps/server/src/auction/enginePublication.ts) | Versioned delta emission, coalesced publishing, bounded webhook dispatch through ports | Ownership of room maps or direct network implementation |
 | [Room ticks](../apps/server/src/auction/roomTicks.ts) | Lifecycle timing decisions | Shared lock acquisition |
@@ -18,7 +19,7 @@ This is the current modular-monolith design. Keep the two deployables and existi
 | [Trading domain](../apps/server/src/auction/trading/README.md) | Negotiation, revision fencing, eligibility and settlement rules | HTTP or socket delivery |
 | [Room coordinator](../apps/server/src/infra/roomCoordinator.ts) | Serialization, leases, shared state confirmation and recovery | Redefining bidding and trading rules |
 
-The auction facade owns a single authoritative in-memory state. Extracted helpers receive narrowly scoped state or application ports. Some legacy transaction helpers still receive the room map set: this is an internal boundary, not a public service API. Do not expose it to adapters.
+The auction facade owns a single authoritative in-memory state. Extracted helpers receive narrowly scoped state or application ports. Staged command orchestration receives room-scoped candidate capabilities; the map set stays inside the storage adapter, engine and snapshot helpers. This is an internal boundary, not a second state store. Optimized bid candidates intentionally copy only the documented bid write set. MutationSession rejects cross-room commands, incompatible command kinds and global maintenance while a candidate is active. The callback is still an internal synchronous contract; it is not a sandbox for arbitrary code.
 
 ## Mutation lifecycle
 
@@ -60,13 +61,40 @@ Room snapshots and deltas advance the same controller state; do not create a sec
 
 ## Verification and review
 
-Run `npm run verify:architecture` for the physical-line limit, AI import isolation, tracked production runtime dependency graph, cycle detection and selected dependency-direction rules. The graph resolves this repository's relative JS/TS imports, static reexports and literal dynamic imports/require calls; it does not prove the absence of runtime-generated imports, external dependency cycles or architectural coupling through types. Typecheck and code review remain necessary.
+Run `npm run verify:architecture` for the physical-line limit, AI import isolation, tracked production runtime dependency graph, cycle detection and selected dependency-direction rules. The graph resolves literal imports using workspace TypeScript settings, including local aliases, checks unresolved relative runtime imports, and rejects computed import/require calls in tracked production modules. It does not analyze external package internals, arbitrary code generation or architectural coupling through erased types. Typecheck and code review remain necessary.
 
-Run `npm run verify:docs` to validate required directory guides, managed relative links, inventories, core commands and environment-example keys. Review semantic accuracy separately. See [contributing](../CONTRIBUTING.md) and [root agent guide](../AGENTS.md).
+Run `npm run verify:docs` to validate required directory guides, managed relative links, inventories, core commands and environment-example keys. The source-contract table below validates named public declarations and methods; central config checks ensure static environment reads have example keys. Review behavioral and prose accuracy separately. See [contributing](../CONTRIBUTING.md) and [root agent guide](../AGENTS.md).
 
 Relevant independent regressions: [mutation architecture](../apps/server/tests/mutationArchitecture.test.ts), [REST transport](../apps/server/tests/apiTransport.test.ts), [pool cache](../apps/server/tests/scopedPoolCache.test.ts), [cash commands](../apps/server/tests/cashTradeCommands.test.ts), [dependency graph](../scripts/tests/dependency-graph.test.mjs). Existing engine, trade, persistence, browser, voice and load tests remain required.
 
 ## Deliberately retained boundaries
 
 The room facade, room controller, some trade forms and transport registration files remain larger cohesive integration surfaces. They are not evidence of a completed full domain extraction. Refactor further when a specific ownership or dependency problem warrants it, with tests that demonstrate preserved behavior. The generic AI has a portability boundary; the entire cricket auction/trade application is not yet a standalone generic package.
+## Source-linked contract index
+
+This index names real public declarations, not generated descriptions of behavior. CI checks that each symbol exists in its linked source. Changing a public method requires reviewing its callers, tests and contract documentation.
+
+<!-- source-contracts:begin -->
+| Source | Symbol | Responsibility |
+| --- | --- | --- |
+| [Auction facade](../apps/server/src/auction/engine.ts) | `AuctionEngine.prepareBidMutation` | Optimized bid candidate |
+| [Auction facade](../apps/server/src/auction/engine.ts) | `AuctionEngine.commitPreparedGeneral` | Commit confirmed general candidate |
+| [Mutation session](../apps/server/src/auction/mutationSession.ts) | `MutationSession.assertIdle` | Exclusive synchronous staging |
+| [Candidate store](../apps/server/src/auction/roomMutationStore.ts) | `RoomMutationStore.beginBid` | Room-bound optimized bid candidate |
+| [Candidate store](../apps/server/src/auction/roomMutationStore.ts) | `RoomMutationStore.beginTrade` | Room-bound trade candidate |
+| [Candidate store](../apps/server/src/auction/roomMutationStore.ts) | `RoomMutationStore.beginGeneral` | Room-bound general candidate |
+| [Candidate store](../apps/server/src/auction/roomMutationStore.ts) | `RoomMutationStore.commitBid` | Install bid state |
+| [Staged commands](../apps/server/src/auction/stagedMutations.ts) | `runPreparedGeneralMutation` | Execute and roll back isolated candidate |
+| [Staged commands](../apps/server/src/auction/stagedMutations.ts) | `emitCommittedBidOutputs` | Publish confirmed bid |
+| [Room recovery](../apps/server/src/auction/roomSnapshots.ts) | `RoomSnapshots.hydrate` | Cold recovery |
+| [Room recovery](../apps/server/src/auction/roomSnapshots.ts) | `RoomSnapshots.replace` | Versioned replacement |
+| [Publication](../apps/server/src/auction/enginePublication.ts) | `EnginePublication.publishBidDelta` | Versioned bid delta |
+| [Player pool](../apps/web/hooks/usePlayerPool.ts) | `usePlayerPool` | Pool view lifecycle |
+| [Pool cache](../apps/web/lib/scopedPoolCache.ts) | `selectVisiblePoolData` | Scope-checked rendered data |
+| [REST transport](../apps/web/lib/apiTransport.ts) | `request` | Credential-scoped request |
+| [Trading commands](../apps/web/components/auction/trading/cashTradeCommands.ts) | `submitCashReview` | Revision-fenced review command |
+| [Trading commands](../apps/web/components/auction/trading/cashTradeCommands.ts) | `confirmCashAgreement` | Revision-fenced confirmation |
+| [Server configuration](../apps/server/src/infra/env.ts) | `loadServerEnv` | Central server settings |
+| [Web endpoint configuration](../apps/web/lib/apiUrls.ts) | `resolveApiUrl` | API URL resolution |
+<!-- source-contracts:end -->
 <!-- boundary-docs:end -->

@@ -1,6 +1,7 @@
 import { needsRoomTick, tickRoomState } from "./roomTicks.js";
 import { EnginePublication } from "./enginePublication.js";
 import { MutationSession } from "./mutationSession.js";
+import { RoomMutationStore } from "./roomMutationStore.js";
 import { RoomSnapshots, type RecoveryEvent } from "./roomSnapshots.js";
 import { deliverWebhook } from "../infra/webhookDelivery.js";
 import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
@@ -43,14 +44,13 @@ import {
   resolveCurrentLot,
 } from "./lotLifecycle.js";
 import {
-  applyPreparedRoomMaps,
   deleteRoomFromMaps,
   storeNewRoomInMaps,
   type RoomMapSet,
 } from "./roomStoreBags.js";
 import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant } from "./participantLifecycle.js";
 import {
-  applyCommittedBid,
+  emitCommittedBidOutputs,
   emitCommittedGeneralOutputs,
   runPreparedBidMutation,
   runPreparedGeneralMutation,
@@ -156,6 +156,8 @@ export class AuctionEngine extends EventEmitter {
     };
   }
 
+  private readonly mutationStore = new RoomMutationStore(this.roomMaps);
+
   constructor(
     private readonly snapshot: AuctionSnapshot,
     private readonly resolveImage?: (playerId: string, playerName?: string) => PlayerPrimaryImage | null,
@@ -176,6 +178,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   createRoom(roomId: string, settings: RoomSettings, opts?: { passcodeHash?: string }): RoomState {
+    this.mutation.assertCommand(roomId, "general");
     const normalizedId = roomId.trim().toUpperCase();
     if (!/^[A-Z0-9-]{4,16}$/.test(normalizedId)) throw new Error("Room ID must be 4–16 letters, numbers or hyphens.");
     if (this.rooms.has(normalizedId)) throw new Error("That room ID is already in use.");
@@ -239,6 +242,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   disbandRoom(roomId: string, reason = "Open room disbanded."): boolean {
+    this.mutation.assertCommand(roomId, "general");
     const id = roomId.trim().toUpperCase();
     const state = this.rooms.get(id);
     if (!state || id === "STARTER") return false;
@@ -252,6 +256,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   evictRoom(roomId: string): boolean {
+    this.mutation.assertIdle();
     const id = roomId.trim().toUpperCase();
     if (id === "STARTER" || !this.rooms.has(id)) return false;
     deleteRoomFromMaps(this.roomMaps, id);
@@ -270,6 +275,7 @@ export class AuctionEngine extends EventEmitter {
     now = Date.now(),
     opts?: { idleTtlMs?: number; aiPauseMs?: number; testTtlMs?: number; canEvict?: (roomId: string) => boolean; deferAutoPause?: boolean; autoPauseIds?: string[] },
   ): string[] {
+    this.mutation.assertIdle();
     return applyIdleSweep(
       this.rooms,
       this.lastActivityAt,
@@ -290,6 +296,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   pauseIdleRoom(roomId: string, now = Date.now()): void {
+    this.mutation.assertCommand(roomId, "general");
     const id = roomId.trim().toUpperCase();
     const state = this.rooms.get(id);
     if (!state || state.status !== "active" || state.paused || !state.currentAuction) return;
@@ -311,6 +318,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   hydrateRoomSnapshot(snapshotData: PersistedRoomSnapshot): void {
+    this.mutation.assertIdle();
     this.snapshots.hydrate(snapshotData);
   }
 
@@ -322,9 +330,8 @@ export class AuctionEngine extends EventEmitter {
     const id = roomId.toUpperCase(), original = this.requireRoom(id);
     this.mutation.assertIdle();
     return runPreparedTradeMutation(
-      this.roomMaps,
+      this.mutationStore.beginTrade(id, original),
       id,
-      original,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
       stage => this.mutation.setTrade(stage),
@@ -333,6 +340,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   commitPreparedTrade(prepared: Omit<PreparedTrade<unknown>, "snapshot" | "result"> & {snapshot: PersistedRoomSnapshot}, persistEvent = true): void {
+    this.mutation.assertIdle();
     const id=prepared.snapshot.state.roomId;
     if(this.getRoomVersion(id)!==prepared.beforeVersion)throw new Error("Room changed during trade storage confirmation; recovery required.");
     this.snapshots.apply(prepared.snapshot, false);
@@ -349,9 +357,8 @@ export class AuctionEngine extends EventEmitter {
     const original = this.requireRoom(id);
     this.mutation.assertIdle();
     return runPreparedBidMutation(
-      this.roomMaps,
+      this.mutationStore.beginBid(id, original),
       id,
-      original,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
       stage => this.mutation.setBid(stage),
@@ -359,9 +366,11 @@ export class AuctionEngine extends EventEmitter {
   }
 
   commitPreparedBid<T>(prepared: PreparedBid<T>): void {
+    this.mutation.assertIdle();
     const id = prepared.snapshot.state.roomId;
     if (this.getRoomVersion(id) !== prepared.beforeVersion) throw new Error("Room changed during bid storage confirmation; resynchronization required.");
-    applyCommittedBid(this.roomMaps, prepared, (rid) => this.touchRoom(rid), (ev, ...args) => this.emit(ev, ...args));
+    this.mutationStore.commitBid(prepared);
+    emitCommittedBidOutputs(prepared, (rid) => this.touchRoom(rid), (ev, ...args) => this.emit(ev, ...args));
   }
 
   /**
@@ -373,7 +382,7 @@ export class AuctionEngine extends EventEmitter {
     const id = roomId.trim().toUpperCase();
     this.mutation.assertIdle();
     return runPreparedGeneralMutation(
-      this.roomMaps,
+      this.mutationStore.beginGeneral(id),
       id,
       fn,
       (rid) => this.exportRoomSnapshot(rid, { omitDefaultQueue: true }),
@@ -383,6 +392,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   commitPreparedGeneral<T>(prepared: PreparedGeneral<T>, sharedCommitted = false): void {
+    this.mutation.assertIdle();
     const id = prepared.roomId;
     if (this.getRoomVersion(id) !== prepared.beforeVersion) {
       throw new Error("Room changed during storage confirmation; recovery required.");
@@ -392,7 +402,7 @@ export class AuctionEngine extends EventEmitter {
       this.evictRoom(id);
       return;
     }
-    applyPreparedRoomMaps(this.roomMaps, id, prepared);
+    this.mutationStore.commitGeneral(prepared);
     this.invalidatePoolCache(id);
     emitCommittedGeneralOutputs(
       prepared,
@@ -405,10 +415,12 @@ export class AuctionEngine extends EventEmitter {
 
   /** Replaces local state only with a newer shared snapshot. */
   replaceRoomSnapshot(snapshotData: PersistedRoomSnapshot): void {
+    this.mutation.assertIdle();
     this.snapshots.replace(snapshotData);
   }
 
   replayRecoveryEvents(roomId: string, events: RecoveryEvent[]): boolean {
+    this.mutation.assertIdle();
     return this.snapshots.replay(roomId, events);
   }
 
@@ -453,11 +465,13 @@ export class AuctionEngine extends EventEmitter {
 
   /** Re-syncs player primary portraits across all active rooms after admin image selection or upload. */
   refreshPlayerImage(playerId?: string): void {
+    this.mutation.assertIdle();
     refreshRoomsPlayerImages(this.rooms, this.queues, this.purchases, this.resolveImage, (rid, f) => this.publication.publish(rid, f), playerId);
   }
 
   /** Pushes newly created or edited canonical players across active auction rooms immediately. */
   syncUpsertedPlayer(player: Player, isNew = false): void {
+    this.mutation.assertIdle();
     syncRoomsPlayerUpsert(this.rooms, this.queues, this.purchases, id => this.snapshots.markCustomQueue(id), player, isNew, this.resolveImage, (rid, f) => this.publication.publish(rid, f));
   }
 
@@ -465,7 +479,7 @@ export class AuctionEngine extends EventEmitter {
     roomId: string,
     payload: { code: string; name: string; color?: string; participantId: AuctionActor },
   ): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, payload.participantId);
     const team = addExpansionFranchise(state, payload);
@@ -481,7 +495,7 @@ export class AuctionEngine extends EventEmitter {
     roomId: string,
     payload: { participantId: string; managerName: string; teamCode: string; connected?: boolean },
   ): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     const participantId = payload.participantId.trim();
     const { targetTeamCode, targetTeamName, calibratedPurseNote } = joinRoomParticipant(state, payload);
@@ -516,7 +530,7 @@ export class AuctionEngine extends EventEmitter {
     roomId: string,
     opts: { targetSeatId?: string; actorParticipantId: AuctionActor; selfSignOut?: boolean },
   ): { revokedRawParticipantId: string; revokedSeatId: string; state: RoomState } {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     if (!opts.selfSignOut) {
       this.assertHost(state, opts.actorParticipantId, "Only the room host can revoke participant sessions.");
@@ -555,7 +569,7 @@ export class AuctionEngine extends EventEmitter {
     revokedSeatId?: string;
     state: RoomState;
   } {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     const result = castVoteKick(state, opts, (raw) => this.getSeatId(raw));
     for (const msg of result.systemMessages) this.publication.addSystemChat(id, msg);
@@ -584,6 +598,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   setParticipantConnection(roomId: string, participantId: string, connected: boolean): void {
+    this.mutation.assertCommand(roomId, "general");
     const state = this.rooms.get(roomId.toUpperCase());
     if (!state) return;
     const outcome = applyParticipantConnectionState(state, participantId, connected);
@@ -606,7 +621,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   postChat(roomId: string, participantId: string, message: string): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     const publicMsg = appendUserChatMessage(state, participantId, message, (raw) => this.getSeatId(raw));
     if (this.mutation.general?.roomId === id) {
@@ -620,7 +635,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   start(roomId: string, participantId: AuctionActor): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
     if (state.status !== "waiting") throw new Error("This auction has already started.");
@@ -640,7 +655,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   pause(roomId: string, participantId: AuctionActor): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
     if (state.status !== "active" || !state.currentAuction || state.paused) {
@@ -659,7 +674,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   resume(roomId: string, participantId: AuctionActor): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
     if ((state.status !== "active" && state.status !== "ready") || !state.paused) {
@@ -684,7 +699,7 @@ export class AuctionEngine extends EventEmitter {
     roomId: string,
     payload: { bidTimerSeconds: number; participantId: AuctionActor },
   ): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     if (state.status === "complete") {
       throw new Error("Cannot edit timer after the auction has finished.");
@@ -700,7 +715,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   setPlayingXI(roomId: string, teamCode: string, playerIds: string[], actor: string): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const resolvedTeamCode = applyPlayingXIUpdate(state, teamCode, playerIds, actor);
     this.publication.publish(state.roomId);
     this.publication.emitAudit(state.roomId, "LINEUP_SAVED", this.getSeatId(actor), { teamCode: resolvedTeamCode, playerIds }, true);
@@ -708,7 +723,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   endAuction(roomId: string, participantId: AuctionActor): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
     if (state.status === "complete") return this.getState(id, typeof participantId === "string" ? participantId : undefined);
@@ -727,7 +742,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   skip(roomId: string, participantId: AuctionActor): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
     if (state.status === "ready") return this.next(id, participantId);
@@ -747,7 +762,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   bidRealtime(roomId: string, teamCode: string, participantId: AuctionActor, expected?: { playerId: string; amountLakh: number }): void {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "bid");
     const id = state.roomId;
     const bidInfo = applyBidToState(state, teamCode, participantId, expected, () => {
       if (!this.mutation.bid) this.finalizeCurrent(id);
@@ -784,7 +799,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   next(roomId: string, participantId: AuctionActor): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     this.assertHost(state, participantId);
     if (state.status !== "ready") throw new Error("The current player has not been finalized yet.");
@@ -821,10 +836,12 @@ export class AuctionEngine extends EventEmitter {
   };
 
   tickRoom(roomId: string, now = Date.now()): void {
+    this.mutation.assertCommand(roomId, "general");
     tickRoomState(this.rooms.get(roomId.toUpperCase()), now, this.tickActions);
   }
 
   tick(): void {
+    this.mutation.assertIdle();
     const now = Date.now();
     for (const roomId of this.rooms.keys()) {
       this.tickRoom(roomId, now);
@@ -841,7 +858,7 @@ export class AuctionEngine extends EventEmitter {
     exec: (state: RoomState, purchases: Purchase[]) => { noop?: boolean; type: string; message: string; teamCode?: string | null; playerName?: string; priceLakh?: number },
     includePrice = true,
   ): RoomState {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "trade");
     const id = state.roomId;
     executeRoomTradeCommand(
       state,
@@ -932,7 +949,7 @@ export class AuctionEngine extends EventEmitter {
   }
 
   private finalizeCurrent(roomId: string, scheduleAutoAdvance = true): void {
-    const state = this.requireRoom(roomId);
+    const state = this.requireRoom(roomId, "general");
     const outcome = resolveCurrentLot(
       state,
       this.queues.get(state.roomId) || [],
@@ -954,7 +971,8 @@ export class AuctionEngine extends EventEmitter {
     });
   }
 
-  private requireRoom(roomId: string): RoomState {
+  private requireRoom(roomId: string, command?: "bid" | "trade" | "general"): RoomState {
+    if (command) this.mutation.assertCommand(roomId, command);
     const state = this.rooms.get(roomId.toUpperCase());
     if (!state) throw new Error("Room not found.");
     return state;

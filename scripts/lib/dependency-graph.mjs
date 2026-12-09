@@ -15,9 +15,10 @@ function hasRuntimeBindings(clause) {
 }
 
 /** Static value imports/reexports and literal require/dynamic imports; ignore erased types. */
-export function runtimeImports(path, source) {
+export function analyzeRuntimeImports(path, source) {
   const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
   const imports = new Set();
+  const computed = [];
   const add = node => { if (node && ts.isStringLiteralLike(node)) imports.add(node.text); };
   function visit(node) {
     if (ts.isImportDeclaration(node) && hasRuntimeBindings(node.importClause)) add(node.moduleSpecifier);
@@ -28,11 +29,19 @@ export function runtimeImports(path, source) {
       add(node.moduleReference.expression);
     } else if (ts.isCallExpression(node) &&
         (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-         (ts.isIdentifier(node.expression) && node.expression.text === "require"))) add(node.arguments[0]);
+         (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      const argument = node.arguments[0];
+      if (argument && ts.isStringLiteralLike(argument)) add(argument);
+      else computed.push(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1);
+    }
     ts.forEachChild(node, visit);
   }
   visit(file);
-  return [...imports].sort();
+  return { imports: [...imports].sort(), computed };
+}
+
+export function runtimeImports(path, source) {
+  return analyzeRuntimeImports(path, source).imports;
 }
 
 /** Resolve this repository's relative ESM/Bundler source conventions, including .js -> .ts. */
@@ -93,4 +102,38 @@ export function forbiddenDependency(from, to) {
     return "auction domain imports transport/infrastructure";
   }
   return undefined;
+}
+
+/** Resolve through the actual workspace TS settings, including future aliases.
+ * Only tracked production modules enter the graph; dependencies in node_modules
+ * remain covered by the lockfile and existing dependency security audit. */
+export function createWorkspaceResolver(root, modules, tracked) {
+  const configs = new Map(), caches = new Map();
+  const normalize = path => path.replaceAll("\\", "/");
+  const base = normalize(root).replace(/\/$/, "") + "/";
+  const toRelative = path => normalize(path).startsWith(base) ? normalize(path).slice(base.length) : undefined;
+  return (importer, specifier) => {
+    const workspace = importer.startsWith("apps/server/") ? "apps/server" : "apps/web";
+    if (!configs.has(workspace)) {
+      const file = ts.readConfigFile(base + workspace + "/tsconfig.json", ts.sys.readFile);
+      if (file.error) throw new Error("Cannot read " + workspace + "/tsconfig.json");
+      const config = ts.parseJsonConfigFileContent(file.config, ts.sys, base + workspace);
+      configs.set(workspace, config.options);
+      caches.set(workspace, ts.createModuleResolutionCache(base + workspace, p => p, config.options));
+    }
+    const resolved = ts.resolveModuleName(specifier, base + importer, configs.get(workspace), ts.sys, caches.get(workspace)).resolvedModule;
+    const relative = resolved && toRelative(resolved.resolvedFileName);
+    if (relative && modules.has(relative)) return { target: relative };
+    const fallback = resolveLocalModule(importer, specifier, modules);
+    if (fallback) return { target: fallback };
+    if (specifier.startsWith(".")) {
+      const asset = posix.normalize(posix.join(posix.dirname(importer), specifier));
+      // Styles/assets are allowed only if they exist in the tracked tree.
+      if (tracked.has(asset) && !/\.(?:[cm]?[jt]sx?)$/i.test(asset)) return {};
+      if (relative && tracked.has(relative) && /\.d\.[cm]?ts$/.test(relative)) return {};
+      return { error: "unresolved local runtime import " + specifier };
+    }
+    // Bare external specifiers (including Node built-ins) are not internal edges.
+    return {};
+  };
 }

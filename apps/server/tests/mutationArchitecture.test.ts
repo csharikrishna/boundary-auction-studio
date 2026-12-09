@@ -188,3 +188,32 @@ test("custom player queues survive replaceRoomSnapshot and replayRecoveryEvents 
   assert.equal(exportedAfterReplay.queue?.[0].name, "Synced Star Override");
   assert.ok(!("customQueue" in replica.getState("CUSTREC")));
 });
+
+test("candidate storage is room-scoped: rollback and commit leave a second room untouched",()=>{
+  const e=setup();
+  e.createRoom("OTHER",settings);
+  const other=e.exportRoomSnapshot("OTHER");
+  const before=e.exportRoomSnapshot(room);
+  const candidate=e.prepareBidMutation(room,()=>e.bidRealtime(room,"CSK","human"));
+  assert.deepEqual(e.exportRoomSnapshot(room),before);
+  assert.deepEqual(e.exportRoomSnapshot("OTHER"),other);
+  e.commitPreparedBid(candidate);
+  assert.deepEqual(e.exportRoomSnapshot("OTHER"),other);
+  assert.equal(e.getState(room).currentAuction?.highestTeamCode,"CSK");
+});
+
+test("specialized stages reject cross-room commands and commands outside their write set",()=>{
+  const e=setup();
+  e.createRoom("SCOPE",settings);
+  e.joinRoom("SCOPE",{participantId:"other",managerName:"Other",teamCode:"CSK"});
+  e.start("SCOPE",SYSTEM_ACTOR);
+  const before=e.exportRoomSnapshot(room), other=e.exportRoomSnapshot("SCOPE");
+  assert.throws(()=>e.prepareBidMutation(room,()=>e.bidRealtime("SCOPE","CSK","other")),/Cross-room/);
+  assert.throws(()=>e.prepareBidMutation(room,()=>e.pause(room,SYSTEM_ACTOR)),/write set/);
+  assert.throws(()=>e.prepareGeneralMutation(room,()=>e.evictRoom("SCOPE")),/Nested/);
+  assert.deepEqual(e.exportRoomSnapshot(room),before);
+  assert.deepEqual(e.exportRoomSnapshot("SCOPE"),other);
+  const prepared=e.prepareBidMutation(room,()=>e.bidRealtime(room,"CSK","human"));
+  e.commitPreparedBid(prepared);
+  assert.equal(e.getState(room).currentAuction?.highestTeamCode,"CSK");
+});
