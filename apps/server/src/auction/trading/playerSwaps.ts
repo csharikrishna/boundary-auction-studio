@@ -122,7 +122,13 @@ export function respondToPlayerSwap(
     const actor=assertTeamActor(state,payload.actorTeamCode,payload.participantId??"");
     if(actor.code===swap.toTeamCode&&seatFingerprint(actor)===swap.toSeat)return {type:"SWAP_ACCEPTED",message:"Swap already completed.",noop:true};
   }
-  if (!swap || swap.status !== "pending") {
+  if (!swap) {
+    throw new Error("Swap proposal not found.");
+  }
+  if (swap.status === "accepted") {
+    throw new Error("This swap proposal has already been settled.");
+  }
+  if (swap.status !== "pending") {
     throw new Error("This swap proposal is no longer pending.");
   }
   if (!["accept","reject","cancel"].includes(payload.action))throw new Error("Invalid swap action.");

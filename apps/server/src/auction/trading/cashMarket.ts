@@ -5,7 +5,7 @@ import {formatCrore,assertTradeWindowOpen,assertTeamActor,assertTradePrice,asser
 import {planCashMovement,applyCashMovement} from "./money.js";
 function proposeAgreement(state:RoomState,listing:TransferListing,buyer:Franchise,priceLakh:number,offerId?:string):TradeEventSpec {
   const seller=state.teams.find(t=>t.code===listing.sellerTeamCode);
-  if(!seller||!seller.ownerParticipantId||!buyer.ownerParticipantId||buyer.code===seller.code)throw new Error("Both franchises must have managers.");
+  if(!seller||!seller.ownerParticipantId||!buyer.ownerParticipantId||buyer.code===seller.code)throw new Error("Both franchises must have active human managers.");
   if(listing.agreement)throw new Error("An agreement is already awaiting confirmation.");
   if(!seller.squad.some(p=>p.playerId===listing.playerId))throw new Error("Seller no longer owns this player.");
   assertBuyerEligible(state,buyer,listing.isOverseas,priceLakh);
@@ -222,6 +222,9 @@ export function buyTransferListingDirect(
   assertTradeWindowOpen(state);
   const buyer = assertTeamActor(state, payload.buyerTeamCode, payload.participantId);
   const listing = requireOpenListing(state, payload.listingId);
+  if (buyer.code === listing.sellerTeamCode) {
+    throw new Error("You cannot buy your own listed player.");
+  }
   requireRevision(listing.revision??listing.updatedAt,payload.expectedRevision);
   if(payload.expectedPriceLakh!==listing.askingPriceLakh)throw new Error("Asking price changed. Review current terms.");
   return proposeAgreement(state,listing,buyer,listing.askingPriceLakh);
@@ -242,6 +245,9 @@ export function submitTransferOffer(
   assertTradeWindowOpen(state);
   const buyer = assertTeamActor(state, payload.buyerTeamCode, payload.participantId);
   const listing = requireOpenListing(state, payload.listingId);
+  if (buyer.code === listing.sellerTeamCode) {
+    throw new Error("You cannot buy your own listed player.");
+  }
   requireRevision(listing.revision??listing.updatedAt,payload.expectedRevision);
   if(listing.agreement)throw new Error("An agreement is awaiting confirmation.");
   if (buyer.code === listing.sellerTeamCode) {

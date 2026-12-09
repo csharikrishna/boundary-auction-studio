@@ -60,6 +60,7 @@ export default function RoomLobby() {
   const [bidIncrementMode, setBidIncrementMode] = useState<"ipl" | "fixed">("ipl");
   const [aiBotsEnabled, setAiBotsEnabled] = useState(false);
   const [isPrivate, setIsPrivate] = useState(false);
+  const [isOpenMatchmaking, setIsOpenMatchmaking] = useState(false);
   const [roomPasscode, setRoomPasscode] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showCustomTeam, setShowCustomTeam] = useState(false);
@@ -176,6 +177,7 @@ export default function RoomLobby() {
         autoAdvanceSeconds: 3,
         aiBotsEnabled,
         isPrivate,
+        isOpenMatchmaking: isPrivate ? false : isOpenMatchmaking,
         roomPasscode: isPrivate ? roomPasscode.trim() : undefined,
         webhookUrl: webhookUrl.trim() || undefined,
         extraTeams,
@@ -268,6 +270,10 @@ export default function RoomLobby() {
             </p>
           </div>
         </div>
+
+        <Link href="/open-rooms" className="lobby-open-rooms-link">
+          <Users size={18} /> <span><strong>Play with others</strong><small>See open rooms or join a free team instantly</small></span> <ArrowRight size={17} />
+        </Link>
 
         <div className="lobby-grid">
           <form className="lobby-card lobby-create-card" onSubmit={handleCreate}>
@@ -541,8 +547,30 @@ export default function RoomLobby() {
                   </button>
                   <button
                     type="button"
+                    className={`subopt-pill ${isOpenMatchmaking && !isPrivate ? "active" : ""}`}
+                    aria-pressed={isOpenMatchmaking && !isPrivate}
+                    onClick={() => {
+                      setIsOpenMatchmaking((v) => {
+                        const next = !v;
+                        if (next) setIsPrivate(false);
+                        return next;
+                      });
+                    }}
+                  >
+                    <Users size={12} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }} />
+                    {isOpenMatchmaking && !isPrivate ? "Open Matchmaking On" : "List in Open Rooms"}
+                  </button>
+                  <button
+                    type="button"
                     className={`subopt-pill ${isPrivate ? "active" : ""}`}
-                    onClick={() => setIsPrivate((v) => !v)}
+                    aria-pressed={isPrivate}
+                    onClick={() => {
+                      setIsPrivate((v) => {
+                        const next = !v;
+                        if (next) setIsOpenMatchmaking(false);
+                        return next;
+                      });
+                    }}
                   >
                     <Lock size={12} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }} />
                     {isPrivate ? "Private Passcode On" : "Private Room"}

@@ -254,6 +254,8 @@ export type RoomSettings = {
   autoAdvanceSeconds?: number;
   aiBotsEnabled?: boolean;
   isPrivate?: boolean;
+  isOpenMatchmaking?: boolean;
+  openRoom?: boolean;
   isTestRoom?: boolean;
   webhookUrl?: string;
   extraTeams?: CustomTeamConfig[];
@@ -343,6 +345,26 @@ export type LotStateDelta = {
   stats?: RoomStats;
 };
 
+export type PausedReason = "host" | "inactivity" | "disconnect" | null;
+
+export type OpenRoomSummary = {
+  roomId: string;
+  status: "waiting" | "active" | "ready";
+  players: number;
+  connectedPlayers?: number;
+  capacity: number;
+  freeTeams: number;
+  averagePurseLakh: number;
+  startingPurseLakh?: number;
+  auctionMode: string;
+  currentLot: number;
+  isOpenMatchmaking?: boolean;
+  waitingExpiresAt?: number | null;
+  autoStartAt?: number | null;
+  paused?: boolean;
+  pausedReason?: PausedReason;
+};
+
 export type RoomState = {
   auctionBidCounts?:Record<string,number>;
   roomId: string;
@@ -352,7 +374,16 @@ export type RoomState = {
   serverNow?: number;
   paused?: boolean;
   pausedRemainingMs?: number | null;
+  pausedReason?: PausedReason;
   readyAdvanceAt?: number | null;
+  waitingExpiresAt?: number | null;
+  autoStartAt?: number | null;
+  lastMeaningfulActivityAt?: number;
+  inactivityWarningAt?: number | null;
+  inactivityPauseAt?: number | null;
+  allDisconnectedAt?: number | null;
+  disbandAt?: number | null;
+  created?: boolean;
   settings: RoomSettings;
   currentPlayerIndex: number;
   currentAuction: CurrentAuction | null;

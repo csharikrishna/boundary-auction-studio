@@ -25,6 +25,10 @@ export function collectIdleRoomActions(
       evictIds.push(roomId);
       continue;
     }
+    if (state.settings.isOpenMatchmaking && state.status !== "complete") {
+      // Open matchmaking rooms use explicit lifecycle rules (waitingExpiresAt, inactivity, disbandAt) via tickRoom.
+      continue;
+    }
     if (connectedCount > 0) {
       clearDisconnect.push(roomId);
       continue;

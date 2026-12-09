@@ -50,8 +50,6 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
     claimedCount,
     myParticipant,
     myTeam,
-    myOverseas,
-    maxSafeBidLakh,
     liveStats,
     openTradeCount,
     managerInitials,
@@ -74,7 +72,13 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
 
   const [audioReady, setAudioReady] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => subscribeAudioState(setAudioReady), []);
+  useEffect(() => {
+    if (!room || (!room.inactivityWarningAt && !room.disbandAt)) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [room?.inactivityWarningAt, room?.disbandAt]);
   const handleSoundToggle = () => {
     if (!muted && !audioReady) {
       unlockAuctionAudio();
@@ -110,6 +114,61 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
         }));
   const onlineHumans = realPlayers.filter((p) => p.connected).length;
   const openTeams = room.teams.filter((t) => !t.ownerParticipantId);
+  const hostParticipant = realPlayers.find((p) => p.isHost) || null;
+  const serverNow = nowMs + (ctrl.clockOffsetMs || 0);
+  const pauseInSec = room.inactivityPauseAt ? Math.max(0, Math.ceil((room.inactivityPauseAt - serverNow) / 1000)) : null;
+  const disbandInSec = room.disbandAt ? Math.max(0, Math.ceil((room.disbandAt - serverNow) / 1000)) : null;
+
+  const lifecycleNotices: Array<{ kind: "warning" | "paused" | "info"; text: string }> = [];
+  if (room.status !== "complete" && room.status !== "waiting") {
+    if (room.paused) {
+      if (room.pausedReason === "inactivity") {
+        lifecycleNotices.push({
+          kind: "paused",
+          text: "Auction paused after 3 minutes with no bids or host actions. Resume or place a bid to continue.",
+        });
+      } else if (room.pausedReason === "disconnect") {
+        lifecycleNotices.push({
+          kind: "paused",
+          text:
+            disbandInSec !== null
+              ? `Auction paused — all human managers disconnected. Room disbands in ${disbandInSec}s unless someone reconnects.`
+              : "Auction paused — all human managers disconnected. Reconnecting will resume safely.",
+        });
+      } else {
+        lifecycleNotices.push({
+          kind: "paused",
+          text: "Auction paused by the host.",
+        });
+      }
+    } else if (room.inactivityWarningAt) {
+      lifecycleNotices.push({
+        kind: "warning",
+        text:
+          pauseInSec !== null
+            ? `2m inactivity warning: no bids or host actions. Auction will pause in ${pauseInSec}s (chat does not reset this timer).`
+            : "2m inactivity warning: no bids or host actions. Place a bid or host action soon to avoid an automatic pause.",
+      });
+    }
+
+    if (hostParticipant && !hostParticipant.connected && onlineHumans > 0) {
+      lifecycleNotices.push({
+        kind: "info",
+        text: `Host (${hostParticipant.name}) disconnected. Bidding continues — if they stay away, another manager or auto-recovery keeps the room running.`,
+      });
+    }
+  }
+
+  const lifecycleBanner =
+    lifecycleNotices.length > 0 ? (
+      <div className="room-lifecycle-banners" role="status" aria-live="polite">
+        {lifecycleNotices.map((notice, idx) => (
+          <div key={idx} className={`room-lifecycle-pill is-${notice.kind}`}>
+            {notice.text}
+          </div>
+        ))}
+      </div>
+    ) : null;
 
   const rosterModal = rosterOpen ? (
     <div
@@ -457,64 +516,32 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
               </div>
             </div>
 
-            {myTeam ? (
-              <>
-                <div className="desk-kpi-item">
-                  <span className="desk-kpi-icon">
-                    <Users size={16} />
-                  </span>
-                  <div>
-                    <span className="desk-kpi-label">{myTeam.code} Squad</span>
-                    <div className="desk-kpi-val">
-                      <span>
-                        {myTeam.squad.length} / {myTeam.maxSquadSize}
-                      </span>
-                      <small>({myOverseas} OS)</small>
-                    </div>
-                  </div>
+            <div className="desk-kpi-item">
+              <span className="desk-kpi-icon">
+                <Trophy size={16} />
+              </span>
+              <div>
+                <span className="desk-kpi-label">Top Sale</span>
+                <div className="desk-kpi-val">
+                  <span>{liveStats.topSale ? formatMoney(liveStats.topSale.priceLakh) : "—"}</span>
+                  <small>{liveStats.topSale ? liveStats.topSale.playerName : "Awaiting bid"}</small>
                 </div>
-                <div className="desk-kpi-item">
-                  <span className="desk-kpi-icon">
-                    <Wallet size={16} />
-                  </span>
-                  <div>
-                    <span className="desk-kpi-label">{myTeam.code} Purse Left</span>
-                    <div className="desk-kpi-val green">
-                      <span>{formatMoney(myTeam.purseLakh)}</span>
-                      <small>Safe Max {formatMoney(maxSafeBidLakh)}</small>
-                    </div>
-                  </div>
+              </div>
+            </div>
+            <div className="desk-kpi-item">
+              <span className="desk-kpi-icon">
+                <Wallet size={16} />
+              </span>
+              <div>
+                <span className="desk-kpi-label">Room Remaining Purse</span>
+                <div className="desk-kpi-val green">
+                  <span>{formatMoney(liveStats.totalRemainingPurseLakh)}</span>
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="desk-kpi-item">
-                  <span className="desk-kpi-icon">
-                    <Trophy size={16} />
-                  </span>
-                  <div>
-                    <span className="desk-kpi-label">Top Sale</span>
-                    <div className="desk-kpi-val">
-                      <span>{liveStats.topSale ? formatMoney(liveStats.topSale.priceLakh) : "—"}</span>
-                      <small>{liveStats.topSale ? liveStats.topSale.playerName : "Awaiting bid"}</small>
-                    </div>
-                  </div>
-                </div>
-                <div className="desk-kpi-item">
-                  <span className="desk-kpi-icon">
-                    <Wallet size={16} />
-                  </span>
-                  <div>
-                    <span className="desk-kpi-label">Room Remaining Purse</span>
-                    <div className="desk-kpi-val green">
-                      <span>{formatMoney(liveStats.totalRemainingPurseLakh)}</span>
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
+              </div>
+            </div>
           </section>
         )}
+        {lifecycleBanner}
         {rosterModal}
       </>
     );
@@ -620,6 +647,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
           </button>
         </div>
       </div>
+      {lifecycleBanner}
       {rosterModal}
     </header>
   );

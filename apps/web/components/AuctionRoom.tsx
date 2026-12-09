@@ -59,8 +59,48 @@ export default function AuctionRoom({ roomId }: { roomId: string }) {
     );
   }
 
+  if (ctrl.disbandedReason) {
+    return (
+      <main className="arena-shell arena-center" data-theme={ctrl.theme}>
+        <div className="arena-empty-card" role="status" aria-live="polite">
+          <h2>Open Room Disbanded · {ctrl.normalizedRoomId}</h2>
+          <p>{ctrl.disbandedReason}</p>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
+            <Link href="/open-rooms" className="primary-cta">
+              Find Another Open Room
+            </Link>
+            <Link href="/" className="secondary-button">
+              Back to Auction Lobby
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   if (ctrl.loadError && !ctrl.room) {
-    return <main className="arena-shell arena-center" data-theme={ctrl.theme}><div className="arena-empty-card"><h2>Could not connect to the room</h2><p role="alert">{ctrl.loadError}</p><button type="button" className="primary-cta" onClick={() => void ctrl.fetchRoomSnapshot()}>Retry connection</button><Link href="/" className="secondary-button">Back to Lobby</Link></div></main>;
+    return (
+      <main className="arena-shell arena-center" data-theme={ctrl.theme}>
+        <div className="arena-empty-card">
+          <h2>{ctrl.storageUnavailable ? "Room Storage Temporarily Unavailable" : "Could Not Connect to Room"}</h2>
+          <p role="alert">
+            {ctrl.loadError}
+            {!ctrl.storageUnavailable && " If the server just restarted, your room is being restored — retry in a moment."}
+          </p>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
+            <button type="button" className="primary-cta" onClick={() => void ctrl.fetchRoomSnapshot()}>
+              Retry Connection
+            </button>
+            <Link href="/open-rooms" className="secondary-button">
+              Browse Open Rooms
+            </Link>
+            <Link href="/" className="secondary-button">
+              Back to Lobby
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
   }
 
   if (ctrl.notFound || !ctrl.room) {

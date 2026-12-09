@@ -19,6 +19,11 @@ import {
   EMPTY_AI_PAUSE_MS,
   IDLE_ROOM_TTL_MS,
   MAX_ACTIVE_ROOMS,
+  OPEN_ROOM_AUTO_START_MS,
+  OPEN_ROOM_DISCONNECT_GRACE_MS,
+  OPEN_ROOM_INACTIVITY_PAUSE_MS,
+  OPEN_ROOM_INACTIVITY_WARN_MS,
+  OPEN_ROOM_WAIT_DISBAND_MS,
   type EngineAuditEvent,
   type PersistedRoomSnapshot,
   type PreparedBid,
@@ -195,6 +200,29 @@ export class AuctionEngine extends EventEmitter {
     this.lastActivityAt.set(roomId.toUpperCase(), now);
   }
 
+  private recordMeaningfulActivity(state: RoomState, now = Date.now()): void {
+    if (!state.settings.isOpenMatchmaking) return;
+    state.lastMeaningfulActivityAt = now;
+    state.inactivityWarningAt = null;
+    state.inactivityPauseAt =
+      (state.status === "active" || state.status === "ready") && !state.paused
+        ? now + OPEN_ROOM_INACTIVITY_PAUSE_MS
+        : null;
+  }
+
+  disbandRoom(roomId: string, reason = "Open room disbanded."): boolean {
+    const id = roomId.trim().toUpperCase();
+    const state = this.rooms.get(id);
+    if (!state || id === "STARTER") return false;
+    state.version = (state.version || 0) + 1;
+    if (this.stagedGeneral?.roomId === id) {
+      this.stagedGeneral.disbandReason = reason;
+      return true;
+    }
+    this.emit("disbanded", id, { roomId: id, reason, at: Date.now() });
+    return this.evictRoom(id);
+  }
+
   evictRoom(roomId: string): boolean {
     const id = roomId.trim().toUpperCase();
     if (id === "STARTER" || !this.rooms.has(id)) return false;
@@ -240,6 +268,7 @@ export class AuctionEngine extends EventEmitter {
     const participants = state.participants || [];
     if (participants.some((p) => p.connected)) return;
     state.paused = true;
+    state.pausedReason = "disconnect";
     state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
     this.addEvent(id, "AUCTION_PAUSED", "Auto-paused — all managers disconnected.");
     this.publishLotDelta(id);
@@ -334,6 +363,11 @@ export class AuctionEngine extends EventEmitter {
     const id = prepared.roomId;
     if (this.getRoomVersion(id) !== prepared.beforeVersion) {
       throw new Error("Room changed during storage confirmation; recovery required.");
+    }
+    if (prepared.disbandReason) {
+      this.emit("disbanded", id, { roomId: id, reason: prepared.disbandReason, at: Date.now() });
+      this.evictRoom(id);
+      return;
     }
     applyPreparedRoomMaps(this.roomMaps, id, prepared);
     this.invalidatePoolCache(id);
@@ -464,6 +498,23 @@ export class AuctionEngine extends EventEmitter {
     const id = state.roomId;
     const participantId = payload.participantId.trim();
     const { targetTeamCode, targetTeamName, calibratedPurseNote } = joinRoomParticipant(state, payload);
+    if (state.settings.isOpenMatchmaking) {
+      const now = Date.now();
+      state.allDisconnectedAt = null;
+      state.disbandAt = null;
+      if (state.status === "waiting") {
+        const humanCount = state.participants?.length || 0;
+        if (humanCount >= 2) {
+          state.waitingExpiresAt = null;
+          state.autoStartAt = state.autoStartAt
+            ? Math.max(state.autoStartAt, now + 5000)
+            : now + OPEN_ROOM_AUTO_START_MS;
+        } else {
+          state.autoStartAt = null;
+          state.waitingExpiresAt = state.waitingExpiresAt ?? now + OPEN_ROOM_WAIT_DISBAND_MS;
+        }
+      }
+    }
     this.addEvent(id, "TEAM_SELECTED", `${payload.managerName.trim().replace(/\s+/g, " ")} selected ${targetTeamName} (${targetTeamCode}).${calibratedPurseNote}`, {
       teamCode: targetTeamCode,
     });
@@ -488,6 +539,10 @@ export class AuctionEngine extends EventEmitter {
       (raw) => this.getSeatId(raw),
     );
     for (const message of systemMessages) this.addSystemChat(id, message);
+    if (state.settings.isOpenMatchmaking && state.status === "waiting" && (state.participants?.length || 0) < 2) {
+      state.autoStartAt = null;
+      state.waitingExpiresAt = state.waitingExpiresAt ?? Date.now() + OPEN_ROOM_WAIT_DISBAND_MS;
+    }
     this.publish(id);
     const actorSeat = typeof opts.actorParticipantId === "string" ? this.getSeatId(opts.actorParticipantId) : "system";
     this.emitAudit(id, "PARTICIPANT_REVOKED", actorSeat, { revokedSeatId, selfSignOut: Boolean(opts.selfSignOut) }, true);
@@ -515,6 +570,10 @@ export class AuctionEngine extends EventEmitter {
     const id = state.roomId;
     const result = castVoteKick(state, opts, (raw) => this.getSeatId(raw));
     for (const msg of result.systemMessages) this.addSystemChat(id, msg);
+    if (state.settings.isOpenMatchmaking && state.status === "waiting" && (state.participants?.length || 0) < 2) {
+      state.autoStartAt = null;
+      state.waitingExpiresAt = state.waitingExpiresAt ?? Date.now() + OPEN_ROOM_WAIT_DISBAND_MS;
+    }
     this.publish(id);
     this.emitAudit(
       id,
@@ -541,9 +600,16 @@ export class AuctionEngine extends EventEmitter {
     if (!outcome.changed) return;
     if (connected) {
       this.lastDisconnectAt.delete(state.roomId);
-      this.touchRoom(state.roomId);
+      state.allDisconnectedAt = null;
+      state.disbandAt = null;
+      if (!state.settings.isOpenMatchmaking) this.touchRoom(state.roomId);
     } else if (outcome.allDisconnected) {
-      this.lastDisconnectAt.set(state.roomId, Date.now());
+      const now = Date.now();
+      this.lastDisconnectAt.set(state.roomId, now);
+      state.allDisconnectedAt = now;
+      if (state.settings.isOpenMatchmaking && state.status !== "complete") {
+        state.disbandAt = now + OPEN_ROOM_DISCONNECT_GRACE_MS;
+      }
     }
     if (outcome.autoHostMessage) this.addSystemChat(state.roomId, outcome.autoHostMessage);
     this.publishPresenceDelta(state.roomId);
@@ -571,8 +637,12 @@ export class AuctionEngine extends EventEmitter {
     state.status = "active";
     state.paused = false;
     state.pausedRemainingMs = null;
+    state.pausedReason = null;
+    state.waitingExpiresAt = null;
+    state.autoStartAt = null;
     state.currentPlayerIndex = 0;
     this.openCurrentPlayer(state);
+    this.recordMeaningfulActivity(state);
     this.addEvent(id, "AUCTION_STARTED", "Auction has started!");
     this.publish(id);
     this.emitAudit(id, "AUCTION_STARTED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", { queueLength: state.queueLength }, true);
@@ -587,7 +657,10 @@ export class AuctionEngine extends EventEmitter {
       throw new Error("Only an active unpaused auction can be paused.");
     }
     state.paused = true;
+    state.pausedReason = "host";
     state.pausedRemainingMs = Math.max(1000, state.currentAuction.deadlineAt - Date.now());
+    state.inactivityWarningAt = null;
+    state.inactivityPauseAt = null;
     this.addEvent(id, "AUCTION_PAUSED", "Host paused the auction timer.");
     this.publishLotDelta(id);
     this.emitAudit(id, "AUCTION_PAUSED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", {}, true);
@@ -598,12 +671,16 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId);
     const id = state.roomId;
     this.assertHost(state, participantId);
-    if (state.status !== "active" || !state.currentAuction || !state.paused) {
+    if ((state.status !== "active" && state.status !== "ready") || !state.paused) {
       throw new Error("Auction is not paused.");
     }
     state.paused = false;
-    state.currentAuction.deadlineAt = Date.now() + (state.pausedRemainingMs || state.settings.bidTimerSeconds * 1000);
+    state.pausedReason = null;
+    if (state.status === "active" && state.currentAuction) {
+      state.currentAuction.deadlineAt = Date.now() + (state.pausedRemainingMs || state.settings.bidTimerSeconds * 1000);
+    }
     state.pausedRemainingMs = null;
+    this.recordMeaningfulActivity(state);
     this.addEvent(id, "AUCTION_RESUMED", "Host resumed the auction.");
     this.publishLotDelta(id);
     this.emitAudit(id, "AUCTION_RESUMED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", {}, true);
@@ -622,6 +699,7 @@ export class AuctionEngine extends EventEmitter {
     }
     this.assertHost(state, payload.participantId, "Only the room owner can edit the live bid timer.");
     const nextSec = applyTimerSettingsUpdate(state, payload.bidTimerSeconds);
+    this.recordMeaningfulActivity(state);
     this.addEvent(id, "SETTINGS_UPDATED", `⏱️ Host updated bid timer to ${nextSec}s.`);
     this.publishLotDelta(id, { bidTimerSeconds: nextSec });
     this.emitAudit(id, "SETTINGS_UPDATED", typeof payload.participantId === "string" ? this.getSeatId(payload.participantId) : "system", { bidTimerSeconds: nextSec }, true);
@@ -682,6 +760,7 @@ export class AuctionEngine extends EventEmitter {
       if (!this.stagedBid) this.finalizeCurrent(id);
     });
     this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
+    this.recordMeaningfulActivity(state);
     if (state.settings.aiBotsEnabled) {
       this.aiNextActionAt.set(id, Date.now() + 1100 + Math.floor(Math.random() * 1400));
     }
@@ -723,6 +802,11 @@ export class AuctionEngine extends EventEmitter {
     state.readyAdvanceAt = null;
     state.currentPlayerIndex = nextIndex;
     this.openCurrentPlayer(state);
+    if (participantId !== SYSTEM_ACTOR) {
+      this.recordMeaningfulActivity(state);
+    } else if (state.settings.isOpenMatchmaking && !state.paused && state.lastMeaningfulActivityAt) {
+      state.inactivityPauseAt = state.lastMeaningfulActivityAt + OPEN_ROOM_INACTIVITY_PAUSE_MS;
+    }
     this.addEvent(id, "PLAYER_ANNOUNCED", `${state.currentAuction!.player.name} is up for auction.`);
     this.publishLotDelta(id, { includeUpcoming: true });
     this.emitAudit(id, "PLAYER_ANNOUNCED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", { playerId: state.currentAuction!.player.id, playerName: state.currentAuction!.player.name, currentPlayerIndex: nextIndex }, true);
@@ -731,11 +815,70 @@ export class AuctionEngine extends EventEmitter {
 
   needsTick(roomId:string,now=Date.now()):boolean {
     const s=this.rooms.get(roomId.toUpperCase());
-    return Boolean(s&&((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||s.settings.aiBotsEnabled))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)));
+    if(!s) return false;
+    if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||s.settings.aiBotsEnabled))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
+    if(s.settings.isOpenMatchmaking && s.status!=="complete"){
+      if(s.disbandAt!=null && now>=s.disbandAt) return true;
+      if(s.status==="waiting"){
+        if((s.participants?.length||0)>=2 && s.autoStartAt!=null && now>=s.autoStartAt) return true;
+        if((s.participants?.length||0)<2 && s.waitingExpiresAt!=null && now>=s.waitingExpiresAt) return true;
+      }
+      if((s.status==="active"||s.status==="ready") && !s.paused && s.lastMeaningfulActivityAt!=null){
+        const elapsed=now-s.lastMeaningfulActivityAt;
+        if(elapsed>=OPEN_ROOM_INACTIVITY_PAUSE_MS) return true;
+        if(s.inactivityWarningAt==null && elapsed>=OPEN_ROOM_INACTIVITY_WARN_MS) return true;
+      }
+    }
+    return false;
   }
   tickRoom(roomId: string, now = Date.now()): void {
     const state = this.rooms.get(roomId.toUpperCase());
     if (!state) return;
+    if (state.settings.isOpenMatchmaking && state.status !== "complete") {
+      if (state.disbandAt != null && now >= state.disbandAt) {
+        const anyConnected = (state.participants || []).some((p) => p.connected);
+        if (!anyConnected) {
+          this.disbandRoom(state.roomId, "All managers disconnected after grace period.");
+          return;
+        }
+        state.disbandAt = null;
+        state.allDisconnectedAt = null;
+      }
+      if (state.status === "waiting") {
+        const humanCount = state.participants?.length || 0;
+        if (humanCount >= 2 && state.autoStartAt != null && now >= state.autoStartAt) {
+          this.start(state.roomId, SYSTEM_ACTOR);
+          return;
+        }
+        if (humanCount < 2 && state.waitingExpiresAt != null && now >= state.waitingExpiresAt) {
+          this.disbandRoom(state.roomId, "Not enough human managers joined within 120 seconds.");
+          return;
+        }
+      }
+      if ((state.status === "active" || state.status === "ready") && !state.paused && state.lastMeaningfulActivityAt != null) {
+        const elapsed = now - state.lastMeaningfulActivityAt;
+        if (elapsed >= OPEN_ROOM_INACTIVITY_PAUSE_MS) {
+          state.paused = true;
+          state.pausedReason = "inactivity";
+          state.pausedRemainingMs = state.currentAuction ? Math.max(2000, state.currentAuction.deadlineAt - now) : null;
+          state.inactivityPauseAt = null;
+          this.addEvent(state.roomId, "AUCTION_PAUSED", "Auction paused after 3 minutes of inactivity.");
+          this.publishLotDelta(state.roomId);
+          this.emitAudit(state.roomId, "AUCTION_PAUSED", "system", { reason: "inactivity" }, true);
+          return;
+        }
+        if (state.inactivityWarningAt == null && elapsed >= OPEN_ROOM_INACTIVITY_WARN_MS) {
+          state.inactivityWarningAt = now;
+          state.inactivityPauseAt = state.lastMeaningfulActivityAt + OPEN_ROOM_INACTIVITY_PAUSE_MS;
+          this.addEvent(
+            state.roomId,
+            "INACTIVITY_WARNING",
+            "Room inactive for 2 minutes. Auction will pause in 1 minute unless a bid or host action occurs.",
+          );
+          this.publishLotDelta(state.roomId);
+        }
+      }
+    }
     if (state.status === "active" && !state.paused && state.currentAuction) {
       if (now >= state.currentAuction.deadlineAt) {
         this.finalizeCurrent(state.roomId);

@@ -479,3 +479,56 @@
   .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-bid-banner .stage-timer-circle { width:50px; height:50px; flex-basis:50px; }
   .orbital-arena-card:not(:has(.density-compact,.density-dense)) .orbital-paddle-btn { height:44px; }
 }
+
+/* Visual cleanup: keep the auction lot louder than the decorative arena. */
+.orbital-arena-card {
+  border-radius: 18px;
+  box-shadow: 0 10px 30px rgba(20, 35, 67, 0.08);
+}
+[data-theme="light"] .orbital-arena-card {
+  background: radial-gradient(ellipse 70% 62% at 50% 48%, #f9fbff 0%, #eef3fb 72%, #e9eff8 100%);
+}
+.orbital-ring-halo {
+  border-width: 1px;
+  border-color: color-mix(in srgb, #e5a93c 24%, transparent);
+  box-shadow: none;
+}
+.orbital-ring-inner {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--forest) 10%, transparent);
+}
+.orbital-pod {
+  border-width: 1px;
+  box-shadow: 0 5px 14px rgba(11, 23, 54, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.orbital-pod:hover {
+  box-shadow: 0 8px 18px rgba(11, 23, 54, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+.orbital-desk-chairs { display: none; }
+.orbital-center-disc {
+  padding: 14px 16px;
+  gap: 10px;
+  border-radius: 18px;
+  box-shadow: 0 16px 34px rgba(20, 35, 67, 0.16);
+}
+[data-theme="light"] .orbital-center-disc {
+  box-shadow: 0 16px 34px rgba(29, 61, 141, 0.12);
+}
+.orbital-player-name-btn { font-size: 19px; }
+.orbital-bid-banner { padding: 10px 12px; }
+.orbital-cta-row .orbital-paddle-btn { min-height: 42px; border-radius: 11px; }
+
+@media (max-width: 1399px) and (min-width: 1200px) {
+  .orbital-center-disc { padding: 12px; }
+  .orbital-portrait-wrap .arena-portrait-frame { width: 72px; height: 80px; }
+}
+
+@media (max-width: 1199px) {
+  .orbital-center-disc { width: min(420px, 100%); }
+}
+
+@media (max-width: 560px) {
+  .orbital-center-disc { padding: 12px; gap: 9px; border-radius: 16px; }
+  .orbital-player-name-btn { font-size: 18px; }
+  .orbital-portrait-wrap .arena-portrait-frame { width: 72px; height: 80px; }
+}

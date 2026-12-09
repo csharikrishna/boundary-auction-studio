@@ -28,6 +28,11 @@ export interface CacheClient {
   isRevoked(tokenId: string): Promise<boolean>;
   readRevocationStatus?(tokenId: string): Promise<"revoked" | "ready" | "uninitialized">;
   restoreRevocationIndex?(owner: string, rows: Array<{ tokenId: string; ttlSeconds: number }>): Promise<boolean>;
+  registerOpenRoom?(roomId: string): Promise<void>;
+  unregisterOpenRoom?(roomId: string): Promise<void>;
+  listOpenRoomIds?(): Promise<string[]>;
+  markRoomDisbanded?(roomId: string, ttlSeconds?: number): Promise<void>;
+  isRoomDisbanded?(roomId: string): Promise<boolean>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -54,12 +59,15 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     for (const [key, value] of localLocks) if (value.until <= now) localLocks.delete(key);
     for (const [key, value] of windows) if (value.until <= now) windows.delete(key);
     for (const [key, expiry] of localRevoked) if (expiry <= now) localRevoked.delete(key);
+    for (const [key, expiry] of localDisbanded) if (expiry <= now) localDisbanded.delete(key);
   };
   const windows = new Map<string, {count:number; until:number}>();
   const localLocks = new Map<string, { owner: string; until: number }>();
   const pendingTrades=new Map<string,string>();
   const ownsLocalLock=(key:string,owner:string)=>{const l=localLocks.get(key);return !!l&&l.owner===owner&&l.until>Date.now();};
   const localRevoked = new Map<string, number>();
+  const localOpenRooms = new Set<string>();
+  const localDisbanded = new Map<string, number>();
   const localBus = new EventEmitter();
   localBus.setMaxListeners(100);
 
@@ -170,6 +178,22 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       },
       async markRevoked(tokenId, ttlSeconds) { localMarkRevoked(tokenId, ttlSeconds); },
       async isRevoked(tokenId) { return localIsRevoked(tokenId); },
+      async registerOpenRoom(roomId) { localOpenRooms.add(roomId.trim().toUpperCase()); },
+      async unregisterOpenRoom(roomId) { localOpenRooms.delete(roomId.trim().toUpperCase()); },
+      async listOpenRoomIds() { return [...localOpenRooms]; },
+      async markRoomDisbanded(roomId, ttlSeconds = 86400) {
+        const id = roomId.trim().toUpperCase();
+        localOpenRooms.delete(id);
+        memDelete(`boundary:room:${id}`);
+        localDisbanded.set(id, Date.now() + Math.max(60, ttlSeconds) * 1000);
+      },
+      async isRoomDisbanded(roomId) {
+        const id = roomId.trim().toUpperCase();
+        const exp = localDisbanded.get(id);
+        if (!exp) return false;
+        if (exp <= Date.now()) { localDisbanded.delete(id); return false; }
+        return true;
+      },
       async ping() {
         return true;
       },
@@ -182,6 +206,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         localLocks.clear();
         pendingTrades.clear();
         localRevoked.clear();
+        localOpenRooms.clear();
+        localDisbanded.clear();
         localBus.removeAllListeners();
       },
     };
@@ -410,6 +436,60 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       }
       return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],'1'); return 1",
         2, lock, "boundary:revocation-index:v1", owner)) === 1;
+    },
+    async registerOpenRoom(roomId) {
+      const id = roomId.trim().toUpperCase();
+      localOpenRooms.add(id);
+      if (ready && client.status === "ready") {
+        try { await client.sadd("boundary:open_rooms", id); } catch {}
+      }
+    },
+    async unregisterOpenRoom(roomId) {
+      const id = roomId.trim().toUpperCase();
+      localOpenRooms.delete(id);
+      if (ready && client.status === "ready") {
+        try { await client.srem("boundary:open_rooms", id); } catch {}
+      }
+    },
+    async listOpenRoomIds() {
+      if (ready && client.status === "ready") {
+        try { return await client.smembers("boundary:open_rooms"); } catch {}
+      }
+      return [...localOpenRooms];
+    },
+    async markRoomDisbanded(roomId, ttlSeconds = 86400) {
+      const id = roomId.trim().toUpperCase();
+      localOpenRooms.delete(id);
+      memDelete(`boundary:room:${id}`);
+      localDisbanded.set(id, Date.now() + Math.max(60, ttlSeconds) * 1000);
+      if (ready && client.status === "ready") {
+        try {
+          await client.multi()
+            .set(`boundary:disbanded:${id}`, "1", "EX", Math.max(60, Math.ceil(ttlSeconds)))
+            .del(`boundary:room:${id}`)
+            .srem("boundary:open_rooms", id)
+            .exec();
+        } catch {}
+      }
+    },
+    async isRoomDisbanded(roomId) {
+      const id = roomId.trim().toUpperCase();
+      const exp = localDisbanded.get(id);
+      if (exp) {
+        if (exp > Date.now()) return true;
+        localDisbanded.delete(id);
+      }
+      if (ready && client.status === "ready") {
+        try {
+          const hit = await client.get(`boundary:disbanded:${id}`);
+          if (hit) {
+            localDisbanded.set(id, Date.now() + 3600_000);
+            return true;
+          }
+          return false;
+        } catch {}
+      }
+      return false;
     },
     async ping() {
       if (!ready || client.status !== "ready") return false;

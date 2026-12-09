@@ -5,7 +5,7 @@ import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
 import {listSchema,updatePriceSchema,cancelSchema,buySchema,offerSchema,respondSchema,swapProposeSchema,swapRespondSchema} from "../auction/trading/schemas.js";
 
-type SocketAck = (res: { ok: boolean; error?: string; viewerSeatId?: string | null }) => void;
+type SocketAck = (res: { ok: boolean; error?: string; viewerSeatId?: string | null; disbanded?: boolean }) => void;
 
 export function registerSocketGateway(
   io: Server,
@@ -70,6 +70,15 @@ export function registerSocketGateway(
       if (onBroadcastBytes) onBroadcastBytes(Buffer.byteLength(JSON.stringify(message)) * count);
     }
     if (coordinator) void coordinator.publishFanout("chat", roomId, message);
+  });
+
+  engine.on("disbanded", (roomId: string, payload: unknown) => {
+    const count = roomCount(roomId);
+    if (count > 0) {
+      io.to(roomId).emit("room:disbanded", payload);
+      if (onBroadcastBytes) onBroadcastBytes(Buffer.byteLength(JSON.stringify(payload)) * count);
+    }
+    if (coordinator) void coordinator.publishFanout("disbanded", roomId, payload);
   });
 
   const presence = new Map<string, Set<string>>();
@@ -158,6 +167,12 @@ export function registerSocketGateway(
       try {
         if (restoreRoom && !engine.hasRoom(roomId)) {
           await restoreRoom(roomId);
+        }
+        if (!engine.hasRoom(roomId) && coordinator && (await coordinator.isRoomDisbanded(roomId))) {
+          const msg = "This open room was disbanded.";
+          socket.emit("room:disbanded", { roomId, reason: msg, at: Date.now() });
+          ack?.({ ok: false, error: msg, disbanded: true });
+          return;
         }
         const participantId = rawPid && coordinator && (await coordinator.isTokenRevoked(rawPid)) ? "" : rawPid;
         if (rawPid && !participantId) {
