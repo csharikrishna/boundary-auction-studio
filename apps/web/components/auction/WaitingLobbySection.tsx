@@ -115,8 +115,10 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
         </div>
       )}
 
-      {!myParticipant && room.status !== "complete" && (
-        <section className={`arena-card join-gate-card ${showSpectatorBar ? "spectator-compact" : ""}`}>
+      {!myParticipant && room.status !== "complete" && (() => {
+        const isLiveModal = isLiveVisitor && !showSpectatorBar;
+        const gateCard = (
+        <section className={`arena-card join-gate-card ${showSpectatorBar ? "spectator-compact" : ""} ${isLiveModal ? "live-entry-modal wide" : ""}`}>
           {showSpectatorBar ? (
             <div className="spectator-broadcast-bar">
               <div className="spectator-status">
@@ -136,7 +138,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
             <>
               <div className="join-gate-head">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <h2>{isLiveVisitor ? "Pick an Available Franchise" : "Choose Your Franchise Table"}</h2>
+                  <h2 id={isLiveModal ? "live-join-title" : undefined}>{isLiveVisitor ? "Pick an Available Franchise" : "Choose Your Franchise Table"}</h2>
                   {isLiveVisitor && (
                     <button type="button" className="secondary-button" onClick={() => chooseEntryMode("spectate")}>
                       <Eye size={13} /> Spectate Instead
@@ -204,7 +206,13 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
             </>
           )}
         </section>
-      )}
+        );
+        return isLiveModal ? (
+          <div className="live-entry-backdrop" role="dialog" aria-modal="true" aria-labelledby="live-join-title">
+            {gateCard}
+          </div>
+        ) : gateCard;
+      })()}
 
       {room.status === "waiting" && (
         <section className="arena-card waiting-room-card">
