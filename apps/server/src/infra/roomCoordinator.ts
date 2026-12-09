@@ -312,18 +312,23 @@ export class RoomCoordinator {
         const snapshot=prepared.snapshot;
         const durable=this.deps.supabase.enabled&&!snapshot.state.settings.isTestRoom&&id!=="TEST";
         let dbCommitted=false;
+        let rejectedAndReleased=false;
         try{
           if(durable){
             if(!this.deps.supabase.commitTradeSnapshot||!this.deps.cache.markPendingTrade||!this.deps.cache.clearPendingTrade||!this.deps.cache.getPendingTrade)throw new Error("Trade storage contract unavailable.");
             if(!await this.deps.cache.markPendingTrade(id,lockKey,lockToken,snapshot))throw new Error("Shared trade reservation failed.");
             try{
               dbCommitted=await this.deps.supabase.commitTradeSnapshot(id,prepared.beforeVersion,snapshot);
-              if(!dbCommitted)throw new Error("Trade snapshot rejected by storage.");
+
             }catch(error){
               // A lost HTTP reply may conceal a successful commit. Check the exact stored snapshot.
               const stored=await this.deps.supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id).catch(()=>null);
               dbCommitted=isDeepStrictEqual(stored,JSON.parse(JSON.stringify(snapshot)));
               if(!dbCommitted)throw error;
+            }
+            if (!dbCommitted) {
+              rejectedAndReleased = await this.deps.cache.clearPendingTrade(id, lockKey, lockToken);
+              throw new Error("Trade snapshot rejected by storage.");
             }
           }
           if(this.deps.cache.commitRoomSnapshot){if(!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`,lockKey,lockToken,snapshot,6*3600))throw new Error("Shared trade confirmation failed.");}
@@ -332,6 +337,7 @@ export class RoomCoordinator {
           if(durable&&!await this.deps.cache.clearPendingTrade!(id,lockKey,lockToken))throw new Error("Shared trade completion acknowledgement failed.");
           return prepared.result;
         }catch(error){
+          if(rejectedAndReleased)throw new Error("Trade rejected by storage. Refresh the room before retrying.");
           if(!durable)this.blockedTradeRooms.add(id);
           // A durable candidate remains in the shared barrier until recovery verifies it.
           // Do not publish merely staged state on an ambiguous failure.

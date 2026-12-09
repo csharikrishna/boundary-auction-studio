@@ -196,6 +196,9 @@ export type RoomParticipant = {
 };
 
 export type ChatMessage = {
+  roomId?: string;
+  roomVersion?: number;
+  roomPoolVersion?: number;
   id: string;
   senderId: string;
   senderName: string;
@@ -303,6 +306,9 @@ export type RoomPoolResponse = {
 };
 
 export type BidTickDelta = {
+  lastMeaningfulActivityAt?: number | null;
+  inactivityWarningAt?: number | null;
+  inactivityPauseAt?: number | null;
   auctionBidCounts?:Record<string,number>;
   roomId: string;
   version: number;
@@ -329,6 +335,7 @@ export type PresenceDelta = {
 };
 
 export type LotStateDelta = {
+  lastMeaningfulActivityAt?: number | null;
   roomId: string;
   version: number;
   poolVersion: number;
@@ -336,6 +343,10 @@ export type LotStateDelta = {
   status: RoomState["status"];
   paused: boolean;
   pausedRemainingMs: number | null;
+  pausedReason?: PausedReason;
+  inactivityWarningAt?: number | null;
+  inactivityPauseAt?: number | null;
+  disbandAt?: number | null;
   readyAdvanceAt: number | null;
   currentPlayerIndex: number;
   currentAuction: CurrentAuction | null;

@@ -181,20 +181,14 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     },
     async commitTradeSnapshot(roomId,expectedVersion,snapshot){
       const response=await checkedFetch(restRoot+'/rpc/commit_trade_snapshot',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:roomId,p_expected_version:expectedVersion,p_snapshot:snapshot})});
-      return (await response.json())===true;
+      const outcome = await response.json();
+      if (typeof outcome !== "boolean") throw new Error("Unrecognized trade storage outcome.");
+      return outcome;
     },
     async saveRoomSnapshot(roomId, snapshot, status) {
       const retentionDays = Math.max(7,Math.min(30,Number(process.env.AUCTION_ARCHIVE_RETENTION_DAYS)||14));
-      // Legacy RPC remains the default until migration 007 and recovery verification
-      // have been completed in the target environment.
-      if (!compactEnabled) {
-        const response = await checkedFetch(restRoot + "/rpc/save_auction_snapshot", {
-          method: "POST", headers: headers(), body: JSON.stringify({ p_room_id: roomId, p_status: status, p_snapshot: snapshot, p_retention_days: retentionDays })
-        });
-        await response.body?.cancel();
-        return;
-      }
-      const next = status === "active" ? describeBidCheckpoint(snapshot) : null;
+      // Checked full writes are mandatory; only compact checkpoints are optional.
+      const next = compactEnabled && status === "active" ? describeBidCheckpoint(snapshot) : null;
       const base = bidBaselines.get(roomId);
       if (base && canCompactBidCheckpoint(base, next)) {
         try {

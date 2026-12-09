@@ -622,12 +622,13 @@ export class AuctionEngine extends EventEmitter {
     const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
     const publicMsg = appendUserChatMessage(state, participantId, message, (raw) => this.getSeatId(raw));
+    this.publication.publish(id, false, true);
+    Object.assign(publicMsg, { roomId: id, roomVersion: state.version, roomPoolVersion: state.poolVersion });
     if (this.mutation.general?.roomId === id) {
       this.mutation.general.chats.push({ roomId: id, msg: publicMsg });
     } else {
       this.emit("chat", id, publicMsg);
     }
-    this.publication.publish(id, false, true);
     this.publication.emitAudit(id, "CHAT_SENT", this.getSeatId(participantId), { msg: publicMsg }, false);
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);
   }
