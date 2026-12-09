@@ -817,7 +817,7 @@ export class AuctionEngine extends EventEmitter {
   needsTick(roomId:string,now=Date.now()):boolean {
     const s=this.rooms.get(roomId.toUpperCase());
     if(!s) return false;
-    if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||s.settings.aiBotsEnabled))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
+    if((s.status==="active"&&!s.paused&&s.currentAuction&&(now>=s.currentAuction.deadlineAt||(s.settings.aiBotsEnabled&&now>=(this.aiNextActionAt.get(s.roomId)??0))))||(s.status==="ready"&&s.readyAdvanceAt&&now>=s.readyAdvanceAt)) return true;
     if(s.settings.isOpenMatchmaking && s.status!=="complete"){
       if(s.disbandAt!=null && now>=s.disbandAt) return true;
       if(s.status==="waiting"){
