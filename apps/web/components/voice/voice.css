@@ -35,3 +35,5 @@
 .boundary-voice{display:inline-flex;align-items:center;gap:4px}.boundary-voice-quick{display:flex;gap:4px}.boundary-voice-quick button{padding:0 6px;min-width:30px}.boundary-voice-quick button[aria-pressed=true]{color:#16885e;border-color:#16885e}.boundary-voice-quick button[aria-pressed=false]{color:#d75050}
 @media(max-width:420px){.boundary-voice-quick{gap:2px}.boundary-voice-quick button{min-width:27px;padding:0 4px}.boundary-voice{gap:2px}}
 .orbital-pod.voice-speaking{box-shadow:0 0 0 2px #24ae78,0 0 14px #24ae7844!important}
+.boundary-voice-wave{display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 2px}
+.boundary-voice-wave span{width:3px;height:3px;border-radius:999px;background:#24ae78;opacity:.45;transition:height 80ms ease,opacity 80ms ease}

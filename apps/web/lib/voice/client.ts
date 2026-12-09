@@ -87,6 +87,7 @@ export class VoiceClient {
   constructor(private room: string, private credential: string, private changed: (state: VoiceState)=>void) {}
   getInput() { return this.input; }
   getOutput() { return this.output; }
+  getCaptureStream() { return this.capture; }
   private persistPrefs() {
     savePrefs({ input: this.input, output: this.output, ptt: this.state.ptt, muted: this.state.muted, volumes: this.state.volumes });
   }

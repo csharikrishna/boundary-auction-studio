@@ -41,6 +41,55 @@ function rttQuality(diagnostics: string): string {
   return " · Poor";
 }
 
+function MicWave({ stream }: { stream: MediaStream | null }) {
+  const bars = useRef<Array<HTMLSpanElement | null>>([]);
+  useEffect(() => {
+    if (!stream || typeof AudioContext === "undefined") return;
+    let raf = 0, closed = false;
+    let ctx: AudioContext | null = null;
+    try {
+      ctx = new AudioContext();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.fftSize);
+      const weights = [0.55, 1, 0.8, 0.45];
+      let last = 0;
+      const tick = (now: number) => {
+        if (closed) return;
+        raf = requestAnimationFrame(tick);
+        if (now - last < 60 || document.hidden) return;
+        last = now;
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+          const v = (data[i] - 128) / 128;
+          sum += v * v;
+        }
+        const level = Math.min(1, Math.sqrt(sum / data.length) * 6);
+        bars.current.forEach((el, idx) => {
+          if (!el) return;
+          const h = Math.max(3, Math.round(3 + level * 13 * weights[idx]));
+          el.style.height = h + "px";
+          el.style.opacity = level > 0.08 ? "1" : "0.45";
+        });
+      };
+      raf = requestAnimationFrame(tick);
+    } catch { /* ignore unsupported audio context */ }
+    return () => {
+      closed = true;
+      cancelAnimationFrame(raf);
+      void ctx?.close().catch(() => undefined);
+    };
+  }, [stream]);
+  return (
+    <span className="boundary-voice-wave" aria-hidden="true">
+      {[0, 1, 2, 3].map(i => <span key={i} ref={el => { bars.current[i] = el; }} />)}
+    </span>
+  );
+}
+
 export function VoiceControls(){
   const voice=useContext(VoiceContext);
   const [open,setOpen]=useState(false);
@@ -95,7 +144,8 @@ export function VoiceControls(){
       <div className="boundary-voice-roster">{state?.members.map(m=>{
         const you=m.id===state.self,muted=client.isMuted(m.id);
         return <div className="boundary-voice-person" key={m.id}><div className="boundary-voice-avatar">{m.team||"S"}</div><div className="boundary-voice-name"><strong>{m.name}{you?" (you)":""}</strong><small>{m.blocked?"Host muted":state.speaking.includes(m.id)?"Speaking":m.publishing?"Mic on":m.seat?"Mic off":"Listening"}</small></div>
-        {state.speaking.includes(m.id)&&<AudioLines size={14}/>}
+        {you&&state.mic&&<MicWave stream={client.getCaptureStream()} />}
+        {!you&&state.speaking.includes(m.id)&&<AudioLines size={14}/>}
         {!you&&<button type="button" aria-label={muted?"Unmute "+m.name:"Mute "+m.name} aria-pressed={muted} onClick={()=>client.toggleMute(m.id)}>{muted?<VolumeX size={15}/>:<Volume2 size={15}/>}</button>}
         {!you&&m.seat&&manager&&<details><summary aria-label={"Options for "+m.name}>⋯</summary><div className="boundary-voice-options"><button type="button" onClick={e=>{closeMenu(e);void client.command("invite",{target:m.id});}}>Private call</button><label>Volume <input aria-label={"Volume for "+m.name} type="range" min="0" max="1" step=".05" value={client.getVolume(m.id)} onChange={e=>client.volume(m.id,Number(e.target.value))}/></label>{host&&<><button type="button" onClick={e=>{closeMenu(e);void client.command("moderate",{target:m.id,mode:m.blocked?"allow":"mute"});}}>{m.blocked?"Allow mic":"Host mute"}</button><button type="button" onClick={e=>{closeMenu(e);void client.command("moderate",{target:m.id,mode:"kick"});}}>Remove from voice</button></>}</div></details>}
         </div>;
