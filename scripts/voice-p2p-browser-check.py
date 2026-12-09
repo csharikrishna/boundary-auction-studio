@@ -54,13 +54,16 @@ with sync_playwright() as p:
     host.wait_for_function(packet_check,timeout=45000)
     peer.wait_for_function(packet_check,timeout=45000)
     for page in (host,peer):
-        page.wait_for_function("window.__voicePCs.filter(pc=>pc.connectionState==='connected').length===1",timeout=20000)
+        page.wait_for_function("() => window.__voicePCs.filter(pc=>pc.connectionState==='connected').length===1",timeout=20000)
+    for page in (host,peer):
+        page.wait_for_function(packet_check,timeout=20000)
+    print("Actual two-way RTP verified in Chromium.")
     host.screenshot(path=str(out/"direct-voice-two-way.png"))
     peer.get_by_role("button",name="Turn voice speaker off",exact=True).click()
     peer.wait_for_function("""() => [...document.querySelectorAll('audio')].filter(a=>a.srcObject instanceof MediaStream).every(a=>a.muted)""",timeout=10000)
     host.get_by_role("button",name="Turn microphone off",exact=True).click()
     peer.get_by_role("button",name="Turn microphone off",exact=True).click()
     for page in (host,peer):
-        page.wait_for_function("window.__voicePCs.every(pc=>pc.connectionState==='closed')",timeout=20000)
+        page.wait_for_function("() => window.__voicePCs.every(pc=>pc.connectionState==='closed')",timeout=20000)
     print("Direct WebRTC: real browser RTP received in both directions; one active PC per client; mic-off closes media.")
     browser.close()
