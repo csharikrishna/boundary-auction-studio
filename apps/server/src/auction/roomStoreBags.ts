@@ -2,7 +2,6 @@ import { createHash, randomInt } from "node:crypto";
 import type { Player, Purchase, RoomState } from "../types.js";
 import type { PersistedRoomSnapshot, PreparedGeneral } from "./engineTypes.js";
 import { buildQueue } from "./rules.js";
-import { reconcileOpenLobby } from "./participantLifecycle.js";
 
 export interface RoomMapSet {
   rooms: Map<string, RoomState>;
@@ -202,7 +201,7 @@ export function storeNewRoomInMaps(
 export function applySnapshotToMaps(
   maps: RoomMapSet,
   snapshotData: PersistedRoomSnapshot,
-  isColdRestore: boolean,
+  _isColdRestore: boolean,
   defaultPlayers: Player[],
   enrichPlayer: (player: Player) => Player,
 ): string {
@@ -219,17 +218,6 @@ export function applySnapshotToMaps(
   maps.aiStepStartedAt.delete(id);
   if (snapshotData.passcodeHash) maps.roomPasscodes.set(id, snapshotData.passcodeHash);
   state.queueLength = state.status === "complete" && snapshotData.queue?.length === 0 ? state.queueLength : queue.length;
-  if (isColdRestore) {
-    if (state.status === "active" && !state.paused && state.currentAuction) {
-      state.currentAuction.deadlineAt = Math.max(Date.now() + 4000, state.currentAuction.deadlineAt || 0);
-    } else if (state.status === "ready" && (state.settings.autoAdvanceSeconds || 0) > 0) {
-      state.readyAdvanceAt = Date.now() + (state.settings.autoAdvanceSeconds || 3) * 1000;
-    }
-    if (state.participants) {
-      for (const participant of state.participants) participant.connected = false;
-    }
-    reconcileOpenLobby(state);
-  }
   if (state.settings.aiBotsEnabled && state.status === "active" && !state.paused && state.currentAuction?.status === "active") {
     const step = state.currentAuction.deadlineAt - state.settings.bidTimerSeconds * 1000;
     maps.aiStepStartedAt.set(id, step);

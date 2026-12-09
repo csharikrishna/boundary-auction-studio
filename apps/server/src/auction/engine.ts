@@ -315,6 +315,11 @@ export class AuctionEngine extends EventEmitter {
     return this.snapshots.export(roomId, opts);
   }
 
+  prepareRecoverySnapshot(snapshot: PersistedRoomSnapshot, events: RecoveryEvent[], cold: boolean, now = Date.now()): PersistedRoomSnapshot {
+    this.mutation.assertIdle();
+    return this.snapshots.prepareRecovery(snapshot, events, cold, now);
+  }
+
   hydrateRoomSnapshot(snapshotData: PersistedRoomSnapshot): void {
     this.mutation.assertIdle();
     this.snapshots.hydrate(snapshotData);

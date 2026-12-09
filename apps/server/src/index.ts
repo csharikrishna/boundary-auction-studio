@@ -192,29 +192,26 @@ async function restoreRoom(roomId: string): Promise<void> {
   if (engine.hasRoom(id)) return;
   if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
 
-  const task = (async () => {
-    if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) {
-      await cache.del("boundary:room:" + id);
-      return;
-    }
+  const task = coordinator.recoverMissingRoom(id, async () => {
+    if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) return null;
     // Independent reads: preserve newest-version selection and existing recovery
     // semantics, but do not make the DB wait for a cache round-trip.
     const [redisRead, dbRead] = await Promise.allSettled([
-      dirty.has(id) ? Promise.resolve(dirty.get(id)!) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
+      cache.getSharedJson ? cache.getSharedJson<PersistedRoomSnapshot>("boundary:room:" + id) : cache.getJson<PersistedRoomSnapshot>("boundary:room:" + id),
       supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id),
     ]);
     if (redisRead.status === "rejected") throw redisRead.reason;
-    const fromRedis = dirty.get(id) ?? redisRead.value;
+    const fromRedis = redisRead.value;
     const fromSupabase = dbRead.status === "fulfilled" ? dbRead.value : null;
     if (dbRead.status === "rejected") {
       if (!fromRedis) throw dbRead.reason;
       console.error("Using cached room while database is unavailable:", id);
     }
-    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase){ if(dbRead.status==="rejected")throw dbRead.reason; await cache.del("boundary:room:"+id); return; }
-    if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.del("boundary:room:"+id);return;}
+    if(supabase.enabled && fromRedis?.state.status==="complete" && !fromSupabase && !fromRedis.state.settings.isTestRoom){ if(dbRead.status==="rejected")throw dbRead.reason; await cache.del("boundary:room:"+id); return null; }
+    if(supabase.enabled&&!fromSupabase && await supabase.isRoomExpired?.(id)) {await cache.markRoomDisbanded?.(id, OPEN_ROOM_TOMBSTONE_TTL_SECONDS);return null;}
     let latest = fromSupabase && (!fromRedis || (fromSupabase.state.version ?? 0) >= (fromRedis.state.version ?? 0)) ? fromSupabase : fromRedis;
     if (supabase.enabled && !latest) latest = await supabase.loadLatestCheckpoint?.<PersistedRoomSnapshot>(id) ?? null;
-    if (!latest) return;
+    if (!latest) return null;
     const trailing: Awaited<ReturnType<typeof supabase.loadRoomEvents<PersistedRoomSnapshot>>> = [];
     if (supabase.enabled && latest.state.status !== "complete") {
       let cursor = latest.state.version ?? 0;
@@ -227,21 +224,22 @@ async function restoreRoom(roomId: string): Promise<void> {
         cursor = next;
       }
     }
-    if (disbandedRooms.has(id) || await cache.isRoomDisbanded?.(id)) return;
-    if (engine.hasRoom(id)) return;
-    // No await between hydration and validated replay: no partial room is visible.
-    try {
-      engine.hydrateRoomSnapshot(latest);
-      const recovered = trailing.length > 0 && engine.replayRecoveryEvents(id, trailing);
-      if (supabase.enabled && (recovered || latest === fromRedis && (!fromSupabase || (latest.state.version ?? 0) > (fromSupabase.state.version ?? 0)))) {
-        const repaired = engine.exportRoomSnapshot(id, { omitDefaultQueue: true });
-        if (repaired) dirty.set(id, repaired);
-      }
-    } catch (error) {
-      engine.evictRoom(id);
-      throw error;
+    if (disbandedRooms.has(id) || await cache.isRoomDisbanded?.(id)) return null;
+    // An exact shared checkpoint must retain its original representation (and
+    // version). Only an isolated cold recovery may change lifecycle state.
+    if (latest === fromRedis && trailing.length === 0) return latest;
+    const candidate = engine.prepareRecoverySnapshot(latest, trailing, !fromRedis);
+    const durable = supabase.enabled && !candidate.state.settings.isTestRoom && id !== "TEST";
+    if (durable && (candidate.state.version ?? 0) > (fromSupabase?.state.version ?? 0)) {
+      await supabase.saveRoomSnapshot(id, candidate, candidate.state.status);
+      const confirmed = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
+      if (!confirmed || confirmed.state.version !== candidate.state.version) throw new Error("Recovery checkpoint superseded or unavailable.");
     }
-  })().finally(() => {
+    return candidate;
+  }).catch(async error => {
+    if (await cache.isRoomDisbanded?.(id)) return;
+    throw error;
+  }).finally(() => {
     restoreInFlight.delete(id);
   });
   restoreInFlight.set(id, task);

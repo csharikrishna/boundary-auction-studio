@@ -244,3 +244,17 @@ test("general presence and timer transitions retain a terminal recovery checkpoi
   assert.equal(replica.getState(room).version,prepared.snapshot.state.version);
   assert.equal(replica.getState(room).participants?.[0].connected,false);
 });
+
+test("cold recovery is staged, revisioned once, and never changes a live replica", () => {
+  const e=setup();
+  const snapshot=e.exportRoomSnapshot(room,{omitDefaultQueue:true})!;
+  const now=snapshot.state.currentAuction!.deadlineAt+1000;
+  const cold=e.prepareRecoverySnapshot(snapshot,[],true,now);
+  assert.equal(cold.state.version,snapshot.state.version!+1);
+  assert.equal(cold.state.participants?.[0].connected,false);
+  assert.equal(cold.state.currentAuction?.deadlineAt,now+4000);
+  assert.deepEqual(e.exportRoomSnapshot(room,{omitDefaultQueue:true}),snapshot);
+  const replica=e.prepareRecoverySnapshot(snapshot,[],false,now);
+  assert.equal(replica.state.version,snapshot.state.version);
+  assert.equal(replica.state.currentAuction?.deadlineAt,snapshot.state.currentAuction?.deadlineAt);
+});

@@ -215,6 +215,10 @@ export class RoomCoordinator {
     return this.withRoomMutation(roomId, read, { authorize, readOnly: true });
   }
 
+  async recoverMissingRoom(roomId: string, load: () => Promise<PersistedRoomSnapshot | null>): Promise<void> {
+    return this.withRoomMutation(roomId, () => {}, { readOnly: true, recover: load });
+  }
+
   async withTradeMutation<T>(roomId:string,fn:()=>T,authorize?:()=>Promise<void>):Promise<T>{
     return this.withRoomMutation(roomId,fn,{trade:true,authorize});
   }
@@ -222,7 +226,7 @@ export class RoomCoordinator {
   async withRoomMutation<T>(
     roomId: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; recover?:()=>Promise<PersistedRoomSnapshot|null>; authorize?:()=>Promise<void> },
   ): Promise<T> {
     if(!opts?.readOnly && this.deps.canMutate && !this.deps.canMutate()) throw new Error("Storage backlog; mutations temporarily unavailable.");
     if(this.deps.cache.mode==="redis"&&!this.deps.cache.isConnected())throw new Error("Shared coordination unavailable; retry shortly.");
@@ -254,7 +258,7 @@ export class RoomCoordinator {
   private async runLockedMutation<T>(
     id: string,
     fn: () => Promise<T> | T,
-    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; authorize?:()=>Promise<void> },
+    opts?: { skipPreRead?: boolean; trade?:boolean; bid?:boolean; readOnly?:boolean; recover?:()=>Promise<PersistedRoomSnapshot|null>; authorize?:()=>Promise<void> },
   ): Promise<T> {
     const lockKey = `boundary:lock:${id}`;
     const lockToken = `${this.instanceId}:${randomUUID()}`;
@@ -305,6 +309,18 @@ export class RoomCoordinator {
         if (!await this.deps.cache.clearPendingTrade?.(id, lockKey, lockToken)) throw new Error("Shared trade recovery acknowledgement failed.");
         if (accepted) this.deps.engine.emit("update", id, this.deps.engine.getState(id));
         else throw new Error("Pending trade rejected by storage. Refresh the room before retrying.");
+      }
+      if (opts?.recover) {
+        if (this.deps.engine.hasRoom(id)) return fn();
+        const candidate = await opts.recover();
+        if (candidate) {
+          const ttl = candidate.state.settings.isTestRoom ? 3600 : candidate.state.status === "complete" ? 1200 : 6*3600;
+          if (this.deps.cache.commitRoomSnapshot) {
+            if (!await this.deps.cache.commitRoomSnapshot(`boundary:room:${id}`, lockKey, lockToken, candidate, ttl)) throw new Error("Recovery snapshot fence rejected; retry.");
+          } else await this.deps.cache.setJson(`boundary:room:${id}`, candidate, ttl);
+          this.deps.engine.replaceRoomSnapshot(candidate);
+        }
+        return fn();
       }
       if (!opts?.skipPreRead) {
         const key=`boundary:room:${id}`;
