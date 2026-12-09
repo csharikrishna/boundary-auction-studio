@@ -1,3 +1,35 @@
+# Card-free direct voice mode (default)
+
+The existing SFU transport remains optional. When voice is enabled and VOICE_MODE=p2p (the default), no media provider signup, credit card, PayPal, paid relay or SFU API key is required. The server authorizes and forwards SDP only; audio travels directly between browsers using WebRTC and public Cloudflare STUN. STUN discovers network addresses, it does not forward media. No fallback transports audio through Render. No Supabase migration or new dependency is needed.
+
+## Setup
+Render:
+- ENABLE_BOUNDARY_VOICE=true
+- VOICE_SINGLE_INSTANCE=true (existing Redis singleton lease required)
+- VOICE_MODE=p2p
+- Existing REDIS_URL remains required.
+
+Vercel: NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE=true (rebuild). Deploy compatible frontend and backend. Voice flags remain false by default. No CF_SFU_* or CF_TURN_* variables are needed for P2P. Explicit VOICE_MODE=sfu is required to use the previous provider. Do not enable a paid media service.
+
+## Direct media and resource trade-offs
+
+One bidirectional PeerConnection per active pair; no idle pairs, no spectator-to-spectator pairs. The server computes authorized directions based on room/channel, microphone permission and explicit listener preferences. It allocates random pair IDs, selects a deterministic offerer, validates audio-only SDP and allowed direction, and relays each offer and answer only to the authorized peer. ICE candidates are included in the gathered SDP, so no continuous candidate broadcast. Pair replacement invalidates old signaling; one bounded retry is allowed after failure. Changing direction may recreate a connection; this prioritizes isolation over seamless renegotiation. The client stops capture on leave, channel switch, revocation/disconnect or host mute, and closes obsolete peer links. Push-to-talk changes track enabled state without renegotiation. Muting a remote participant or turning off the speaker removes that receiving direction; sending can continue if authorized.
+
+10 managers, one active microphone and nine listeners: 9 pair links (18 endpoints). All ten publishing and listening: 45 pair links (90 endpoints). A speaker with nine listeners at a requested 32 kbps codec rate uploads roughly 288 kbps of audio payload, plus protocol overhead. With 16 members, at most 120 pairs (240 endpoints), although spectator-only pairs are excluded. The SFU remains more efficient for large groups. Capacity is a configured bound, not a verified performance guarantee. A 3-hour session limit, per-socket signaling limits, room/process membership caps and Redis lease still apply; no SFU monthly participant quota is consumed. Render still handles SDP, presence and other control traffic; monitor its existing quota. Public STUN availability is third-party dependent; no guarantee of free forever or universal availability.
+
+STUN-only cannot traverse every NAT/firewall, especially restrictive corporate or mobile networks. Failed peers are reported individually, without interrupting gameplay. Try a different network; no paid TURN is configured. Direct WebRTC may expose network IP addresses to other callers; the join UI discloses this. WebRTC encrypts media in transit but peer-to-peer moderation depends on cooperating clients: the server can revoke signaling/grants and honest clients close connections, not forcibly terminate media between malicious modified clients. Do not promise server-enforced media cutoff in direct mode. Use an SFU if strict server-controlled revocation is necessary.
+
+## Release checks
+- Real Socket.IO integration and directional signaling validation; no SFU calls/usage quota in direct mode.
+- Chromium two-way RTP smoke with synthetic microphones, real Redis and no media credentials, verifying connected peer counts and mic-off teardown.
+- Multi-device/mobile networks, actual 10-manager performance, NAT compatibility, mute/private-channel transitions, lease loss and auction continuity remain release gates. No live public service activation or billing is performed by CI.
+
+References: https://developers.cloudflare.com/realtime/turn/faq/ and https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API/Protocols .
+
+---
+
+# Optional Cloudflare SFU mode (previous implementation)
+
 # Boundary Voice Engine
 
 ## Design and safety
@@ -13,12 +45,14 @@ Voice is currently single-instance only. The in-memory membership, channel, mode
 1. Create a Cloudflare Realtime SFU application and a TURN key in the Cloudflare dashboard. Review account activation, current allowance and overage pricing.
 2. On Render, configure **server-only** environment variables:
    - ENABLE_BOUNDARY_VOICE=true
+   - VOICE_MODE=sfu
    - VOICE_SINGLE_INSTANCE=true (only for a verified single-replica deployment)
    - CF_SFU_APP_ID
    - CF_SFU_APP_SECRET
    - CF_TURN_KEY_ID and CF_TURN_KEY_SECRET (optional but recommended for restrictive networks)
    - VOICE_MAX_MONTHLY_JOINS=300 (range 1–400)
-3. On Vercel configure NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE=true and rebuild. Keep the existing API/socket origins. Never prefix provider secrets with NEXT_PUBLIC.
+3. On Vercel configure NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE=true
+   - VOICE_MODE=sfu and rebuild. Keep the existing API/socket origins. Never prefix provider secrets with NEXT_PUBLIC.
 4. Use HTTPS except localhost, with microphone permission and supported WebRTC browser. TURN credentials are short-lived, explicitly revoked at departure when possible, and issued to authenticated managers only; spectators without relay support may be unable to connect on restricted networks.
 5. To disable: switch ENABLE_BOUNDARY_VOICE=false and redeploy backend, then remove the Vercel public flag and redeploy. No migrations or changes to auction records are needed. The default configuration is off.
 
