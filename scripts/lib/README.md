@@ -5,7 +5,7 @@
 
 Reusable offline script utilities.
 
-image-ranking.mjs handles image candidates; player-evidence.mjs handles evidence preparation. Keep deterministic logic independently testable.
+architecture-check.mjs defines source classification and physical-line checks; image-ranking.mjs handles image candidates; player-evidence.mjs handles evidence preparation. Keep deterministic logic independently testable.
 
 See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instructions](../../AGENTS.md).
 
@@ -13,6 +13,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 ## Direct module inventory
 
 <!-- module-inventory:begin -->
+- architecture-check.mjs
 - image-ranking.mjs
 - player-evidence.mjs
 <!-- module-inventory:end -->

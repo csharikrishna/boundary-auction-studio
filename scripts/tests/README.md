@@ -5,7 +5,7 @@
 
 Script and database regression fixtures.
 
-Node tests cover edge, image, layout and evidence utilities; archive-retention.sql is a database fixture. Release integration owns migration execution.
+Node tests cover architecture checks, edge, image, layout and evidence utilities; archive-retention.sql is a database fixture. Release integration owns migration execution.
 
 See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instructions](../../AGENTS.md).
 
@@ -13,6 +13,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 ## Direct module inventory
 
 <!-- module-inventory:begin -->
+- architecture.test.mjs
 - archive-retention.sql
 - edge-worker.test.mjs
 - image-ranking.test.mjs

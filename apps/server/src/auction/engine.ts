@@ -3,13 +3,10 @@ import { EnginePublication } from "./enginePublication.js";
 import { SYSTEM_ACTOR, type AuctionActor } from "./actor.js";
 import { EventEmitter } from "node:events";
 import type {
-  AuctionEvent,
   AuctionSnapshot,
   BidTickDelta,
-  LotStateDelta,
   Player,
   PlayerPrimaryImage,
-  PresenceDelta,
   Purchase,
   RoomPoolResponse,
   RoomSettings,
@@ -844,14 +841,16 @@ export class AuctionEngine extends EventEmitter {
   needsTick(roomId:string,now=Date.now()):boolean {
     return needsRoomTick(this.rooms.get(roomId.toUpperCase()),this.aiNextActionAt,now);
   }
-  tickRoom(roomId:string,now=Date.now()):void {
-    tickRoomState(this.rooms.get(roomId.toUpperCase()),now,{
-      disbandRoom:(id,reason)=>this.disbandRoom(id,reason), start:(id,actor)=>this.start(id,actor),
-      addEvent:(...args)=>this.publication.addEvent(...args), publishLotDelta:id=>this.publication.publishLotDelta(id),
-      emitAudit:(...args)=>this.publication.emitAudit(...args),
-      finalizeCurrent:id=>this.finalizeCurrent(id), maybePlaceAiBid:(state,at)=>this.aiScheduler.placeBid(state,at),
-      next:(id,actor)=>this.next(id,actor),
-    });
+  private readonly tickActions: Parameters<typeof tickRoomState>[2] = {
+    disbandRoom: (id, reason) => this.disbandRoom(id, reason), start: (id, actor) => this.start(id, actor),
+    addEvent: (...args) => this.publication.addEvent(...args), publishLotDelta: id => this.publication.publishLotDelta(id),
+    emitAudit: (...args) => this.publication.emitAudit(...args),
+    finalizeCurrent: id => this.finalizeCurrent(id), maybePlaceAiBid: (state, at) => this.aiScheduler.placeBid(state, at),
+    next: (id, actor) => this.next(id, actor),
+  };
+
+  tickRoom(roomId: string, now = Date.now()): void {
+    tickRoomState(this.rooms.get(roomId.toUpperCase()), now, this.tickActions);
   }
 
   tick(): void {

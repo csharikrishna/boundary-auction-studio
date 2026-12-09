@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
-import { resolve, dirname, posix } from "node:path";
+import { resolve, posix } from "node:path";
 
 const root=execFileSync("git",["rev-parse","--show-toplevel"],{encoding:"utf8"}).trim();
 const tracked=execFileSync("git",["ls-files","-z"],{cwd:root,encoding:"utf8"}).split("\0").filter(Boolean);
@@ -56,7 +56,7 @@ for(const [file,marker] of [[".env.example","root-env"],["apps/web/.env.example"
   if(actual!==keys.map(k=>"- "+k).join("\n"))errors.push("Stale environment inventory: "+file);
 }
 const pkg=JSON.parse(readFileSync(resolve(root,"package.json"),"utf8"));
-for(const name of ["verify:docs","verify:data","typecheck","test","test:load","build"]){
+for(const name of ["verify:docs","verify:architecture","verify:data","typecheck","test","test:load","build"]){
   if(!pkg.scripts?.[name])errors.push("Missing documented npm script: "+name);
 }
 if(errors.length){console.error(errors.join("\n"));process.exitCode=1;}

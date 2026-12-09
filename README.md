@@ -18,7 +18,7 @@ A real-time multiplayer IPL-style cricket franchise auction web application buil
 
 ## Start here
 
-For development and coding agents, read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and the [documentation index](docs/README.md). Module READMEs describe ownership and invariants. Run `npm run verify:docs` after documentation changes.
+For development and coding agents, read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and the [documentation index](docs/README.md). Module READMEs describe ownership and invariants. Run `npm run verify:docs` and `npm run verify:architecture` after changes. The architecture gate enforces a 1,000-physical-line maximum for tracked source files.
 
 Read these first:
 

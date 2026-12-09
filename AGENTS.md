@@ -34,7 +34,7 @@ Boundary is a real-time multiplayer auction game with cricket-specific gameplay 
 - AI policies and seeds remain private; no fake player rankings, price-as-skill proxies, hidden information or fixed franchise personalities.
 - Do not introduce paid services, credentials, database migrations, production activation or deployment without explicit authorization. Never commit secrets.
 - Preserve desktop/mobile parity, accessibility, theme consistency, public API compatibility and existing generated Next.js agent rules.
-- Refactor by responsibility and test boundaries, not arbitrary LOC caps. Keep generic modules independent of app-specific infrastructure.
+- Refactor by responsibility and test boundaries. Every tracked source file must be at most 1,000 physical lines (including blanks and comments); split cohesive modules instead of minifying or hiding code. Keep generic modules independent of app-specific infrastructure.
 
 ## Workflow
 Read nearest README/AGENTS.md and existing tests. Inspect current main and PR head, reproduce issues, make focused changes, update owning docs and tests. Prefer existing dependencies. Record actual measurements and limitations; never invent a passed check.
@@ -43,6 +43,7 @@ From repository root (Node 22, npm 10):
 ```sh
 npm ci
 npm run verify:docs
+npm run verify:architecture
 npm run verify:data
 npm run typecheck
 npm test
@@ -52,5 +53,5 @@ npm run build
 Both GitHub Actions workflows must pass on the exact release commit. Real device/network or provider checks are additional gates when relevant. Do not merge or deploy unless authorized.
 
 ## Documentation contract
-Every tracked meaningful directory needs a README; individual portrait directories are intentionally grouped. Scoped AGENTS.md adds only local rules. Update docs when interfaces, dependencies, commands, env or invariants change. Maintain the managed documentation inventory using the verifier; historical reports retain their original meaning.
+Every tracked meaningful directory needs a README; individual portrait directories are intentionally grouped. Scoped AGENTS.md adds only local rules. Update docs when interfaces, dependencies, commands, env or invariants change. Maintain the managed documentation inventory and source-length/import boundaries using the verifiers; historical reports retain their original meaning.
 <!-- boundary-docs:end -->

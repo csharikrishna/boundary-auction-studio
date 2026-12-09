@@ -18,7 +18,7 @@ This is an implementation overview, not a certification of the live deployment. 
 - P2P voice cannot guarantee connectivity through restrictive NAT/firewalls or forcibly terminate established malicious direct media. Verify actual device/network behavior before relying on it.
 - AI simulation results measure structural objectives and behavioral diversity, not empirical cricket win probability.
 - Free-tier provider quotas, data rights, production environment and deployment state require separate verification.
-- Source files are modularized by responsibility, not a universal line-count cap.
+- Source files are modularized by responsibility and must stay at or below 1,000 physical lines. `npm run verify:architecture` enforces the limit and direct portable-AI imports.
 
 ## Verification
 Run the commands in [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md), including `npm run verify:docs`, then verify both exact-head CI workflows. See [architecture](docs/ARCHITECTURE.md), [AI](docs/ADAPTIVE-AUCTION-INTELLIGENCE.md), [voice](docs/VOICE-ENGINE.md), [trading](docs/TRADING-SYSTEM.md) and [documentation index](docs/README.md).
