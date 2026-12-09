@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import {readFile} from "node:fs/promises";
+const source=await readFile(new URL("../../apps/web/public/sw.js",import.meta.url),"utf8");
+const image="/player-images/player/custom-abcdef1234.webp";
+function fixture(network) {
+  const callbacks={},stored=new Map();let calls=0;
+  const key=r=>typeof r==="string"?new URL(r,"https://app.invalid").href:r.url;
+  const cache={async match(r){return stored.get(key(r))?.clone()},async put(r,v){stored.set(key(r),v.clone())},async delete(r){return stored.delete(key(r))},async keys(){return [...stored.keys()].map(k=>new Request(k))},async add(){}};
+  const scope={self:{location:{origin:"https://app.invalid"},addEventListener:(k,cb)=>callbacks[k]=cb},URL,Request,Response,Headers,Date,Promise,Map,Number,Math,navigator:{storage:{estimate:async()=>({usage:0})}},caches:{open:async()=>cache,keys:async()=>[],delete:async()=>{},match:r=>cache.match(r)},fetch:async r=>{calls++;return network(r)}};
+  vm.runInNewContext(source,scope);
+  return {stored,get calls(){return calls},async dispatch(url,opts){let result;callbacks.fetch({request:new Request(url,opts),respondWith:p=>result=p});return result},callbacks};
+}
+test("service worker ignores private, remote, query, range and non-raster paths",async()=>{
+  const f=fixture(()=>new Response("x"));
+  for(const [url,opts] of [["https://app.invalid/api/rooms/ONE"],["https://other.invalid"+image],["https://app.invalid"+image+"?x=1"],["https://app.invalid"+image,{headers:{Range:"bytes=0-9"}}],["https://app.invalid/player-images/README.md"],["https://app.invalid"+image,{headers:{Authorization:"secret"}}]])assert.equal(await f.dispatch(url,opts),undefined);
+  assert.equal(f.calls,0);assert.equal(f.callbacks.message,undefined);
+});
+test("only bounded public hashed images cache; mutable stock and non-image responses do not",async()=>{
+  const f=fixture(r=>new Response("1234",{headers:{"Content-Type":r.url.includes("bad-")?"text/html":"image/webp","Content-Length":"4","Cache-Control":"public, max-age=3600"}}));
+  const url="https://app.invalid"+image;
+  assert.equal(await (await f.dispatch(url)).text(),"1234");
+  assert.equal(await (await f.dispatch(url)).text(),"1234");assert.equal(f.calls,1);
+  await f.dispatch("https://app.invalid/player-images/_stock/no-image-available.webp");
+  await f.dispatch("https://app.invalid/player-images/player/bad-abcdef1234.webp");
+  assert.equal(f.stored.size,1);
+});

@@ -7,7 +7,9 @@
   .mobile-dock-purse-box { background: var(--surface-2); color: var(--text); box-shadow: none; border: 1px solid var(--border); }
   .mobile-dock-purse-box small, .mobile-dock-purse-box strong, .mobile-dock-purse-box svg { color: var(--text); }
   .mobile-dock-cta.opening, .mobile-dock-cta.increment { box-shadow: none !important; }
-  .mobile-dock-cta span { white-space: normal; line-height: 1.2; }
+  .mobile-dock-cta span { white-space: normal; line-height: 1.2; min-width: 0; }
+  .mobile-dock-menu-btn, .mobile-dock-cta { min-height: 46px; }
+  #room-tabs-anchor { scroll-margin-top: 12px; }
   .mobile-dock-cta:not(:disabled):active { transform: scale(.98); }
   .mobile-bid-hero { animation: none; }
   .mobile-bid-value { animation: boundary-confirm-value 160ms ease-out both; }

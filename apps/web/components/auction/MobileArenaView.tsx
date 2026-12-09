@@ -204,6 +204,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                 <button
                   type="button"
                   className={`arena-tab ${activeTab === "leaderboard" ? "active" : ""}`}
+                aria-pressed={activeTab === "leaderboard"}
                   onClick={() => setActiveTab("leaderboard")}
                 >
                   <Trophy size={14} /> Leaderboard
@@ -212,6 +213,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               <button
                 type="button"
                 className={`arena-tab ${activeTab === "activity" ? "active" : ""}`}
+                aria-pressed={activeTab === "activity"}
                 onClick={() => setActiveTab("activity")}
               >
                 <MessageSquare size={14} /> Activity ({ctrl.feedItems.length})
@@ -219,6 +221,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               <button
                 type="button"
                 className={`arena-tab ${activeTab === "pool" ? "active" : ""}`}
+                aria-pressed={activeTab === "pool"}
                 onClick={() => setActiveTab("pool")}
               >
                 <List size={14} /> Pool ({liveStats.remainingCount})
@@ -226,6 +229,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               <button
                 type="button"
                 className={`arena-tab ${activeTab === "trades" ? "active" : ""}`}
+                aria-pressed={activeTab === "trades"}
                 onClick={() => setActiveTab("trades")}
               >
                 <ArrowLeftRight size={14} /> Trades{ctrl.openTradeCount > 0 ? ` (${ctrl.openTradeCount})` : ""}
@@ -233,6 +237,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               <button
                 type="button"
                 className={`arena-tab ${activeTab === "squads" ? "active" : ""}`}
+                aria-pressed={activeTab === "squads"}
                 onClick={() => setActiveTab("squads")}
               >
                 <Award size={14} /> Teams
@@ -240,6 +245,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               <button
                 type="button"
                 className={`arena-tab ${activeTab === "analytics" ? "active" : ""}`}
+                aria-pressed={activeTab === "analytics"}
                 onClick={() => setActiveTab("analytics")}
               >
                 <TrendingUp size={14} /> Analytics
@@ -247,6 +253,7 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               <button
                 type="button"
                 className={`arena-tab ${activeTab === "settings" ? "active" : ""}`}
+                aria-pressed={activeTab === "settings"}
                 onClick={() => setActiveTab("settings")}
               >
                 <SettingsIcon size={14} /> Rules

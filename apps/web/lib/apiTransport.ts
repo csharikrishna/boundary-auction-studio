@@ -101,7 +101,7 @@ async function executeRequest<T>(
         ...init,
         headers,
         cache: "no-store",
-        signal: init?.signal ?? AbortSignal.timeout(10000),
+        signal: init?.signal && typeof AbortSignal.any === "function" ? AbortSignal.any([init.signal, AbortSignal.timeout(10000)]) : init?.signal ?? AbortSignal.timeout(10000),
       });
       if (response.status === 304 && cached) {
         const parsed = JSON.parse(cached.body);
@@ -159,7 +159,7 @@ export async function edgeRequest<T>(path: string, signal?: AbortSignal): Promis
         headers: { Accept: "application/json" }, credentials: "omit",
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(1800)]) : AbortSignal.timeout(1800),
       });
-      if (response.ok) return await response.json() as T;
+      if (response.ok && /^application\/json(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return await response.json() as T;
       if (response.status === 429 || response.status >= 500) edgeCooldownUntil = Date.now() + 30000;
     } catch (error) {
       if (signal?.aborted) throw error;

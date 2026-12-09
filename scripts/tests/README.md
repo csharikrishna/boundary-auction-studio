@@ -20,6 +20,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 - image-ranking.test.mjs
 - orbital-layout.test.mjs
 - player-evidence.test.mjs
+- service-worker.test.mjs
 - source-contracts.test.mjs
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->

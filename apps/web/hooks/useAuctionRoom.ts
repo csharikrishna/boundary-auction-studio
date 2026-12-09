@@ -336,7 +336,7 @@ export function useAuctionRoom(roomId: string) {
     if(!cue)return;
     if (document.hidden) return;
     playAuctionSound(cue,muted||!audioReady);
-    if (!muted) playInteractionHaptic(cue);
+    if (!muted && (cue !== "sold" || room.currentAuction?.status === "sold" || room.lastLot?.status === "sold")) playInteractionHaptic(cue);
   },[room,audioReady,viewerSeatId,muted]);
 
   const activeSeatId = viewerSeatId || participantId;
