@@ -237,11 +237,6 @@ export default function RoomLobby() {
           />
         </div>
         <div className="lobby-header-actions">
-          <Link href="/open-rooms" className="lobby-pill-btn lobby-open-rooms-pill">
-            <Users size={14} />
-            <span>Play with others</span>
-            <ArrowRight size={13} />
-          </Link>
           <button
             type="button"
             className="lobby-pill-btn"
@@ -751,6 +746,15 @@ export default function RoomLobby() {
                 </li>
               </ul>
             </section>
+
+            <Link href="/open-rooms" className="lobby-card lobby-open-rooms-card">
+              <span className="open-rooms-card-icon"><Users size={17} /></span>
+              <span className="open-rooms-card-copy">
+                <strong>Play with others</strong>
+                <small>See open rooms or join a free team instantly</small>
+              </span>
+              <ArrowRight size={16} />
+            </Link>
           </div>
         </div>
       </section>

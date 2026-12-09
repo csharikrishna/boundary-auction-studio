@@ -949,21 +949,48 @@
   .expansion-custom-row { grid-template-columns: minmax(0, 1fr); }
 }
 
-@media (max-width: 540px) {
-  .lobby-header { flex-wrap: wrap; row-gap: 8px; }
-  .lobby-header-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
-}
-.lobby-open-rooms-pill {
-  background: linear-gradient(135deg, #0b1e4b 0%, #174ea6 100%);
-  color: #ffffff;
-  border-color: rgba(23, 78, 166, 0.35);
+.lobby-open-rooms-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  color: var(--text);
   text-decoration: none;
+  transition: border-color .15s ease, transform .15s ease;
 }
-.lobby-open-rooms-pill:hover {
-  border-color: #e0ad45;
+.lobby-open-rooms-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
 }
-[data-theme="dark"] .lobby-open-rooms-pill {
-  background: linear-gradient(135deg, #174ea6 0%, #1d3d8d 100%);
-  color: #ffffff;
-  border-color: rgba(224, 173, 69, 0.4);
+.lobby-open-rooms-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.open-rooms-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: #eaf1fc;
+  color: #174ea6;
+}
+[data-theme="dark"] .open-rooms-card-icon {
+  background: var(--surface-2);
+  color: #f5c451;
+}
+.open-rooms-card-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.open-rooms-card-copy strong {
+  font: 800 14px 'Manrope', sans-serif;
+  color: var(--text);
+}
+.open-rooms-card-copy small {
+  font-size: 12px;
+  color: var(--muted);
 }
