@@ -151,7 +151,7 @@ export class VoiceClient {
     socket.io.on("reconnect_failed",()=>{if(this.socket===socket)this.leave(false);});
     socket.on("voice:mesh-plan",(plan:{channel:string;grants:MeshGrant[]})=>{
       if(this.socket!==socket||!Array.isArray(plan.grants)||plan.grants.length>15)return;
-      if(this.mesh&&this.state.channel===plan.channel)this.mesh.reconcile(plan.grants);
+      if(this.mesh&&this.state.channel===plan.channel){try{this.mesh.reconcile(plan.grants);}catch(e){this.error(e);this.leave(false);}}
       else if(this.state.status!=="connected")this.pendingPlan=plan;
     });
     socket.on("voice:mesh-signal",(message:MeshSignal)=>{if(this.socket===socket)this.mesh?.receive(message);});
@@ -174,6 +174,7 @@ export class VoiceClient {
   }
   private stopMic() {
     this.micAttempt++;
+    if(this.mesh)this.lastMeshState="";
     this.holding=false; this.capture?.getTracks().forEach(track=>track.stop()); this.capture=null;
     this.pub?.close();this.pub=null;this.update({mic:false});
   }
@@ -244,7 +245,7 @@ export class VoiceClient {
       pc.onconnectionstatechange=()=>{if(pc.connectionState==="failed"&&this.pub===pc){this.stopMic();void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);this.error(new Error("Microphone connection lost. Enable it again."));}};
     }catch(e){
       this.stopMic();
-      if(publishStarted&&!this.hostMuted&&!this.state.deafened)void this.run(()=>this.rpc("unpublish")).catch(()=>undefined);
+      if(publishStarted&&!this.hostMuted&&!this.state.deafened)void this.run(()=>this.rpc("unpublish")).catch(()=>{if(this.mesh)this.leave(false);});
       if(!this.hostMuted&&!this.state.deafened)this.error(e);
     }
     finally{this.update({busy:false});this.scheduleSync();}
@@ -305,7 +306,7 @@ export class VoiceClient {
     this.syncPending=true;
     const generation=this.generation;
     if(this.mesh){
-      void this.run(()=>this.sendMeshState()).catch(e=>{if(generation===this.generation){this.retryReceiverAt=Date.now()+5000;this.error(e);}}).finally(()=>{this.syncPending=false;this.scheduleSync();});return;
+      void this.run(()=>this.sendMeshState()).catch(e=>{if(generation===this.generation){this.error(e);this.leave(false);}}).finally(()=>{this.syncPending=false;this.scheduleSync();});return;
     }
     void this.run(async()=>{
       const desired=this.desiredTracks();
