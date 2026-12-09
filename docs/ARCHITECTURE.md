@@ -40,5 +40,5 @@ flowchart TD
 **Durability and data:** Redis holds coordinated hot state; Supabase handles configured durable persistence, archival and audit data. The seed repository and portrait assets have distinct provenance and validation rules.
 
 ## Extension boundaries
-Preserve public routes, socket contracts, state authority, privacy, resource limits and recovery behavior. Prefer focused extraction over broad renaming. Keep every tracked source file at or below 1,000 physical lines (including tests and CSS). `npm run verify:architecture` checks the limit, portable-AI imports, relative production runtime cycles and selected dependency directions; datasets, static assets and lockfiles are not code. See [decision records](decisions/README.md).
+Preserve public routes, socket contracts, state authority, privacy, resource limits and recovery behavior. Prefer focused extraction over broad renaming. Keep every tracked source file at or below 1,000 physical lines (including tests and CSS). `npm run verify:architecture` checks the limit, portable-AI imports, workspace-resolved production runtime cycles, selected dependency directions and rejection of computed module loading; datasets, static assets and lockfiles are not code. See [decision records](decisions/README.md).
 <!-- boundary-docs:end -->

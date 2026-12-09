@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, posix } from "node:path";
+import { checkSourceContracts, staticEnvKeys } from "./lib/source-contracts.mjs";
 
 const root=execFileSync("git",["rev-parse","--show-toplevel"],{encoding:"utf8"}).trim();
 const tracked=execFileSync("git",["ls-files","-z"],{cwd:root,encoding:"utf8"}).split("\0").filter(Boolean);
@@ -56,9 +57,21 @@ for(const [file,marker] of [[".env.example","root-env"],["apps/web/.env.example"
   const actual=envDoc.split("<!-- "+marker+":begin -->")[1]?.split("<!-- "+marker+":end -->")[0]?.trim();
   if(actual!==keys.map(k=>"- "+k).join("\n"))errors.push("Stale environment inventory: "+file);
 }
+const contractPath="docs/MODULE-CONTRACTS.md";
+errors.push(...checkSourceContracts(contractPath,readUtf8(contractPath),p=>{
+  if(!trackedSet.has(p))throw new Error("Untracked source");
+  return readUtf8(p);
+}));
+for(const [source,example] of [
+  ["apps/server/src/infra/env.ts",".env.example"],
+  ["apps/web/lib/apiUrls.ts","apps/web/.env.example"],
+]){
+  const declared=new Set([...readUtf8(example).matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(m=>m[1]));
+  for(const key of staticEnvKeys(source,readUtf8(source))) if(!declared.has(key))errors.push(source+": undocumented environment key "+key+" in "+example);
+}
 const pkg=JSON.parse(readFileSync(resolve(root,"package.json"),"utf8"));
 for(const name of ["verify:docs","verify:architecture","verify:data","typecheck","test","test:load","build"]){
   if(!pkg.scripts?.[name])errors.push("Missing documented npm script: "+name);
 }
 if(errors.length){console.error(errors.join("\n"));process.exitCode=1;}
-else console.log("Documentation verified: "+dirs.size+" tracked directories; managed links, inventories and commands.");
+else console.log("Documentation verified: "+dirs.size+" tracked directories; managed links, inventories, source symbols, central configuration keys and commands.");
