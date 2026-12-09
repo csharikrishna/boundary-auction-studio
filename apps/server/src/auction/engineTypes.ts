@@ -26,6 +26,8 @@ export interface PersistedRoomSnapshot {
   unsoldIndices: number[];
   totalBids: number;
   queue?: Player[];
+  aiStrategySeed?: number;
+  /** Deprecated snapshot field; never interpreted as player ability. */
   aiValuation?: number;
   passcodeHash?: string;
 }
@@ -59,7 +61,7 @@ export interface PreparedGeneral<T> {
   stagedUnsold?: number[];
   stagedTotalBids?: number;
   stagedQueue?: Player[];
-  stagedAiValuation?: number;
+  stagedAiStrategySeed?: number;
   stagedAiNextActionAt?: number;
   stagedLastActivityAt?: number;
   stagedLastDisconnectAt?: number;
