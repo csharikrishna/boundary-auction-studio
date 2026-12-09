@@ -74,11 +74,11 @@ async function fetchPublic(url, origin, rule, cache, key, head=false) {
     if(!r.ok) return fail("Public data unavailable",r.status);
     const headers=new Headers({...cors,"Content-Type":r.headers.get("Content-Type")||"application/json","X-Robots-Tag":"noindex, nofollow"});
     if(head) return new Response(null,{status:r.status,headers:{...Object.fromEntries(headers),"Cache-Control":"no-store"}});
+    if(!cacheable(r)) { await r.body?.cancel(); try{await cache?.delete(key);}catch{} return fail("Origin response is not explicitly public",502); }
     const bytes=await readBounded(r);
     if(!bytes) return fail("Public response too large",502);
-    if(!cacheable(r)) return fail("Origin response is not explicitly public",502);
     // Retain the body through a bounded stale window; expose only remaining fresh TTL.
-    const maxAge=Number((r.headers.get("Cache-Control")||"").match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? rule[1]);
+    const maxAge=Number((r.headers.get("Cache-Control")||"").match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? 0);
     const ttl=Math.min(rule[1],maxAge);
     const originStale=Number((r.headers.get("Cache-Control")||"").match(/(?:^|,)\s*stale-while-revalidate=(\d+)/i)?.[1] ?? 0);
     const stale=Math.min(rule[2],originStale);
@@ -125,6 +125,7 @@ async function imageRead(request,url,env,ctx,cache) {
     if(r.status===404 && origin) r=await fetch(origin+url.pathname,{...options,redirect:"error",signal:AbortSignal.timeout(4000)});
     if(!r.ok)return fail("Image unavailable",r.status);
     const type=r.headers.get("Content-Type")||"";
+    if (/(?:private|no-store)/i.test(r.headers.get("Cache-Control")||"")) return fail("Image not public",502);
     if(!/^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(type)||r.headers.has("Set-Cookie"))return fail("Invalid image response",502);
     const h=new Headers(r.headers);
     const policy=HASHED.test(url.pathname)?"public, max-age=31536000, immutable":"public, max-age=3600";

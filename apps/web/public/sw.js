@@ -1,6 +1,8 @@
 // Only same-origin public raster portraits. CDN assets already have HTTP caching.
 const CACHE_NAME = "boundary-player-images-v2";
 const MAX_IMAGES = 400;
+const SOFT_QUOTA_BYTES = 40 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 256 * 1024;
 const MAX_AGE = 7 * 86400 * 1000;
 const STOCK = "/player-images/_stock/no-image-available.webp";
 const IMAGE = /^\/player-images\/[a-z0-9_-]+\/[a-z0-9_-]+\.(?:webp|png|jpe?g|avif)$/i;
@@ -19,7 +21,9 @@ self.addEventListener("activate",event=>{
 });
 async function trim(cache) {
   const keys=await cache.keys();
-  await Promise.all(keys.slice(0,Math.max(0,keys.length-MAX_IMAGES)).map(k=>cache.delete(k)));
+  let excess=Math.max(0,keys.length-MAX_IMAGES);
+  try{const info=await navigator.storage?.estimate();if((info?.usage||0)>SOFT_QUOTA_BYTES)excess=Math.max(excess,Math.min(keys.length,40));}catch{}
+  await Promise.all(keys.slice(0,excess).map(k=>cache.delete(k)));
 }
 async function imageResponse(request,url) {
   const cache=await caches.open(CACHE_NAME);
@@ -29,7 +33,8 @@ async function imageResponse(request,url) {
   try {
     const response=await fetch(request);
     const cc=response.headers.get("Cache-Control")||"";
-    if(response.status===200 && response.type!=="opaque" && HASHED.test(url.pathname) &&
+    const length=Number(response.headers.get("Content-Length")||0);
+    if(response.status===200 && length>0 && length<=MAX_IMAGE_BYTES && response.type!=="opaque" && HASHED.test(url.pathname) &&
         /^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(response.headers.get("Content-Type")||"") &&
         !/(?:private|no-store|no-cache)/i.test(cc) && !response.headers.has("Set-Cookie")) {
       const copy=response.clone(),headers=new Headers(copy.headers);

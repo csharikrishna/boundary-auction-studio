@@ -21,7 +21,7 @@ npm run images:scrape -- --all
 
 Offline maintenance, verification, benchmarks and release checks.
 
-Run from the repository root. Do not run scraping or deploy commands automatically; verify licensing and environment first. AI experiments are offline, not part of live requests. verify-architecture.mjs checks physical line limits and direct AI-core import boundaries.
+Run from the repository root. Do not run scraping or deploy commands automatically; verify licensing and environment first. AI experiments are offline, not part of live requests. probe-edge.mjs is a read-only explicit-origin smoke check; see [edge guide](../docs/EDGE-MOBILE-EXPERIENCE.md). verify-architecture.mjs checks physical line limits and direct AI-core import boundaries.
 
 See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](../AGENTS.md).
 
@@ -38,6 +38,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - load-test.mjs
 - optimize-player-images.mjs
 - prepare-player-evidence.mjs
+- probe-edge.mjs
 - redis-release-check.ts
 - release-browser-check.py
 - scrape-player-images.mjs

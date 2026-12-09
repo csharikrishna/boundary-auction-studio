@@ -11,6 +11,10 @@ if ($currentBranch -ne "main") {
 }
 
 Write-Host "=== 1. Pre-flight verification (typecheck, test, build) ===" -ForegroundColor Cyan
+npm run verify:docs
+if ($LASTEXITCODE -ne 0) { throw "Documentation verification failed" }
+npm run verify:architecture
+if ($LASTEXITCODE -ne 0) { throw "Architecture verification failed" }
 npm run typecheck
 if ($LASTEXITCODE -ne 0) { throw "Typecheck failed" }
 npm test
@@ -65,6 +69,7 @@ $renderHealth = curl.exe -sS https://boundary-auction-api.onrender.com/health
 Write-Host "Render /health -> $renderHealth"
 $vercelStatus = curl.exe -sS -o NUL -w "%{http_code}" https://boundary-auction-studio.vercel.app
 Write-Host "Vercel / -> HTTP $vercelStatus"
-node -e "fetch('https://boundary-media-cdn.boundary-auction-studio.workers.dev/player-images/virat-kohli/01-3b25af3925.webp').then(r => console.log('Cloudflare Image -> HTTP', r.status, r.headers.get('cache-control')))"
+node scripts/probe-edge.mjs https://boundary-media-cdn.boundary-auction-studio.workers.dev https://boundary-auction-api.onrender.com /player-images/virat-kohli/01-3b25af3925.webp
+if ($LASTEXITCODE -ne 0) { throw "Edge smoke checks failed; investigate or roll back the Worker version." }
 
 Write-Host "`nAll deployments and production checks completed!" -ForegroundColor Green
