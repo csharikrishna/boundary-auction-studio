@@ -1,5 +1,5 @@
 // Only same-origin public raster portraits. CDN assets use ordinary HTTP caching.
-const CACHE_NAME = "boundary-player-images-v3";
+const CACHE_NAME = "boundary-player-images-v4";
 const MAX_IMAGES = 400;
 const SOFT_QUOTA_BYTES = 40 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 256 * 1024;
@@ -45,6 +45,14 @@ async function trim(cache) {
   await Promise.all(keys.slice(0, excess).map(key => cache.delete(key)));
 }
 
+function freshUntil(response, now = Date.now()) {
+  const cc = response.headers.get("Cache-Control") || "";
+  const maxAge = Number(cc.match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? 0);
+  const rawAge = response.headers.get("Age")?.trim();
+  const age = rawAge == null ? 0 : /^\d+$/.test(rawAge) ? Number(rawAge) : Infinity;
+  return now + Math.max(0, Math.min(MAX_AGE / 1000, maxAge - age)) * 1000;
+}
+
 function cacheable(response, url) {
   const cc = response.headers.get("Cache-Control") || "";
   const length = Number(response.headers.get("Content-Length") || 0);
@@ -52,10 +60,11 @@ function cacheable(response, url) {
     response.type !== "opaque" && !response.redirected && HASHED.test(url.pathname) &&
     /^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(response.headers.get("Content-Type") || "") &&
     !/(?:private|no-store|no-cache)/i.test(cc) && !response.headers.has("Set-Cookie") &&
-    /(?:^|,)\s*public(?:\s*,|\s*$)/i.test(cc);
+    /(?:^|,)\s*public(?:\s*,|\s*$)/i.test(cc) && freshUntil(response) > Date.now();
 }
 
 async function storeBounded(cache, request, copy) {
+  const expiry = freshUntil(copy);
   const reader = copy.body?.getReader();
   if (!reader) return;
   const parts = [];
@@ -82,10 +91,11 @@ async function storeBounded(cache, request, copy) {
   const headers = new Headers(copy.headers);
   headers.delete("Content-Encoding");
   headers.set("Content-Length", String(size));
-  headers.set("X-Boundary-Saved-At", String(Date.now()));
+  if (expiry <= Date.now()) return;
+  headers.set("X-Boundary-Fresh-Until", String(expiry));
   const existing = await cache.match(request).catch(() => null);
-  const existingStamp = Number(existing?.headers.get("X-Boundary-Saved-At") || 0);
-  if (existing && existingStamp && Date.now() - existingStamp < MAX_AGE) return;
+  const existingExpiry = Number(existing?.headers.get("X-Boundary-Fresh-Until") || 0);
+  if (existing && existingExpiry > Date.now()) return;
   await cache.put(request, new Response(bytes, { status: 200, headers }));
   await trim(cache);
 }
@@ -96,8 +106,14 @@ async function imageResponse(request, url, schedule) {
     cache = await caches.open(CACHE_NAME);
     hit = await cache.match(request);
   } catch {}
-  const stamp = Number(hit?.headers.get("X-Boundary-Saved-At") || 0);
-  if (hit && stamp && Date.now() - stamp < MAX_AGE && HASHED.test(url.pathname)) return hit;
+  const expiry = Number(hit?.headers.get("X-Boundary-Fresh-Until") || 0);
+  if (hit && expiry > Date.now() && HASHED.test(url.pathname)) {
+    const headers = new Headers(hit.headers);
+    headers.delete("X-Boundary-Fresh-Until");
+    headers.delete("Age");
+    headers.set("Cache-Control", `public, max-age=${Math.floor((expiry - Date.now()) / 1000)}`);
+    return new Response(hit.body, { status: hit.status, headers });
+  }
   let response;
   try {
     response = await fetch(request);

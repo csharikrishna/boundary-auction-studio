@@ -29,7 +29,7 @@ function safeOrigin(env) {
 function keyFor(url, origin) {
   const key = new URL(url);
   key.search = "";
-  key.searchParams.set("__boundary_cache", "v4");
+  key.searchParams.set("__boundary_cache", "v5");
   key.searchParams.set("origin", origin || "assets");
   return new Request(key, { method: "GET" });
 }
@@ -38,15 +38,19 @@ function exposed(response, status, head = false, stale = false) {
   if (head) void response.body?.cancel().catch(() => {});
   const headers = new Headers(response.headers);
   const fresh = Number(headers.get("X-Boundary-Fresh-Until"));
+  const browserFresh = Number(headers.get("X-Boundary-Browser-Fresh-Until"));
+  headers.delete("X-Boundary-Browser-Fresh-Until");
+  headers.delete("Age");
   headers.delete("X-Boundary-Fresh-Until");
   headers.delete("X-Boundary-Stale-Until");
   if (Number.isFinite(fresh) && fresh > 0) {
     const seconds = stale ? 0 : Math.max(0, Math.floor((fresh - Date.now()) / 1000));
-    headers.set("Cache-Control", `public, max-age=${seconds}`);
+    const browserSeconds = stale ? 0 : Math.max(0, Math.floor((browserFresh - Date.now()) / 1000));
+    headers.set("Cache-Control", `public, max-age=${Math.min(seconds, browserSeconds)}`);
     headers.set("CDN-Cache-Control", `public, max-age=${seconds}`);
   }
   headers.set("X-Edge-Cache", status);
-  if (stale) headers.set("Cache-Control", "no-store");
+  if (stale) { headers.set("Cache-Control", "no-store"); headers.set("CDN-Cache-Control", "no-store"); }
   return new Response(head ? null : response.body, { status: response.status, headers });
 }
 
@@ -130,10 +134,16 @@ async function fetchPublic(url, origin, rule, cache, key, head = false) {
     }
     const bytes = await readBounded(r);
     if (!bytes) return fail("Public response too large", 502);
+    try { JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
+    catch {
+      try { await cache?.delete(key); } catch {}
+      return fail("Invalid public JSON", 502);
+    }
     // Retain the body through a bounded stale window; expose only remaining fresh TTL.
     const cc = r.headers.get("Cache-Control") || "";
     const sMaxAge = cc.match(/(?:^|,)\s*s-maxage=(\d+)/i)?.[1];
-    const maxAge = Number(sMaxAge ?? cc.match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? 0);
+    const browserMaxAge = Number(cc.match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? 0);
+    const maxAge = Number(sMaxAge ?? browserMaxAge);
     const cappedFresh = Math.min(rule[1], maxAge);
     const mustRevalidate = /(?:^|,)\s*(?:must-revalidate|proxy-revalidate)(?:\s*,|\s*$)/i.test(cc);
     const originStale = mustRevalidate
@@ -146,6 +156,7 @@ async function fetchPublic(url, origin, rule, cache, key, head = false) {
     headers.set("Cache-Control", `public, max-age=${ttl + stale}`);
     headers.set("X-Boundary-Fresh-Until", String(Date.now() + ttl * 1000));
     headers.set("X-Boundary-Stale-Until", String(Date.now() + (ttl + stale) * 1000));
+    headers.set("X-Boundary-Browser-Fresh-Until", String(Date.now() + Math.max(0, Math.min(ttl, browserMaxAge - age)) * 1000));
     const stored = new Response(bytes, { headers });
     if (cache) {
       try {
@@ -205,7 +216,7 @@ async function imageRead(request, url, env, ctx, cache) {
       const hit = await cache?.match(key);
       if (hit) {
         const freshUntil = Number(hit.headers.get("X-Boundary-Fresh-Until"));
-        if (!Number.isFinite(freshUntil) || freshUntil <= 0 || freshUntil > Date.now()) {
+        if (Number.isFinite(freshUntil) && freshUntil > Date.now()) {
           return exposed(hit, "HIT", head);
         }
         void hit.body?.cancel().catch(() => {});
@@ -241,23 +252,24 @@ async function imageRead(request, url, env, ctx, cache) {
     }
     if (head) void r.body?.cancel().catch(() => {});
     const h = new Headers(r.headers);
-    const originMaxAgeMatch = cc.match(/(?:^|,)\s*max-age=(\d+)/i);
-    const originZero = originMaxAgeMatch && Number(originMaxAgeMatch[1]) === 0;
-    const isHashed = HASHED.test(url.pathname) && !originZero;
-    const mutableTtl = originZero ? 0 : 3600;
-    const policy = isHashed
-      ? "public, max-age=31536000, immutable"
-      : `public, max-age=${mutableTtl}`;
-    h.set("Cache-Control", policy);
-    h.set("CDN-Cache-Control", policy);
+    const cap = HASHED.test(url.pathname) ? 31536000 : 3600;
+    const browserMaxAge = Number(cc.match(/(?:^|,)\s*max-age=(\d+)/i)?.[1] ?? 0);
+    const sharedMaxAge = Number(cc.match(/(?:^|,)\s*s-maxage=(\d+)/i)?.[1] ?? browserMaxAge);
+    const rawAge = r.headers.get("Age")?.trim();
+    const age = rawAge == null ? 0 : /^\d+$/.test(rawAge) ? Number(rawAge) : Infinity;
+    const explicitlyPublic = /(?:^|,)\s*public(?:\s*,|\s*$)/i.test(cc);
+    const sharedTtl = explicitlyPublic ? Math.max(0, Math.min(cap, sharedMaxAge) - age) : 0;
+    const browserTtl = Math.max(0, Math.min(sharedTtl, browserMaxAge - age));
+    h.delete("Age");
+    h.set("Cache-Control", `public, max-age=${sharedTtl}`);
+    h.set("CDN-Cache-Control", `public, max-age=${sharedTtl}`);
     h.set("Access-Control-Allow-Origin", "*");
     h.set("Cross-Origin-Resource-Policy", "cross-origin");
     h.set("X-Content-Type-Options", "nosniff");
-    if (!isHashed && mutableTtl > 0) {
-      h.set("X-Boundary-Fresh-Until", String(Date.now() + mutableTtl * 1000));
-    }
+    h.set("X-Boundary-Fresh-Until", String(Date.now() + sharedTtl * 1000));
+    h.set("X-Boundary-Browser-Fresh-Until", String(Date.now() + browserTtl * 1000));
     const out = new Response(head ? null : r.body, { status: r.status, headers: h });
-    if (cache && !head && !range && r.status === 200 && (isHashed || mutableTtl > 0)) {
+    if (cache && !head && !range && r.status === 200 && sharedTtl > 0) {
       ctx.waitUntil(cache.put(key, out.clone()).catch(() => {}));
     }
     return exposed(out, "MISS", head);

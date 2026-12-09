@@ -139,3 +139,25 @@ test("must-revalidate disables stale serving and mutable image hits do not renew
   assert.equal(imgHit.headers.get("X-Edge-Cache"), "HIT");
   assert.equal(imgHit.headers.get("Cache-Control"), "public, max-age=2600");
 });
+
+test("shared freshness never extends browser max-age and invalid JSON is not cached", async t => {
+  const stored = new Map();
+  const old = globalThis.caches;
+  globalThis.caches = {default:{async match(k){return stored.get(k.url)?.clone()},async put(k,r){stored.set(k.url,r.clone())},async delete(k){return stored.delete(k.url)}}};
+  t.after(()=>{if(old===undefined)delete globalThis.caches;else globalThis.caches=old});
+  let body = "{";
+  t.mock.method(globalThis,"fetch",async()=>new Response(body,{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=5, s-maxage=60",Age:"2"}}));
+  const req=new Request("https://edge.invalid/edge-api/teams"),env={API_ORIGIN:"https://origin.invalid"},ctx={waitUntil(){}};
+  assert.equal((await worker.fetch(req,env,ctx)).status,502);
+  assert.equal(stored.size,0);
+  body="{}";
+  const r=await worker.fetch(req,env,ctx);
+  assert.ok(Number(r.headers.get("Cache-Control").split("=")[1])<=3);
+  assert.ok(Number(r.headers.get("CDN-Cache-Control").split("=")[1])>3);
+  assert.equal(stored.size,1);
+});
+test("hashed image fallback respects short upstream freshness and age",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>new Response("img",{headers:{"Content-Type":"image/webp","Cache-Control":"public, max-age=20",Age:"15"}}));
+  const r=await worker.fetch(new Request("https://edge.invalid/player-images/player/custom-abcdef1234.webp"),{API_ORIGIN:"https://origin.invalid"},{waitUntil(){}});
+  assert.ok(Number(r.headers.get("Cache-Control").split("=")[1])<=5);
+});
