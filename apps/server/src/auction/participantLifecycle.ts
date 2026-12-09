@@ -197,7 +197,7 @@ export function applyParticipantConnectionState(
       state.hostParticipantId = nextHost.id;
       autoHostMessage = `Auto (host away) changed host to ${nextHost.name}`;
     }
-  } else if (connected && !state.participants.some(p => p.id === state.hostParticipantId && p.connected)) {
+  } else if (connected && (!state.hostParticipantId || (state.allDisconnectedAt != null && !state.participants.some(p => p.id === state.hostParticipantId && p.connected)))) {
     for (const p of state.participants) p.isHost = false;
     participant.isHost = true;
     state.hostParticipantId = participant.id;
