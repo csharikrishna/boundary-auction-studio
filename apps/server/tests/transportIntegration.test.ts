@@ -43,7 +43,7 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   const hijack=await post("/api/rooms/ROOM-A/join",{managerName:"Other",teamCode:"CSK",participantId:"attacker-chosen"});
   assert.equal(hijack.status,409);
   const token: string = joined.participantCredential;
-  assert.match(token,/^p1\./);
+  assert.match(token,/^p[12]\./);
   const publicResponse = await fetch(base+"/api/rooms/ROOM-A");
   const publicEtag = publicResponse.headers.get("etag")!;
   const publicState = await publicResponse.json();

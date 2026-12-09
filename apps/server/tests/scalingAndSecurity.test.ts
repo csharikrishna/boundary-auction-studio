@@ -212,7 +212,7 @@ test("private rooms block unauthenticated reads/joins until passcode unlocked, a
   });
   assert.equal(unlockRes.status, 200);
   const { roomAccessToken } = await unlockRes.json();
-  assert.match(roomAccessToken, /^r1\./);
+  assert.match(roomAccessToken, /^r[12]\./);
 
   // Guest can now read & join with x-room-access
   assert.equal((await fetch(`${base}/api/rooms/PRIV01`, { headers: { "x-room-access": roomAccessToken } })).status, 200);

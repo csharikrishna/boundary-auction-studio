@@ -3,7 +3,7 @@ import {isDeepStrictEqual} from "node:util";
 import type { Server } from "socket.io";
 import { OPEN_ROOM_TOMBSTONE_TTL_SECONDS } from "../auction/engineTypes.js";
 import type { AuctionEngine, EngineAuditEvent, PersistedRoomSnapshot } from "../auction/engine.js";
-import { getParticipantTokenId } from "./participantSession.js";
+import { getCredentialExpirySeconds, getParticipantTokenId } from "./participantSession.js";
 import type { CacheClient } from "./redisCache.js";
 import type { SupabaseStore, RevocationRecord } from "./supabaseStore.js";
 
@@ -37,7 +37,8 @@ export class RoomCoordinator {
   // Admission limits bound retained command closures during contention or storage outages.
   private readonly maxQueuedPerRoom = 32;
   private readonly maxQueuedTotal = 512;
-  private revokedTokens = new Set<string>();
+  private revokedTokens = new Map<string, number>();
+  private readonly maxLocalRevokedTokens = 5000;
   private revocationRestore: Promise<void> | null = null;
   private tickLeasesUntil = new Map<string, number>();
   private tickBusyRooms = new Set<string>();
@@ -57,6 +58,39 @@ export class RoomCoordinator {
   ) {
     this.instanceId = deps.instanceId || process.env.RENDER_INSTANCE_ID || randomUUID();
     deps.engine.on("evict",(id:string)=>this.tickLeasesUntil.delete(id));
+  }
+
+  private rememberRevokedToken(tokenId: string, ttlSeconds = 3600): void {
+    if (!tokenId) return;
+    const now = Date.now();
+    if (this.revokedTokens.size >= this.maxLocalRevokedTokens) {
+      for (const [k, exp] of this.revokedTokens) if (exp <= now) this.revokedTokens.delete(k);
+      if (this.revokedTokens.size >= this.maxLocalRevokedTokens && (this.deps.cache.mode === "redis" || this.deps.supabase.enabled)) {
+        const oldest = this.revokedTokens.keys().next().value;
+        if (oldest !== undefined) this.revokedTokens.delete(oldest);
+      }
+    }
+    const expiresAt = now + Math.max(60, ttlSeconds) * 1000;
+    this.revokedTokens.set(tokenId, Math.max(this.revokedTokens.get(tokenId) ?? 0, expiresAt));
+  }
+
+  private hasLocalRevokedToken(tokenId: string): boolean {
+    const exp = this.revokedTokens.get(tokenId);
+    if (!exp) return false;
+    if (exp <= Date.now()) { this.revokedTokens.delete(tokenId); return false; }
+    return true;
+  }
+
+  async renewPresenceLease(roomId: string, participantId: string, connectionId: string, ttlMs = 45_000): Promise<number> {
+    return (await this.deps.cache.renewPresenceLease?.(roomId, participantId, connectionId, this.instanceId, ttlMs)) ?? 1;
+  }
+
+  async releasePresenceLease(roomId: string, participantId: string, connectionId: string): Promise<number> {
+    return (await this.deps.cache.releasePresenceLease?.(roomId, participantId, connectionId, this.instanceId)) ?? 0;
+  }
+
+  async countActivePresence(roomId: string, participantId: string): Promise<number> {
+    return (await this.deps.cache.countActivePresence?.(roomId, participantId)) ?? 0;
   }
 
   private async ensureRevocationIndex(): Promise<void> {
@@ -101,7 +135,7 @@ export class RoomCoordinator {
           for (const row of active) {
             const ttl = Math.ceil((Date.parse(row.expires_at) - Date.now()) / 1000);
             if (ttl <= 0) continue;
-            this.revokedTokens.add(row.token_id);
+            this.rememberRevokedToken(row.token_id, ttl);
             await cache.markRevoked(row.token_id, ttl);
           }
         }
@@ -117,7 +151,7 @@ export class RoomCoordinator {
         if (msg.type === "revoke") {
           const data = (msg.payload || {}) as { tokenId?: string; reason?: string };
           if (data.tokenId) {
-            this.revokedTokens.add(data.tokenId);
+            this.rememberRevokedToken(data.tokenId, 3600);
             for (const cb of this.onLocalRevokeCallbacks) cb(data.tokenId, data.reason || "Session revoked.");
           }
           return;
@@ -163,9 +197,10 @@ export class RoomCoordinator {
   async revokeToken(rawToken: string, roomId: string, seatId: string | null, reason = "Session revoked"): Promise<void> {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return;
-    this.revokedTokens.add(tokenId);
-    const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
-    await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
+    const ttlSeconds = getCredentialExpirySeconds(rawToken);
+    this.rememberRevokedToken(tokenId, ttlSeconds);
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+    await this.deps.cache.markRevoked(tokenId, ttlSeconds);
     if (this.deps.supabase.enabled) {
       await this.deps.supabase.revokeSession({
         tokenId,
@@ -175,7 +210,7 @@ export class RoomCoordinator {
         expiresAt,
       });
       // Reassert after durable acknowledgement in case Redis restarted during the DB write.
-      await this.deps.cache.markRevoked(tokenId, 30 * 24 * 3600);
+      await this.deps.cache.markRevoked(tokenId, ttlSeconds);
     }
     for (const cb of this.onLocalRevokeCallbacks) cb(tokenId, reason);
     await this.publishFanout("revoke", roomId, { tokenId, reason });
@@ -183,7 +218,7 @@ export class RoomCoordinator {
 
   private async publishCommittedRevocation(record: RevocationRecord): Promise<void> {
     await this.deps.cache.markRevoked(record.tokenId, Math.max(60, Math.ceil((Date.parse(record.expiresAt)-Date.now())/1000)));
-    this.revokedTokens.add(record.tokenId);
+    this.rememberRevokedToken(record.tokenId, Math.max(60, Math.ceil((Date.parse(record.expiresAt)-Date.now())/1000)));
     for (const cb of this.onLocalRevokeCallbacks) cb(record.tokenId, record.reason);
     await this.publishFanout("revoke",record.roomId,{tokenId:record.tokenId,reason:record.reason});
   }
@@ -191,7 +226,7 @@ export class RoomCoordinator {
   async isTokenRevoked(rawToken: string): Promise<boolean> {
     const tokenId = getParticipantTokenId(rawToken);
     if (!tokenId) return false;
-    if (this.revokedTokens.has(tokenId)) return true;
+    if (this.hasLocalRevokedToken(tokenId)) return true;
     const { cache, supabase } = this.deps;
     if (supabase.enabled && cache.readRevocationStatus && cache.restoreRevocationIndex) {
       let status = await cache.readRevocationStatus(tokenId);
@@ -200,17 +235,17 @@ export class RoomCoordinator {
         status = await cache.readRevocationStatus(tokenId);
       }
       if (status === "uninitialized") throw new Error("Revocation index unavailable.");
-      if (status === "revoked") { this.revokedTokens.add(tokenId); return true; }
+      if (status === "revoked") { this.rememberRevokedToken(tokenId, 3600); return true; }
       return false;
     }
     if (await this.deps.cache.isRevoked(tokenId)) {
-      this.revokedTokens.add(tokenId);
+      this.rememberRevokedToken(tokenId, 3600);
       return true;
     }
     if (this.deps.supabase.enabled && this.deps.cache.mode === "memory") {
       try {
         if (await this.deps.supabase.isSessionRevoked(tokenId)) {
-          this.revokedTokens.add(tokenId);
+          this.rememberRevokedToken(tokenId, 3600);
           return true;
         }
       } catch { throw new Error("Durable revocation verification unavailable."); }
@@ -424,7 +459,8 @@ export class RoomCoordinator {
       if (updated && opts?.revokeReason && prepared.result && typeof prepared.result === "object") {
         const result = prepared.result as {revokedRawParticipantId?:string;revokedSeatId?:string};
         if (result.revokedRawParticipantId) {
-          revocation = { tokenId:getParticipantTokenId(result.revokedRawParticipantId),roomId:id,seatId:result.revokedSeatId,reason:opts.revokeReason,expiresAt:new Date(Date.now()+30*86400_000).toISOString() };
+          const ttlSeconds = getCredentialExpirySeconds(result.revokedRawParticipantId);
+          revocation = { tokenId:getParticipantTokenId(result.revokedRawParticipantId),roomId:id,seatId:result.revokedSeatId,reason:opts.revokeReason,expiresAt:new Date(Date.now()+ttlSeconds*1000).toISOString() };
           durableRevocation = this.deps.supabase.enabled && !updated.state.settings.isTestRoom && id !== "TEST";
           if (durableRevocation) {
             if (!this.deps.supabase.commitRevocationSnapshot || !this.deps.cache.markPendingTrade || !this.deps.cache.clearPendingTrade) throw new Error("Atomic session storage unavailable.");

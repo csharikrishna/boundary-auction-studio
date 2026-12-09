@@ -138,6 +138,25 @@ export function deleteRoomFromMaps(maps: RoomMapSet, id: string): void {
 
 // Default queues are only mutated for portraits; gameplay updates mark them custom.
 const queueFingerprints = new WeakMap<readonly Player[], string>();
+const retainedCatalogues = new Map<string, readonly Player[]>();
+const MAX_RETAINED_CATALOGUES = 16;
+
+export function registerCatalogueVersion(queue: readonly Player[]): string {
+  const fp = queueFingerprint(queue);
+  if (!retainedCatalogues.has(fp)) {
+    if (retainedCatalogues.size >= MAX_RETAINED_CATALOGUES) {
+      const oldest = retainedCatalogues.keys().next().value;
+      if (oldest !== undefined) retainedCatalogues.delete(oldest);
+    }
+    retainedCatalogues.set(fp, queue.map(p => structuredClone(p)));
+  }
+  return fp;
+}
+
+export function resolveCatalogueVersion(fingerprint: string): Player[] | null {
+  const stored = retainedCatalogues.get(fingerprint);
+  return stored ? stored.map(p => structuredClone(p)) : null;
+}
 export function queueFingerprint(queue: readonly Player[]): string {
   const cached = queueFingerprints.get(queue);
   if (cached) return cached;
@@ -207,8 +226,25 @@ export function applySnapshotToMaps(
 ): string {
   const state = structuredClone(snapshotData.state);
   const id = state.roomId.toUpperCase();
-  const queue = snapshotData.queue ?? buildQueue(defaultPlayers, state.settings.auctionMode).map((player) => enrichPlayer(player));
-  if (!snapshotData.queue && snapshotData.queueFingerprint && queueFingerprint(queue) !== snapshotData.queueFingerprint) throw new Error("Auction catalogue mismatch; restore the original catalogue or full queue checkpoint.");
+  const defaultQueue = buildQueue(defaultPlayers, state.settings.auctionMode).map((player) => enrichPlayer(player));
+  registerCatalogueVersion(defaultQueue);
+  let queue: Player[];
+  if (snapshotData.queue) {
+    queue = snapshotData.queue;
+  } else if (snapshotData.queueFingerprint) {
+    if (queueFingerprint(defaultQueue) === snapshotData.queueFingerprint) {
+      queue = defaultQueue;
+    } else {
+      const retained = resolveCatalogueVersion(snapshotData.queueFingerprint);
+      if (!retained) throw new Error("Auction catalogue mismatch; restore the original catalogue or full queue checkpoint.");
+      queue = retained;
+    }
+  } else {
+    if (typeof state.queueLength === "number" && state.status !== "complete" && state.queueLength !== defaultQueue.length) {
+      throw new Error("Legacy compact snapshot catalogue mismatch; queue length does not match.");
+    }
+    queue = defaultQueue;
+  }
   if (state.settings.aiBotsEnabled && state.status !== "complete") {
     const seed = snapshotData.aiStrategySeed;
     if (typeof seed === "number" && Number.isInteger(seed) && seed >= 0 && seed < 2**32) maps.aiStrategySeeds.set(id, seed);
