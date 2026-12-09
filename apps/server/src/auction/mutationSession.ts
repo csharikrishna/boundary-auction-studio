@@ -19,6 +19,17 @@ export class MutationSession {
     if (this.active) throw new Error("Nested auction mutation is not supported.");
   }
 
+  /** A specialized candidate must not execute a command outside its write set. */
+  assertCommand(roomId: string, kind: ActiveMutation["kind"]): void {
+    if (!this.active) return;
+    if (this.active.buffer.roomId !== roomId.trim().toUpperCase()) {
+      throw new Error("Cross-room mutation is not supported during staging.");
+    }
+    if (this.active.kind !== "general" && this.active.kind !== kind) {
+      throw new Error("Command is outside the staged mutation write set.");
+    }
+  }
+
   get trade(): TradeBuffer | null {
     return this.active?.kind === "trade" ? this.active.buffer : null;
   }

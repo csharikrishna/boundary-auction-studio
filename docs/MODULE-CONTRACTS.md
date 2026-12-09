@@ -19,7 +19,7 @@ This is the current modular-monolith design. Keep the two deployables and existi
 | [Trading domain](../apps/server/src/auction/trading/README.md) | Negotiation, revision fencing, eligibility and settlement rules | HTTP or socket delivery |
 | [Room coordinator](../apps/server/src/infra/roomCoordinator.ts) | Serialization, leases, shared state confirmation and recovery | Redefining bidding and trading rules |
 
-The auction facade owns a single authoritative in-memory state. Extracted helpers receive narrowly scoped state or application ports. Staged command orchestration receives room-scoped candidate capabilities; the map set stays inside the storage adapter, engine and snapshot helpers. This is an internal boundary, not a second state store. Optimized bid candidates intentionally copy only the documented bid write set.
+The auction facade owns a single authoritative in-memory state. Extracted helpers receive narrowly scoped state or application ports. Staged command orchestration receives room-scoped candidate capabilities; the map set stays inside the storage adapter, engine and snapshot helpers. This is an internal boundary, not a second state store. Optimized bid candidates intentionally copy only the documented bid write set. MutationSession rejects cross-room commands, incompatible command kinds and global maintenance while a candidate is active. The callback is still an internal synchronous contract; it is not a sandbox for arbitrary code.
 
 ## Mutation lifecycle
 
