@@ -66,8 +66,9 @@ import {
   runPreparedGeneralMutation,
   runPreparedTradeMutation,
 } from "./stagedMutations.js";
-import { computeRoomStats, pickEligibleAiTeam, type PoolQueryOptions } from "./poolQuery.js";
+import { computeRoomStats, type PoolQueryOptions } from "./poolQuery.js";
 import { addExpansionFranchise, applyIdleSweep, queryCachedRoomPool, refreshRoomsPlayerImages, syncRoomsPlayerUpsert } from "./roomMaintenance.js";
+import { decideIpl } from "./ai/ipl-adapter.js";
 import { buildQueue, isAllowedWebhookDestination } from "./rules.js";
 import { computeSeatId, replayTrailingAuditEvents, sanitizePublicRoomState } from "./stateProjection.js";
 import {
@@ -95,7 +96,7 @@ export class AuctionEngine extends EventEmitter {
   private purchases = new Map<string, Purchase[]>();
   private unsold = new Map<string, number[]>();
   private totalBidsByRoom = new Map<string, number>();
-  private aiValuations = new Map<string, number>();
+  private aiStrategySeeds = new Map<string, number>();
   private aiNextActionAt = new Map<string, number>();
   private pendingPublishRooms = new Set<string>();
   private stagedTrade:{roomId:string;events:EngineAuditEvent[]}|null=null;
@@ -118,7 +119,7 @@ export class AuctionEngine extends EventEmitter {
       purchases: this.purchases,
       unsold: this.unsold,
       totalBidsByRoom: this.totalBidsByRoom,
-      aiValuations: this.aiValuations,
+      aiStrategySeeds: this.aiStrategySeeds,
       aiNextActionAt: this.aiNextActionAt,
       lastActivityAt: this.lastActivityAt,
       lastDisconnectAt: this.lastDisconnectAt,
@@ -762,7 +763,7 @@ export class AuctionEngine extends EventEmitter {
     this.totalBidsByRoom.set(id, (this.totalBidsByRoom.get(id) || 0) + 1);
     this.recordMeaningfulActivity(state);
     if (state.settings.aiBotsEnabled) {
-      this.aiNextActionAt.set(id, Date.now() + 1100 + Math.floor(Math.random() * 1400));
+      this.aiNextActionAt.set(id, Date.now() + 250);
     }
     this.addEvent(id, "BID_PLACED", `${bidInfo.teamCode} bid ₹${(bidInfo.priceLakh / 100).toFixed(2)} Cr for ${bidInfo.playerName}.`, {
       teamCode: bidInfo.teamCode,
@@ -993,7 +994,7 @@ export class AuctionEngine extends EventEmitter {
   private openCurrentPlayer(state: RoomState): void {
     const queue = this.queues.get(state.roomId);
     if (!queue) throw new Error("Room auction queue is unavailable.");
-    const opened = openLotIntoState(state, queue, (p) => this.enrichPlayer(p), this.aiValuations, this.aiNextActionAt);
+    const opened = openLotIntoState(state, queue, (p) => this.enrichPlayer(p), this.aiStrategySeeds, this.aiNextActionAt);
     if (!opened) this.endAuction(state.roomId, SYSTEM_ACTOR);
   }
 
@@ -1003,15 +1004,16 @@ export class AuctionEngine extends EventEmitter {
     const due = this.aiNextActionAt.get(state.roomId) || 0;
     if (now < due) return;
 
-    const maxValuation = this.aiValuations.get(state.roomId) || auction.player.basePrice;
-    const chosen = pickEligibleAiTeam(state, auction, maxValuation, state.settings);
-    if (!chosen) {
-      this.aiNextActionAt.set(state.roomId, now + 60000);
+    const decision = decideIpl(state, this.queues.get(state.roomId) || [], this.purchases.get(state.roomId) || [], this.aiStrategySeeds.get(state.roomId) ?? 0, now);
+    if (decision.kind !== "bid") {
+      this.aiNextActionAt.set(state.roomId, decision.kind === "wait" ? decision.at : auction.deadlineAt);
       return;
     }
-
-    try { this.bidRealtime(state.roomId, chosen.code, SYSTEM_ACTOR); }
-    catch { this.aiNextActionAt.set(state.roomId, now + 2000); }
+    // The system actor still goes through the same authoritative validation.
+    const team = state.teams.find(t => t.code === decision.bidder);
+    if (!team?.isAiControlled || team.ownerParticipantId) return;
+    try { this.bidRealtime(state.roomId, team.code, SYSTEM_ACTOR, { playerId: auction.player.id, amountLakh: decision.amount }); }
+    catch { this.aiNextActionAt.set(state.roomId, now + 1000); }
   }
 
   private finalizeCurrent(roomId: string, scheduleAutoAdvance = true): void {
