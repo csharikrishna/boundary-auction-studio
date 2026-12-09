@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AuctionEngine } from "../src/auction/engine.js";
-import { createPlayerEvidenceProvider, getDefaultEvidenceProvider } from "../src/auction/ai/playerEvidence.js";
+import { createPlayerEvidenceProvider } from "../src/auction/ai/playerEvidence.js";
 import { observeIpl, decideIpl } from "../src/auction/ai/ipl-adapter.js";
+import { completeAuctionState } from "../src/auction/lotLifecycle.js";
 import { rankFranchises, selectBestPlayingXI } from "../src/auction/ranking.js";
 import { issueParticipantCredential } from "../src/infra/participantSession.js";
 import type { AuctionSnapshot, Purchase } from "../src/types.js";
@@ -15,8 +16,8 @@ const snapshot = JSON.parse(
   readFileSync(path.resolve(__dirname, "../../../data/auction-snapshot.json"), "utf8"),
 ) as AuctionSnapshot;
 
-test("playerEvidence defaults to score-free unknown when no external evidence file is present", () => {
-  const provider = getDefaultEvidenceProvider();
+test("playerEvidence is score-free unknown when no evidence report is supplied", () => {
+  const provider = createPlayerEvidenceProvider(null);
   assert.equal(provider.evaluate("pat-cummins").status, "unknown");
   assert.equal(provider.evaluate("non-existent").status, "unknown");
 });
@@ -112,4 +113,13 @@ test("ranking and observeIpl integrate verified evidence without using auction p
 
   const ranked = rankFranchises(state.teams, 12000, provider);
   assert.equal(ranked.length, state.teams.length);
+
+  // Exercise the production completion function, not merely the optional ranking parameter.
+  const completion = structuredClone(state);
+  completion.teams[0].squad = squad;
+  const final = completeAuctionState(completion, provider);
+  const result = final.find(entry => entry.teamCode === completion.teams[0].code)!;
+  assert.equal(result.mvpSigning?.playerId, "p1");
+  assert.deepEqual(completion.leaderboard, final);
+  assert.equal(completion.status, "complete");
 });
