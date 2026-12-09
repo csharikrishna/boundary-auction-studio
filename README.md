@@ -7,14 +7,18 @@ A real-time multiplayer IPL-style cricket franchise auction web application buil
 ## Highlights
 
 - **Next.js 16.5.0 + React 19** broadcast war room with IPL Royal Blue Light Theme (default) + Obsidian Dark Mode, Desktop 360° Orbital Franchise Ring (`>=1024px`), and Mobile Stage-First Arena (`<1024px`).
-- **Node.js 22+ / Express 5 / Socket.IO 4.8.4** with compact ~320-byte `room:bid_tick` delta sync, live host-editable bid timers (5s–60s), and AI franchise rivals.
-- **Open Player Trade Desk:** Franchises can list signed players mid-auction, edit asking prices live, negotiate offers/counters, and settle atomic cash flows.
+- **Node.js 22+ / Express 5 / Socket.IO 4.8.4** with compact ~320-byte `room:bid_tick` delta sync, live host-editable bid timers (5s–60s), and adaptive AI franchise rivals.
+- **Open Player Trade Desk:** Franchises can list signed players mid-auction, edit asking prices live, negotiate offers/counters, and settle atomic cash flows. Direct player-for-player swaps may include cash.
+- **Adaptive AI Rivals:** Private seeded policies, difficulty tiers, budget and portfolio planning; local TypeScript inference with no external AI API. Verified player-performance rankings are still pending.
+- **Optional Voice:** Card-free P2P WebRTC with public STUN and explicit microphone consent; no audio relay through Render. Restricted networks may fail without TURN.
 - **466-Player Pool & Player Gallery (`/images`):** Searchable 466-player pool with role breakdowns (WK, Batsmen, Bowlers, All-Rounders), 8 overseas-player cap enforcement, and a full **Player Gallery** to add new players, edit player data, and upload/manage portraits.
 - **On-Device Image Caching (< 50 MB):** 340 compressed WebP portraits (`3.45 MB` total) cached persistently on device via `public/sw.js` (`CacheFirst`) and optional Cloudflare CDN (`wrangler.jsonc`).
 - **Completed Archives, Playing XI & Exports (`/archive`):** Persistent Playing XI lineups with batting order, read-only finalized auction archives (14-day default retention, 7–30 days configurable), and authorized PDF/XLSX exports.
-- **Production Cloud Ready:** `render.yaml` (API + managed Redis), `vercel.json` (Next.js frontend), `wrangler.jsonc` (Cloudflare edge media CDN), `docker-compose.yml`, and `supabase/migrations/` (`001`–`004`).
+- **Production Cloud Ready:** `render.yaml` (API + managed Redis), `vercel.json` (Next.js frontend), `wrangler.jsonc` (Cloudflare edge media CDN), `docker-compose.yml`, and `supabase/migrations/` (see the full ordered migration history).
 
 ## Start here
+
+For development and coding agents, read [AGENTS.md](AGENTS.md), [CONTRIBUTING.md](CONTRIBUTING.md) and the [documentation index](docs/README.md). Module READMEs describe ownership and invariants. Run `npm run verify:docs` and `npm run verify:architecture` after changes. The architecture gate enforces a 1,000-physical-line maximum for tracked source files.
 
 Read these first:
 
@@ -97,7 +101,7 @@ See [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) for source/rights rules and
   ```bash
   docker compose up -d
   ```
-- **Production Cloud:** Deploy the Next.js frontend on **Vercel** (`vercel.json`), the Express + Socket.IO API & managed **Redis** on **Render** (`render.yaml`), edge image assets on **Cloudflare Workers** (`wrangler.jsonc`), and durable room/purchase/archive persistence on **Supabase** (`supabase/migrations/001`–`004`). See [`docs/CLOUD-DEPLOYMENT.md`](docs/CLOUD-DEPLOYMENT.md) and [`docs/FINAL-RELEASE.md`](docs/FINAL-RELEASE.md).
+- **Production Cloud:** Deploy the Next.js frontend on **Vercel** (`vercel.json`), the Express + Socket.IO API & managed **Redis** on **Render** (`render.yaml`), edge image assets on **Cloudflare Workers** (`wrangler.jsonc`), and durable room/purchase/archive persistence on **Supabase** (see the full ordered migration history in `supabase/migrations/`). See [`docs/CLOUD-DEPLOYMENT.md`](docs/CLOUD-DEPLOYMENT.md) and [`docs/FINAL-RELEASE.md`](docs/FINAL-RELEASE.md).
 
 ## Project structure
 
@@ -119,7 +123,7 @@ See [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) for source/rights rules and
 
 ## Important design boundaries
 
-1. **Authoritative server:** Browser clients request bids; the API calculates the amount and validates purse, 25-player squad cap, and 8-overseas-player limit.
+1. **Authoritative server:** Browser clients request bids; the API calculates the amount and validates purse and configured squad and overseas limits (defaults 25 and 8).
 2. **Money representation:** Backend amounts are integer ₹ lakh. Convert to crore for display by dividing by 100.
 3. **Compact WebSocket deltas:** Active bids broadcast ~320-byte `room:bid_tick` packets instead of full room snapshots; out-of-order versions trigger an automatic `room:join` resync.
 4. **Data rights:** Verify player image attributions and dataset rights before commercial/public launch. See [`DATA-LICENSE.md`](DATA-LICENSE.md).
@@ -130,3 +134,7 @@ See [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) for source/rights rules and
 - **Backend:** Node.js `>=22`, Express `5`, Socket.IO `4.8.4`, Sharp, `ioredis`
 - **Database / Cache:** Redis (`REDIS_URL`), Supabase PostgREST (`supabase/migrations/001_auction_studio.sql`)
 - **Cloud / Edge:** Vercel (`vercel.json`), Render (`render.yaml`), Cloudflare Workers (`wrangler.jsonc`)
+
+<!-- boundary-docs:begin -->
+See [agent instructions](AGENTS.md), [contributing](CONTRIBUTING.md) and [documentation index](docs/README.md).
+<!-- boundary-docs:end -->

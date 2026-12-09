@@ -4,6 +4,8 @@ import { ServiceWorkerRegistrar } from "../components/ServiceWorkerRegistrar";
 import "./globals.css";
 import "./styles/studio-archive.css";
 import "./styles/lobby.css";
+import "./styles/lobby-panels.css";
+import "./styles/lobby-responsive.css";
 import "./styles/arena-core.css";
 import "./styles/arena-stage.css";
 import "./styles/arena-panels.css";

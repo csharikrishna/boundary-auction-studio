@@ -15,3 +15,38 @@ npm run images:scrape -- --player "Virat Kohli" --dry-run
 npm run images:scrape -- --limit 25
 npm run images:scrape -- --all
 ```
+
+<!-- boundary-docs:begin -->
+## Module ownership
+
+Offline maintenance, verification, benchmarks and release checks.
+
+Run from the repository root. Do not run scraping or deploy commands automatically; verify licensing and environment first. AI experiments are offline, not part of live requests. verify-architecture.mjs checks physical line limits and direct AI-core import boundaries.
+
+See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](../AGENTS.md).
+
+
+## Direct module inventory
+
+<!-- module-inventory:begin -->
+- benchmark-ai.ts
+- benchmark-runtime.ts
+- cloudflare-cdn-worker.mjs
+- deploy-all.ps1
+- enrich-player-profiles.mjs
+- lib/
+- load-test.mjs
+- optimize-player-images.mjs
+- prepare-player-evidence.mjs
+- redis-release-check.ts
+- release-browser-check.py
+- scrape-player-images.mjs
+- tests/
+- verify-architecture.mjs
+- verify-docs.mjs
+- verify-export-files.mjs
+- verify-player-images.mjs
+- verify-seed.mjs
+- voice-p2p-browser-check.py
+<!-- module-inventory:end -->
+<!-- boundary-docs:end -->

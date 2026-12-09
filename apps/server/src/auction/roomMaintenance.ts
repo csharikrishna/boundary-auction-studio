@@ -192,7 +192,7 @@ export function syncRoomsPlayerUpsert(
   rooms: Map<string, RoomState>,
   queues: Map<string, Player[]>,
   purchases: Map<string, Purchase[]>,
-  customQueueRooms: Set<string>,
+  markCustomQueue: (roomId: string) => void,
   player: Player,
   isNew: boolean,
   resolveImage: ((playerId: string, playerName?: string) => PlayerPrimaryImage | null) | undefined,
@@ -200,7 +200,7 @@ export function syncRoomsPlayerUpsert(
 ): void {
   for (const [roomId, state] of rooms.entries()) {
     if (syncRoomPlayerData(state, queues.get(roomId), purchases.get(roomId), player, isNew, resolveImage)) {
-      customQueueRooms.add(roomId);
+      markCustomQueue(roomId);
       publish(roomId, true);
     }
   }

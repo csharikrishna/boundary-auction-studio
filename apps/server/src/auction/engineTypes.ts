@@ -26,6 +26,8 @@ export interface PersistedRoomSnapshot {
   unsoldIndices: number[];
   totalBids: number;
   queue?: Player[];
+  /** Explicit non-default queue; retained by compact recovery. */
+  customQueue?: true;
   aiStrategySeed?: number;
   aiPolicyVersion?: number;
   /** Deprecated snapshot field; never interpreted as player ability. */
@@ -50,7 +52,17 @@ export interface PreparedBid<T> {
   delta: BidTickDelta;
   events: EngineAuditEvent[];
   aiNextActionAt: number | undefined;
+  aiStepStartedAt?: number;
   isSystemActor?: boolean;
+}
+
+export interface PreparedTrade<T> {
+  result: T;
+  snapshot: PersistedRoomSnapshot | null;
+  events: EngineAuditEvent[];
+  beforeVersion: number;
+  aiNextActionAt?: number;
+  aiStepStartedAt?: number;
 }
 
 export interface PreparedGeneral<T> {

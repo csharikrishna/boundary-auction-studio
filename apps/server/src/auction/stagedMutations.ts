@@ -1,6 +1,11 @@
 import type { RoomState } from "../types.js";
-import type { EngineAuditEvent, PersistedRoomSnapshot, PreparedBid, PreparedGeneral } from "./engineTypes.js";
+import type { EngineAuditEvent, PersistedRoomSnapshot, PreparedBid, PreparedGeneral, PreparedTrade } from "./engineTypes.js";
 import { applyPreparedRoomMaps, captureAndCloneRoomMaps, restoreCapturedRoomMaps, type RoomMapSet } from "./roomStoreBags.js";
+
+function restoreEntry<T>(map: Map<string, T>, id: string, value: T | undefined): void {
+  if (value === undefined) map.delete(id);
+  else map.set(id, value);
+}
 
 /** Stages a trade command against isolated room and ledger clones. */
 export function runPreparedTradeMutation<T>(
@@ -11,10 +16,13 @@ export function runPreparedTradeMutation<T>(
   exportCompact: (roomId: string) => PersistedRoomSnapshot | null,
   setStagedTrade: (stage: { roomId: string; events: EngineAuditEvent[] } | null) => void,
   invalidatePoolCache: (roomId: string) => void,
-): { result: T; snapshot: PersistedRoomSnapshot | null; events: EngineAuditEvent[]; beforeVersion: number } {
+): PreparedTrade<T> {
   const ledger = maps.purchases.get(id) || [];
   const beforeVersion = original.version || 0;
   const digest = maps.lastPoolDigest.get(id);
+  const previousAi = maps.aiNextActionAt.get(id);
+  const previousAiStep = maps.aiStepStartedAt.get(id);
+  const previousActivity = maps.lastActivityAt.get(id);
   const events: EngineAuditEvent[] = [];
   maps.rooms.set(id, structuredClone(original));
   maps.purchases.set(id, structuredClone(ledger));
@@ -25,13 +33,16 @@ export function runPreparedTradeMutation<T>(
       throw new Error("Trade domain commands must be synchronous.");
     }
     const snapshot = (maps.rooms.get(id)?.version || 0) !== beforeVersion ? exportCompact(id) : null;
-    return { result, snapshot, events, beforeVersion };
+    return { result, snapshot, events, beforeVersion, aiNextActionAt: maps.aiNextActionAt.get(id), aiStepStartedAt: maps.aiStepStartedAt.get(id) };
   } finally {
     setStagedTrade(null);
     maps.rooms.set(id, original);
     maps.purchases.set(id, ledger);
     if (digest === undefined) maps.lastPoolDigest.delete(id);
     else maps.lastPoolDigest.set(id, digest);
+    restoreEntry(maps.aiNextActionAt, id, previousAi);
+    restoreEntry(maps.aiStepStartedAt, id, previousAiStep);
+    restoreEntry(maps.lastActivityAt, id, previousActivity);
     invalidatePoolCache(id);
   }
 }
@@ -76,6 +87,7 @@ export function runPreparedBidMutation<T>(
       delta: stage.delta,
       events,
       aiNextActionAt: maps.aiNextActionAt.get(id),
+      aiStepStartedAt: maps.aiStepStartedAt.get(id),
     };
   } finally {
     setStagedBid(null);
@@ -183,6 +195,7 @@ export function applyCommittedBid<T>(
   maps.totalBidsByRoom.set(id, prepared.snapshot.totalBids);
   if (prepared.aiNextActionAt === undefined) maps.aiNextActionAt.delete(id);
   else maps.aiNextActionAt.set(id, prepared.aiNextActionAt);
+  restoreEntry(maps.aiStepStartedAt, id, prepared.aiStepStartedAt);
   if (!prepared.isSystemActor) touchRoom(id);
   for (const event of prepared.events) emit("auditEvent", event);
   emit("bidTick", id, prepared.delta);

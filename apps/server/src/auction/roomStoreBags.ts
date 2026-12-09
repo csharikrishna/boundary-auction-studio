@@ -154,6 +154,7 @@ export function buildExportSnapshot(
     unsoldIndices: isComplete ? [] : [...(maps.unsold.get(id) || [])],
     totalBids: maps.totalBidsByRoom.get(id) || 0,
     ...(omitQueue ? {} : { queue: isComplete ? [] : [...(maps.queues.get(id) || [])] }),
+    ...(!isComplete && customQueueRooms.has(id) ? { customQueue: true as const } : {}),
     aiStrategySeed: isComplete ? undefined : maps.aiStrategySeeds.get(id),
     aiPolicyVersion: isComplete || !maps.aiStrategySeeds.has(id) ? undefined : 2,
     ...(passcodeHash ? { passcodeHash } : {}),

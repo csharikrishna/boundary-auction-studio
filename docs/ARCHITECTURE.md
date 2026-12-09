@@ -1,83 +1,44 @@
-# Architecture & Folder Structure
+<!-- boundary-docs:begin -->
+# Architecture & module boundaries
 
-Boundary Auction Studio uses a modular monorepo layout engineered for crisp visual fidelity on Desktop & Mobile, low-latency real-time bidding, durable cloud optionality, and zero-bloat modules (every source file under ~900 LOC).
+Read the [documentation index](README.md) and [root agent instructions](../AGENTS.md). See [module contracts](MODULE-CONTRACTS.md) for ownership, mutation lifecycle and allowed dependencies. The repository has two application workspaces, an offline data/script layer and SQL migrations. The source tree is authoritative; the per-folder maps identify current files.
 
-## Repository Layout
+## System topology
 
-```text
-.
-├── apps/
-│   ├── server/src/
-│   │   ├── index.ts                # HTTP + Socket.IO server entrypoint, static image mounts & lifecycle
-│   │   ├── types.ts                # Authoritative RoomState, Player, Purchase, BidTickDelta, Trade types
-│   │   ├── auction/
-│   │   │   ├── engine.ts           # Core stateful room lifecycle, bid timing, lot finalization & events
-│   │   │   ├── rules.ts            # Franchise defaults, IPL dynamic bid tiers, queue builder, pool categories
-│   │   │   ├── poolQuery.ts        # Stats aggregation, cached pool filtering, image sync & AI bidding helper
-│   │   │   ├── transfers.ts        # Open player listing, live price editing, offers, counters & cash flow
-│   │   │   └── ranking.ts          # Balanced Best-XI scoring & post-auction franchise leaderboard
-│   │   ├── media/
-│   │   │   └── imageManifest.ts    # Player-to-portrait lookup, WebP upload optimization & moderation state
-│   │   ├── http/
-│   │   │   ├── roomRoutes.ts       # Cached catalog APIs, room creation, bidding & live timer settings
-│   │   │   ├── tradeRoutes.ts      # REST endpoints for open player sales, price edits & negotiation
-│   │   │   ├── imageRoutes.ts      # Admin gallery media review, search & multipart portrait uploads
-│   │   │   ├── playerAdminRoutes.ts # Add new player & edit player data endpoints with live room sync
-│   │   │   └── utils.ts            # Shared route async error guards & Excel cell parsers
-│   │   ├── infra/
-│   │   │   ├── env.ts              # Env parsing & CORS allowlist (with Vercel preview regex support)
-│   │   │   ├── redisCache.ts       # ioredis client with transparent in-memory TTL fallback
-│   │   │   └── supabaseStore.ts    # PostgREST persistence store for rooms & purchases
-│   │   └── ws/
-│   │       └── socketGateway.ts    # Room join/leave, compact room:bid_tick deltas, chat & trade events
-│   │
-│   └── web/
-│       ├── public/
-│       │   ├── sw.js               # Persistent on-device CacheFirst worker for /player-images/ (<50 MB cap)
-│       │   ├── brand/              # Boundary brand mark & wordmark WebP assets
-│       │   └── player-images/      # Optimized WebP portraits (~3.45 MB total) + stock fallback card
-│       ├── app/styles/             # Modular CSS skins (light IPL Royal Blue default + obsidian dark mode)
-│       ├── hooks/
-│       │   ├── useAuctionRoom.ts   # Single shared state controller, SWR pool cache & haptic/audio triggers
-│       │   ├── useAuctionSocket.ts # Socket.IO transport + lightweight bidTick delta merge + REST fallback
-│       │   └── useMediaQuery.ts    # Responsive split between Desktop 360° Arena and Mobile Feed
-│       ├── lib/
-│       │   ├── api.ts              # Typed REST client + Cloudflare CDN image resolution helpers
-│       │   ├── squadUtils.ts       # Role counts (WK/BAT/BOWL/AR), safe max calculation & formatting
-│       │   └── teams.ts            # IPL franchise colors, abbreviations & money formatters
-│       └── components/
-│           ├── RoomLobby.tsx       # Single-screen room setup + dual mobile iOS wheel / desktop sliders
-│           ├── ImageReviewPanel.tsx # Player Gallery search, role filters, portrait & player data studio
-│           ├── PlayerEditorModal.tsx # Add New Player & Edit Player Data modal inside Player Gallery
-│           ├── BidTimerControl.tsx # Host-editable 5s–60s timer (slider on desktop, iOS drum on mobile)
-│           ├── ScrollWheelPicker.tsx
-│           ├── ServiceWorkerRegistrar.tsx
-│           └── auction/
-│               ├── DesktopArenaView.tsx    # 3-column desktop broadcast shell (>=1024px)
-│               ├── MobileArenaView.tsx     # Stage-first vertical shell + floating thumb dock (<1024px)
-│               ├── OrbitalTableStage.tsx   # Mathematical superellipse 3D franchise desks
-│               ├── MobileStageCard.tsx     # Mobile active lot card + auctioneer bar + franchise ring
-│               ├── LotResultBanner.tsx     # Shared SOLD/UNSOLD gavel stamp, confetti & 3s advance bar
-│               ├── TradeDeskPanel.tsx      # Open sales, price editing, counter-offers & cash flow log
-│               ├── TeamInspectorPanel.tsx  # Inline franchise inspector & 1-tap Sell shortcuts
-│               ├── SquadsAndTeamsPanel.tsx # Expandable squads, team overview cards, rules & rankings
-│               ├── TeamInsightModal.tsx    # Deep squad modal (WK, BAT, BOWL, AR & 8 overseas cap)
-│               └── PlayerDossierModal.tsx  # Detailed player card & Excel valuation metrics
-├── data/                           # Canonical 466-player snapshot, image index & purchase seeds
-├── docs/                           # Architecture, API/WS contracts & cloud deployment guide
-├── render.yaml                     # Render API + managed Key-Value (Redis) blueprint
-├── vercel.json                     # Vercel Next.js build, Service Worker & immutable image cache rules
-├── wrangler.jsonc                  # Cloudflare Workers Static Assets CDN deployment config
-└── supabase/migrations/            # PostgreSQL schema for durable persistence
+```mermaid
+flowchart TD
+    Browser["Next.js browser client"] -->|REST and Socket.IO| API["Express and Socket.IO"]
+    API --> Coordinator["Room coordinator"]
+    Coordinator --> Engine["Auction domain"]
+    Engine --> Mutation["Mutation session and staged commits"]
+    Engine --> Snapshots["Snapshot lifecycle and recovery"]
+    Engine --> Publication["Versioned publication ports"]
+    Engine --> AI["IPL adapter and generic AI"]
+    Engine --> Trade["Trading domain"]
+    Coordinator --> Redis["Redis hot state and leases"]
+    Coordinator --> DB["Supabase durable storage"]
+    Browser --> CDN["Cloudflare image assets"]
+    Browser <-->|Direct WebRTC audio| Peer["Other browser"]
+    Browser -. voice signaling .-> API
 ```
 
-## Real-Time Networking & Caching Topology
+## Owners
+- [Server composition](../apps/server/src/README.md), [auction domain](../apps/server/src/auction/README.md), [trading](../apps/server/src/auction/trading/README.md), [AI](../apps/server/src/auction-intelligence/README.md).
+- [HTTP](../apps/server/src/http/README.md), [game sockets](../apps/server/src/ws/README.md), [infrastructure](../apps/server/src/infra/README.md), [voice](../apps/server/src/voice/README.md), [exports](../apps/server/src/exports/README.md).
+- [Web routes](../apps/web/app/README.md), [components](../apps/web/components/README.md), [hooks](../apps/web/hooks/README.md), [client utilities](../apps/web/lib/README.md).
+- [Data](../data/README.md), [scripts](../scripts/README.md), [migrations](../supabase/migrations/README.md).
 
-1. **Compact WebSocket Bid Deltas (`room:bid_tick`)**: Active bids emit only `{ roomId, version, serverNow, currentBidLakh, nextBidLakh, highestTeamCode, bidCount, deadlineAt, totalBids, topEvent }` (~320 bytes) rather than resending full 466-player / 250-squad snapshots on every click. Out-of-order packets automatically trigger a clean `room:join` resync.
-2. **Preload Deduplication + Persistent Device Image Cache (`sw.js`)**:
-   - The client deduplicates upcoming portrait preloads by stable `playerId:url` keys instead of per-bid object references.
-   - `public/sw.js` caches `/player-images/*.webp` and stock fallback assets in Cache Storage (`boundary-player-images-v1`, capped at 600 items — ~3.5–15 MB well under 50 MB) so players can run 100+ auctions with near-zero repeated media network traffic.
-3. **API & Cloud Storage Seams**:
-   - `/api/dashboard`, `/api/teams`, `/api/players`, and `/api/purchases` attach `Cache-Control` + `stale-while-revalidate` headers and short-TTL Redis/memory caching.
-   - Room pool queries inside `AuctionEngine` are memoized per `room.version` and invalidated automatically on bid, transfer, or portrait updates.
-   - Live room snapshots persist non-blockingly into Redis (hot state) and Supabase PostgREST (`001_auction_studio.sql`).
+## Critical flows
+**Room mutations:** REST/socket validates caller and payload, coordinator serializes and fences the room, domain stages authoritative state, storage confirms, then committed events/deltas publish. Redis leases and snapshot versions protect concurrent writers. Trade durability and recovery require special care.
+
+**Real-time state:** versioned bid/lot/presence deltas avoid full-room broadcasts; clients merge only compatible versions and resync on gaps. Pool caches, ETags and bounded image caches are separate concerns. The pool hook owns its cache lifecycle and the REST transport pins credentials across retries.
+
+**AI:** public observations enter the IPL adapter, generic policy computes an action, authoritative bidding revalidates it. Strategy seeds remain private; player performance evidence must be independently validated. Offline experiments are not live inference.
+
+**Voice:** voice signaling is separate from gameplay. P2P mode uses public STUN with direct WebRTC media; optional SFU requires explicit credentials. STUN-only connections can fail on restrictive networks. Host control of established malicious direct media is limited.
+
+**Durability and data:** Redis holds coordinated hot state; Supabase handles configured durable persistence, archival and audit data. The seed repository and portrait assets have distinct provenance and validation rules.
+
+## Extension boundaries
+Preserve public routes, socket contracts, state authority, privacy, resource limits and recovery behavior. Prefer focused extraction over broad renaming. Keep every tracked source file at or below 1,000 physical lines (including tests and CSS). `npm run verify:architecture` checks the limit, portable-AI imports, relative production runtime cycles and selected dependency directions; datasets, static assets and lockfiles are not code. See [decision records](decisions/README.md).
+<!-- boundary-docs:end -->

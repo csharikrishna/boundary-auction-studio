@@ -15,3 +15,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+<!-- boundary-docs:begin -->
+## Boundary frontend instructions
+
+Follow [root AGENTS.md](../../AGENTS.md) and [web README](README.md). Keep server authority, shared room hooks, versioned transport, explicit voice consent and desktop/mobile parity. Preserve the Next.js-generated sections above.
+<!-- boundary-docs:end -->
