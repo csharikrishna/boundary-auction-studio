@@ -677,17 +677,17 @@ export default function RoomLobby() {
                     Demo Room →
                   </Link>
                 </div>
+                <div className="join-open-divider" />
+                <Link href="/open-rooms" className="join-open-rooms-cta">
+                  <span className="join-open-dot" aria-hidden="true" />
+                  <span className="join-open-copy">
+                    <strong>Play with others</strong>
+                    <small>Browse open rooms or claim a free team instantly</small>
+                  </span>
+                  <ArrowRight size={16} className="join-open-arrow" />
+                </Link>
               </form>
             </div>
-
-            <Link href="/open-rooms" className="lobby-card lobby-open-rooms-card">
-              <span className="open-rooms-card-icon"><Users size={17} /></span>
-              <span className="open-rooms-card-copy">
-                <strong>Play with others</strong>
-                <small>See open rooms or join a free team instantly</small>
-              </span>
-              <ArrowRight size={16} />
-            </Link>
 
             <section className="lobby-card lobby-preview-card" aria-label="Room preview">
               <div className="preview-card-head">
