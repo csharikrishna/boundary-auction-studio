@@ -32,6 +32,7 @@ export interface CacheClient {
   unregisterOpenRoom?(roomId: string): Promise<void>;
   listOpenRoomIds?(): Promise<string[]>;
   markRoomDisbanded?(roomId: string, ttlSeconds?: number): Promise<void>;
+  commitRoomDisband?(roomId:string,lockKey:string,owner:string,ttlSeconds:number):Promise<boolean>;
   isRoomDisbanded?(roomId: string): Promise<boolean>;
   ping(): Promise<boolean>;
   close(): Promise<void>;
@@ -182,6 +183,12 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       async registerOpenRoom(roomId) { localOpenRooms.add(roomId.trim().toUpperCase()); },
       async unregisterOpenRoom(roomId) { localOpenRooms.delete(roomId.trim().toUpperCase()); },
       async listOpenRoomIds() { return [...localOpenRooms]; },
+      async commitRoomDisband(id,lockKey,owner,ttlSeconds) {
+        if (!ownsLocalLock(lockKey,owner)) return false;
+        localOpenRooms.delete(id); memDelete(`boundary:room:${id}`); pendingTrades.delete(id);
+        localDisbanded.set(id,Date.now()+Math.max(60,ttlSeconds)*1000);
+        return true;
+      },
       async markRoomDisbanded(roomId, ttlSeconds = 86400) {
         const id = roomId.trim().toUpperCase();
         localOpenRooms.delete(id);
@@ -457,6 +464,14 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         try { return await client.smembers("boundary:open_rooms"); } catch {}
       }
       return [...localOpenRooms];
+    },
+    async commitRoomDisband(id,lockKey,owner,ttlSeconds) {
+      if (!ready || client.status !== "ready") return false;
+      const result = await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('SET',KEYS[2],'1','EX',ARGV[2]); redis.call('DEL',KEYS[3],KEYS[4]); redis.call('SREM',KEYS[5],ARGV[3]); return 1",5,lockKey,`boundary:disbanded:${id}`,`boundary:room:${id}`,`boundary:trade-pending:${id}`,"boundary:open_rooms",owner,Math.max(60,Math.ceil(ttlSeconds)),id);
+      if (Number(result)!==1) return false;
+      localOpenRooms.delete(id); memDelete(`boundary:room:${id}`);
+      localDisbanded.set(id,Date.now()+Math.max(60,ttlSeconds)*1000);
+      return true;
     },
     async markRoomDisbanded(roomId, ttlSeconds = 86400) {
       const id = roomId.trim().toUpperCase();

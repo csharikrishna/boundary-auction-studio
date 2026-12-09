@@ -29,6 +29,8 @@ function eventRow(entry: AuditEventWrite) {
   };
 }
 
+export type RevocationRecord = { tokenId: string; roomId: string; seatId?: string | null; reason: string; expiresAt: string };
+
 export interface SupabaseStore {
   enabled: boolean;
   outboundBodyBytes?(): number;
@@ -41,6 +43,7 @@ export interface SupabaseStore {
   loadLatestCheckpoint?<T>(id:string):Promise<T|null>;
   saveRoomSnapshot(roomId: string, snapshot: unknown, status: string): Promise<void>;
   commitTradeSnapshot?(roomId:string,expectedVersion:number,snapshot:unknown):Promise<boolean>;
+  commitRevocationSnapshot?(roomId:string,expectedVersion:number,snapshot:unknown,record:RevocationRecord):Promise<boolean>;
   loadRoomSnapshot<T>(roomId: string): Promise<T | null>;
   appendRoomEvent(entry: AuditEventWrite): Promise<void>;
   appendRoomEvents?(entries: AuditEventWrite[]): Promise<void>;
@@ -183,6 +186,12 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
       const response=await checkedFetch(restRoot+'/rpc/commit_trade_snapshot',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:roomId,p_expected_version:expectedVersion,p_snapshot:snapshot})});
       const outcome = await response.json();
       if (typeof outcome !== "boolean") throw new Error("Unrecognized trade storage outcome.");
+      return outcome;
+    },
+    async commitRevocationSnapshot(roomId,expectedVersion,snapshot,record) {
+      const response=await checkedFetch(restRoot+'/rpc/commit_room_revocation',{method:'POST',headers:headers(),body:JSON.stringify({p_room_id:roomId,p_expected_version:expectedVersion,p_snapshot:snapshot,p_token_id:record.tokenId,p_seat_id:record.seatId??null,p_reason:record.reason,p_expires_at:record.expiresAt})});
+      const outcome = await response.json();
+      if (typeof outcome !== "boolean") throw new Error("Unrecognized revocation storage outcome.");
       return outcome;
     },
     async saveRoomSnapshot(roomId, snapshot, status) {

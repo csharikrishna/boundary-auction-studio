@@ -44,7 +44,7 @@ export function registerRoomRoutes(
   },
 ): void {
   const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator, flushRoom } = deps;
-  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean; bid?: boolean }): Promise<T> =>
+  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean; bid?: boolean; revokeReason?: string }): Promise<T> =>
     coordinator ? coordinator.withRoomMutation(roomId, fn, opts) : fn();
   const ensureRoom = async (rawRoomId: string | string[] | undefined) => {
     const roomId = String(rawRoomId || "");
@@ -694,10 +694,10 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "");
     const pid = await readValidParticipantId(req);
     try {
-      const { revokedRawParticipantId, revokedSeatId, state } = await runMutate(roomId, () =>
+      const { state } = await runMutate(roomId, () =>
         engine.revokeParticipant(roomId, { actorParticipantId: pid, selfSignOut: true }),
+        { revokeReason: "Signed out" },
       );
-      await coordinator?.revokeToken(revokedRawParticipantId, roomId, revokedSeatId, "Signed out");
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, state });
     } catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
@@ -708,10 +708,10 @@ export function registerRoomRoutes(
     const seatId = String(req.params.seatId || "");
     const pid = await readValidParticipantId(req);
     try {
-      const { revokedRawParticipantId, revokedSeatId, state } = await runMutate(roomId, () =>
+      const { state } = await runMutate(roomId, () =>
         engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false }),
+        { revokeReason: "Revoked by room host" },
       );
-      await coordinator?.revokeToken(revokedRawParticipantId, roomId, revokedSeatId, "Revoked by room host");
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, state });
     } catch (error) {
@@ -727,10 +727,8 @@ export function registerRoomRoutes(
     try {
       const outcome = await runMutate(roomId, () =>
         engine.voteKickParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid }),
+        { revokeReason: "Removed by majority vote" },
       );
-      if (outcome.kicked && outcome.revokedRawParticipantId && outcome.revokedSeatId) {
-        await coordinator?.revokeToken(outcome.revokedRawParticipantId, roomId, outcome.revokedSeatId, "Removed by majority vote");
-      }
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, kicked: outcome.kicked, voteCount: outcome.voteCount, requiredVotes: outcome.requiredVotes, state: outcome.state });
     } catch (error) {

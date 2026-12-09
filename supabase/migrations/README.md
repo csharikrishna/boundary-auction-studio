@@ -24,5 +24,6 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 - 008_rls_policies_and_security_hardening.sql
 - 009_open_rooms_and_tombstones.sql
 - 010_snapshot_tombstone_lock.sql
+- 011_atomic_room_revocation.sql
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->

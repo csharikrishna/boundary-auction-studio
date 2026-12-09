@@ -116,3 +116,21 @@ begin
  if not public.is_auction_room_expired('DISQA01') then raise exception 'tombstone lost'; end if;
 end $$;
 rollback;
+
+-- Atomic session removal: retries preserve exact snapshot and token ledger together.
+begin;
+do $$
+declare first jsonb:='{"state":{"roomId":"REVQA01","status":"waiting","version":1},"purchases":[]}'::jsonb;
+ candidate jsonb;
+ token text:='tok_1234567890abcdef12345678';
+begin
+ if not public.reserve_auction_room_code('REVQA01') then raise exception 'reservation failed'; end if;
+ perform public.save_auction_snapshot('REVQA01','waiting',first,14);
+ candidate:=jsonb_set(first,'{state,version}','2');
+ if not public.commit_room_revocation('REVQA01',1,candidate,token,'seat_example','test',now()+interval '30 days') then raise exception 'atomic revocation rejected'; end if;
+ if not public.commit_room_revocation('REVQA01',1,candidate,token,'seat_example','test',now()+interval '30 days') then raise exception 'revocation retry rejected'; end if;
+ if not exists(select 1 from public.auction_rooms where room_id='REVQA01' and snapshot_json=candidate) or not exists(select 1 from public.revoked_participant_sessions where token_id=token and room_id='REVQA01') then raise exception 'atomic revocation incomplete'; end if;
+ if public.commit_room_revocation('REVQA01',1,jsonb_set(candidate,'{state,status}','"active"'),'tok_aaaaaaaaaaaaaaaaaaaaaaaa',null,'conflict',now()+interval '30 days') then raise exception 'conflicting revocation accepted'; end if;
+ if exists(select 1 from public.revoked_participant_sessions where token_id='tok_aaaaaaaaaaaaaaaaaaaaaaaa') then raise exception 'rejected candidate revoked token'; end if;
+end $$;
+rollback;
