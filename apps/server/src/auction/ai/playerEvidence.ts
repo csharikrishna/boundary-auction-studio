@@ -239,7 +239,10 @@ export function getDefaultEvidenceDiagnostics(): PlayerEvidenceDiagnostics {
 const retainedProviders = new Map<string, PlayerEvidenceProviderWithDiagnostics>();
 export function resolveRoomEvidenceProvider(version?: string): PlayerEvidenceProviderWithDiagnostics {
   const current = getDefaultEvidenceProvider();
-  if (version === undefined || version === current.sourceVersion) return current;
+  // All snapshots created before room pinning used the PR #20 default.
+  // Keep that exact provider instead of upgrading legacy rooms on restore.
+  version ??= "evidence-v2-cde5868e79aae7a5da654ca43ff3c8f412c9cd961bdc02144e562c11a2b015d3";
+  if (version === current.sourceVersion) return current;
   if (version === "score-free-v1") return buildScoreFreeProvider("score_free_fallback");
   if (!/^evidence-v2-[a-f0-9]{64}$/.test(version)) throw new Error("Unsupported room evidence version");
   const cached = retainedProviders.get(version);

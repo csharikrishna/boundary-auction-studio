@@ -227,15 +227,23 @@ test("room pins evidence across snapshot recovery and rejects missing versions b
   assert.equal(incompatible.status,"waiting");
 });
 
-test("retained release artifact resolves its original version without changing numeric evidence",()=>{
+test("retained and legacy rooms use the prior release evidence; new rooms use reviewed refresh",()=>{
   const old=resolveRoomEvidenceProvider("evidence-v2-cde5868e79aae7a5da654ca43ff3c8f412c9cd961bdc02144e562c11a2b015d3");
   const current=getDefaultEvidenceProvider();
+  assert.equal(resolveRoomEvidenceProvider().sourceVersion,old.sourceVersion);
   assert.notEqual(old.sourceVersion,current.sourceVersion);
+  assert.equal(old.diagnostics.verifiedRecords,83);
+  assert.equal(current.diagnostics.verifiedRecords,181);
+  assert.equal(old.evaluate("pat-cummins").status,"unknown");
+  assert.equal(current.evaluate("pat-cummins").status,"verified");
+  assert.equal(current.evaluate("virat-kohli").status,"verified");
+  assert.equal(current.evaluate("lalit-yadav").status,"unknown");
+  let stable=0;
   for(const p of snapshot.players){
     const a=old.evaluate(p.id),b=current.evaluate(p.id);
-    assert.equal(a.status,b.status);
     if(a.status==="verified"&&b.status==="verified"){
-      assert.equal(a.score,b.score);assert.equal(a.uncertainty,b.uncertainty);assert.equal(a.sampleSize,b.sampleSize);
+      assert.equal(a.score,b.score);assert.equal(a.uncertainty,b.uncertainty);assert.equal(a.sampleSize,b.sampleSize);stable++;
     }
   }
+  assert.equal(stable,82);
 });

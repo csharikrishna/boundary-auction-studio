@@ -226,9 +226,9 @@ export function applySnapshotToMaps(
   enrichPlayer: (player: Player) => Player,
 ): string {
   const state = structuredClone(snapshotData.state);
-  // Validate before changing any engine maps. Legacy snapshots retain their
-  // historical default semantics; drain them before replacing the default.
-  if (state.status !== "complete" && state.evidenceVersion !== undefined) resolveRoomEvidenceProvider(state.evidenceVersion);
+  // Validate before changing engine maps; legacy snapshots resolve their
+  // last released provider rather than adopting updated statistics.
+  if (state.status !== "complete") resolveRoomEvidenceProvider(state.evidenceVersion);
   const id = state.roomId.toUpperCase();
   const defaultQueue = buildQueue(defaultPlayers, state.settings.auctionMode).map((player) => enrichPlayer(player));
   registerCatalogueVersion(defaultQueue);
