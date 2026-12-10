@@ -38,10 +38,13 @@ test("concurrent creation, saved lineup, finalization and protected archive expo
  engine.endAuction("FINAL1",token);
  assert.equal((await fetch(root+"/api/rooms/FINAL1/archive")).status,403);
  const archive=await (await fetch(root+"/api/rooms/FINAL1/archive",{headers:auth})).json();
+ assert.equal(archive.canExport,true);
+ assert.equal(archive.analytics.soldCount,1);
  assert.equal(archive.teams.find((t:{code:string})=>t.code==="CSK").lineup[0].id,ids[0]);
  assert.ok("imageUrl" in archive.teams.find((t:{code:string})=>t.code==="CSK").squad[0]);
  assert.ok("color" in archive.teams[0]);
  assert.ok(!JSON.stringify(archive).includes(token));assert.ok(!JSON.stringify(archive).includes("webhookUrl"));
+ assert.equal((await fetch(root+"/api/rooms/FINAL1/archive/exports/pdf")).status,403);
  const pdf=await fetch(root+"/api/rooms/FINAL1/archive/exports/pdf",{headers:auth});assert.equal(pdf.status,200);assert.match(pdf.headers.get("content-type")||"",/application\/pdf/);assert.ok(Buffer.from(await pdf.arrayBuffer()).toString().startsWith("%PDF-"));
  const xlsx=await fetch(root+"/api/rooms/FINAL1/archive/exports/xlsx",{headers:auth});assert.equal(xlsx.status,200);assert.equal(Buffer.from(await xlsx.arrayBuffer()).readUInt32LE(0),0x04034b50);
  assert.throws(()=>engine.setPlayingXI("FINAL1","CSK",[],token),/read-only/);assert.throws(()=>engine.postChat("FINAL1",token,"hello"),/read-only/);

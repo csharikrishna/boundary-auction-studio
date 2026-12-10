@@ -89,7 +89,11 @@ jobs:
           assert "Virat Kohli" in "\n".join(page.extract_text() for page in p.pages)
           print("PDF independently parsed and verified")
           c=openpyxl.load_workbook("release-check/championship.xlsx")
-          assert "Scoring Lineup" in c.sheetnames
+          assert {"Scoring Lineup","Auction Analytics","Auction Purchases"} <= set(c.sheetnames)
+          assert c["Auction Purchases"]["D2"].value==200
+          assert c["Rankings"]["A1"].font.bold and c["Rankings"]["A1"].fill.fgColor.rgb=="FF132B4D"
+          assert c["CSK"].freeze_panes=="A3"
+          assert c["CSK"]["H3"].value is None or c["CSK"]["H3"].value==""
           summary={r[0]:r[1] for r in c["Summary"].values if len(r)>1 and r[0]}
           assert summary["Outcome"]=="Auction champion" and summary["Leaders"]=="CSK"
           assert summary["Policy"]=="championship-v1"
@@ -98,6 +102,8 @@ jobs:
           cp=PdfReader("release-check/championship.pdf",strict=True)
           ct="\n".join(page.extract_text() for page in cp.pages)
           assert "Auction champion" in ct and "championship-v1" in ct and "Scoring Lineup" in ct
+          assert "Recorded standings / 100" in cp.pages[0].extract_text()
+          assert "Auction Purchases" in ct
           print("Championship exports independently parsed and verified")
           PY
       - uses: actions/upload-artifact@v4

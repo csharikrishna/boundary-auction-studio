@@ -283,6 +283,16 @@ with sync_playwright() as p:
     with page.expect_download(timeout=20000) as d:
         page.get_by_role("button",name="Download PDF").click()
     d.value.save_as(str(out/"auction.pdf"))
+    with page.expect_download(timeout=90000) as d:
+        page.get_by_role("button",name="Download Complete Results (.zip)").click()
+    d.value.save_as(str(out/"auction-complete.zip"))
+    import zipfile,json
+    with zipfile.ZipFile(out/"auction-complete.zip") as z:
+        names=z.namelist()
+        assert {"auction.pdf","auction.xlsx","results.png","results.json"}.issubset(names)
+        assert z.testzip() is None
+        assert json.loads(z.read("results.json"))["result"]==final_result
+        assert len([n for n in names if n.endswith("-squad.png")])==len(end.json()["teams"])
     page.reload(wait_until="domcontentloaded")
     expect(page.get_by_role("heading",name="Final standings")).to_be_visible(timeout=20000)
     page.screenshot(path=str(out/"archive-desktop.png"))

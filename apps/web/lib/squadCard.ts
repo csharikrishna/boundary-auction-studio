@@ -296,7 +296,7 @@ export async function downloadSquadCardPng(team: SquadCardTeam, roomId: string):
 }
 
 // Text/vector only: no image requests, CORS dependency, credentials or hidden game state.
-export async function downloadResultCardPng(data:ArchiveResult):Promise<void>{
+export async function renderResultCardBlob(data:ArchiveResult):Promise<Blob>{
   const rows=data.rankings.filter(r=>r.rank>0);
   const result=data.result;
   const title=result?.outcome==="champion"?"AUCTION CHAMPION":result?.outcome==="shared_champion"?"SHARED CHAMPIONS":result?.outcome==="early_finish"?"PROVISIONAL LEADERS":result?.outcome==="no_contest"?"NO CONTEST":"HISTORICAL STANDINGS";
@@ -317,6 +317,11 @@ export async function downloadResultCardPng(data:ArchiveResult):Promise<void>{
   ctx.fillStyle="#94a3b8";ctx.font="500 20px system-ui";ctx.fillText("Auction-building scores · not real match predictions",60,canvas.height-50);
   const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
   if(!blob)throw new Error("Unable to generate result image.");
+  return blob;
+}
+
+export async function downloadResultCardPng(data:ArchiveResult):Promise<void>{
+  const blob=await renderResultCardBlob(data);
   const url=URL.createObjectURL(blob);
   const link=document.createElement("a");link.download="Boundary-"+data.roomId+"-results.png";link.href=url;
   document.body.appendChild(link);try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}

@@ -2,8 +2,8 @@
 import {useEffect,useState} from "react";
 import Link from "next/link";
 import {Download,Share2} from "lucide-react";
-import {api,type ArchiveResult} from "../../lib/api";
-import {downloadSquadCardPng,renderSquadCardBlob,downloadResultCardPng,type SquadCardTeam} from "../../lib/squadCard";
+import {api,fetchArchiveFile,type ArchiveResult} from "../../lib/api";
+import {downloadSquadCardPng,renderSquadCardBlob,downloadResultCardPng,renderResultCardBlob,type SquadCardTeam} from "../../lib/squadCard";
 import {buildZipBlob} from "../../lib/zipClient";
 import {formatMoney} from "../../lib/teams";
 import {PlayerAvatar} from "../auction/PlayerAvatar";
@@ -36,21 +36,36 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
 
   const saveResultsCard=async()=>{if(!data)return;setBusy("png");setError("");try{await downloadResultCardPng(data);}catch(e){setError(e instanceof Error?e.message:"Image export failed");}finally{setBusy("");}};
 
-  const downloadAllSquadsZip=async()=>{
+  const downloadAllSquadsZip=async(full=false)=>{
     if(!data)return;
-    setBusy("zip");setError("");
+    setBusy(full?"complete package":"zip");setError("");
     try{
       const entries:Array<{name:string;data:Uint8Array}>=[];
-      for(const t of data.teams){
+      let total=0;
+      const add=async(name:string,blob:Blob)=>{
+        total+=blob.size;
+        if(total>40*1024*1024)throw new Error("Package exceeds 40 MB. Download files individually instead.");
+        entries.push({name,data:new Uint8Array(await blob.arrayBuffer())});
+      };
+      if(full){
+        setBusy("package · PDF");await add("auction.pdf",await fetchArchiveFile(roomId,"pdf"));
+        setBusy("package · Excel");await add("auction.xlsx",await fetchArchiveFile(roomId,"xlsx"));
+        await add("results.png",await renderResultCardBlob(data));
+        // Projected public/archive fields only; do not include access metadata or credentials.
+        const {canExport:_canExport,...record}=data;
+        await add("results.json",new Blob([JSON.stringify(record,null,2)],{type:"application/json"}));
+      }
+      for(const [index,t] of data.teams.entries()){
+        setBusy(`package · squad ${index+1}/${data.teams.length}`);
         const blob=await renderSquadCardBlob(toFranchise(t),roomId);
         if(!blob)throw new Error(`Unable to render ${t.code} squad card.`);
-        entries.push({name:`${t.code}-${roomId}-squad.png`,data:new Uint8Array(await blob.arrayBuffer())});
+        await add(`${t.code}-${roomId}-squad.png`,blob);
       }
       if(!entries.length)throw new Error("No squad cards available to package.");
       const zip=buildZipBlob(entries);
       const url=URL.createObjectURL(zip);
-      const a=document.createElement("a");a.href=url;a.download=`Boundary-${roomId}-Squad-Cards.zip`;a.click();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      const a=document.createElement("a");a.href=url;a.download=`Boundary-${roomId}-${full?"Complete-Results":"Squad-Cards"}.zip`;
+      document.body.appendChild(a);try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
     }catch(e){
       setError(e instanceof Error?e.message:"ZIP export failed");
     }finally{
@@ -104,16 +119,18 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
             :`Read-only finalized results. ${data?.expiresAt?`Available until ${new Date(data.expiresAt).toLocaleDateString()}`:""}`}
         </p>
         <div className="archive-actions">
-          <Link href="/" className="secondary-button">Lobby</Link>
+          <Link href="/" className="secondary-button">{data?"Play another auction":"Lobby"}</Link>
           <Link href="/archive" className="secondary-button">My auctions</Link>
           {data&&<>
             <button type="button" className="primary-cta" onClick={()=>void shareResults()}><Share2 size={14}/> Share results</button>
             <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void saveResultsCard()}>Download Result PNG</button>
-            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void download("pdf")}>Download PDF</button>
-            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void download("xlsx")}>Download Excel</button>
+            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void download("pdf")}>Download PDF</button>
+            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void download("xlsx")}>Download Excel</button>
             <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>
+            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void downloadAllSquadsZip(true)}>Download Complete Results (.zip)</button>
           </>}
         </div>
+        {data?.canExport===false&&<p className="championship-context">PDF, Excel and complete package downloads require participant or authorized viewer access. Public results and result images remain available.</p>}
         {shareStatus&&<p role="status">{shareStatus}</p>}
         {shareFallback&&<textarea className="championship-share-text" aria-label="Result summary to copy" readOnly value={shareFallback} rows={6} onFocus={e=>e.currentTarget.select()}/>}
         {busy&&<p role="status">Preparing {busy.toUpperCase()}…</p>}
