@@ -6,7 +6,7 @@ import type { Express } from "express";
 import multer from "multer";
 import { previewAuctionWorkbook } from "../data/workbookPreview.js";
 import { z } from "zod";
-import type { AuctionEngine } from "../auction/engine.js";
+import { MAX_ACTIVE_ROOMS, type AuctionEngine } from "../auction/engine.js";
 import { DEFAULT_TEAMS } from "../auction/rules.js";
 import type { DataRepository } from "../data/repository.js";
 import type { ServerEnv } from "../infra/env.js";
@@ -605,14 +605,16 @@ export function registerRoomRoutes(
       const mutationStarted = performance.now();
       const isTestRoom = Boolean(parsed.data.isTestRoom) || roomId.trim().toUpperCase() === "TEST";
       const isOpenMatchmaking = Boolean(parsed.data.isOpenMatchmaking ?? parsed.data.openRoom) && !parsed.data.isPrivate && !isTestRoom;
+      if (engine.hasRoom(roomId)) return res.status(409).json({ error: "That room ID is already in use." });
+      if (engine.getRoomCount() >= MAX_ACTIVE_ROOMS) return res.status(503).json({ error: "Server room capacity reached. Please try again shortly." });
+      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? await hashRoomPasscodeAsync(roomId, parsed.data.roomPasscode) : undefined;
+      const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       if (supabase.enabled && !isTestRoom) {
         if (!supabase.reserveRoomCode) throw new Error("Room reservation unavailable.");
         let reserved=false;
         for(let i=0;i<5;i++){if(await supabase.reserveRoomCode(roomId.trim().toUpperCase())){reserved=true;break;} if(parsed.data.roomId)break; roomId=generateRoomCode();}
         if(!reserved) return res.status(409).json({error:"Room code already reserved. Choose another."});
       }
-      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? await hashRoomPasscodeAsync(roomId, parsed.data.roomPasscode) : undefined;
-      const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       const out = await runMutate(
         roomId,
         () => {

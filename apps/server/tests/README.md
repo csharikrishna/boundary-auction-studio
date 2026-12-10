@@ -20,6 +20,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - compactPersistence.test.ts
 - coreIntegrityHardening.test.ts
 - engine.test.ts
+- engineConsistencyAudit.test.ts
 - finalRelease.test.ts
 - imageManifest.test.ts
 - infra.test.ts

@@ -188,6 +188,7 @@ async function restoreRoom(roomId: string): Promise<void> {
   if (engine.hasRoom(id)) return;
   if (dirty.size >= 500 && !dirty.has(id)) throw new Error("Room recovery paused while storage recovers.");
 
+  let pendingRecoveryPersist: PersistedRoomSnapshot | null = null;
   const task = coordinator.recoverMissingRoom(id, async () => {
     if (disbandedRooms.has(id) || (await cache.isRoomDisbanded?.(id))) return null;
     // Independent reads: preserve newest-version selection and existing recovery
@@ -227,11 +228,14 @@ async function restoreRoom(roomId: string): Promise<void> {
     const candidate = engine.prepareRecoverySnapshot(latest, trailing, !fromRedis);
     const durable = supabase.enabled && !candidate.state.settings.isTestRoom && id !== "TEST";
     if (durable && (candidate.state.version ?? 0) > (fromSupabase?.state.version ?? 0)) {
-      await supabase.saveRoomSnapshot(id, candidate, candidate.state.status);
-      const confirmed = await supabase.loadRoomSnapshot<PersistedRoomSnapshot>(id);
-      if (!confirmed || confirmed.state.version !== candidate.state.version) throw new Error("Recovery checkpoint superseded or unavailable.");
+      pendingRecoveryPersist = candidate;
     }
     return candidate;
+  }).then(async () => {
+    if (pendingRecoveryPersist && !disbandedRooms.has(id) && engine.getRoomVersion(id) === (pendingRecoveryPersist.state.version ?? 0)) {
+      dirty.set(id, pendingRecoveryPersist);
+      await flushRoom(id);
+    }
   }).catch(async error => {
     if (await cache.isRoomDisbanded?.(id)) return;
     throw error;
