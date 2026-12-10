@@ -56,7 +56,8 @@ export function calculateChampionship(state: RoomState, provider: PerformanceEvi
     const coverage=clamp(squad.length/targetSquad);
     const depth=round(25*coverage);
     const balance=round(30*roles.reduce((sum,r)=>sum+Math.min(roleCounts[r],roleTargets[r]),0)/targetSquad);
-    const starXI=round(30*bestXI.reduce((sum,p)=>sum+scores.get(p.playerId)!.score,0)/targetLineup);
+    const coreCoverage=roles.reduce((sum,r)=>sum+Math.min(coreCounts[r],coreTargets[r]),0)/targetLineup;
+    const starXI=round(30*bestXI.reduce((sum,p)=>sum+scores.get(p.playerId)!.score,0)/targetLineup*coreCoverage);
     const adjustedBudget=state.settings.startingPurseLakh+(team.purseAdjustmentLakh??0);
     // Purse is only rewarded in proportion to actual roster construction.
     const efficiency=round(15*coverage*(adjustedBudget>0?clamp(team.purseLakh/adjustedBudget):0));
@@ -86,4 +87,14 @@ export function calculateChampionship(state: RoomState, provider: PerformanceEvi
   }
   return {leaderboard:entries,result:{policy:"championship-v1",outcome,targetSquad,targetLineup,roleTargets,processedLots,totalLots:state.queueLength,
     competingTeams:competing.length,leaderCodes:outcome==="no_contest"?[]:leaders,awards}};
+}
+
+/** Completion event is generated from the same immutable server outcome. */
+export function championshipAnnouncement(result?: AuctionResult): string {
+  if(!result)return "Auction ended! Final franchise rankings are ready.";
+  const leaders=result.leaderCodes.join(" & ");
+  if(result.outcome==="champion")return "Auction ended! Auction champion: "+leaders+".";
+  if(result.outcome==="shared_champion")return "Auction ended! Shared champions: "+leaders+".";
+  if(result.outcome==="early_finish")return "Auction ended early. Provisional leader(s): "+leaders+".";
+  return "Auction ended. No contest: fewer than two competing squads.";
 }

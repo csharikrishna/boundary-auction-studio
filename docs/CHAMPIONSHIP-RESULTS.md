@@ -1,0 +1,30 @@
+# Championship results (championship-v1)
+
+A result is an auction-building competition, not a simulated IPL match or forecast. New rooms record the policy at creation. Existing rooms without the policy retain historical scoring; completed snapshots are never recalculated. The winner is recorded in the authoritative final snapshot and rendered identically on the archive, live results and exports.
+
+## Before bidding
+
+The rules are visible in the lobby and rules panel. The roster target is min(18, configured squad cap, floor(queue size / configured franchise count)), at least one. Quick 75/10 targets seven; Mini 160/10 targets 16; Mega 466/10 targets 18. Expansion changes the target only in the waiting lobby. Empty franchise slots count in the denominator deliberately, as in the existing AI supply target; purchases or unsold lots cannot move the target after the auction starts. This is a strategic benchmark, not a minimum legal roster size.
+
+The role targets allocate one of each of WK, BAT, AR and BOWL where four or more players fit, then distribute remaining places by weights 2:5:4:5 using largest remainders (ties in that role order). Role scarcity can prevent every team meeting the ideal. Scoring lineup target is min(11, squad target); at most four overseas players and the franchise's overseas cap. Projected lineup maximizes size, then role coverage, then evidence-weighted quality. It is not the manager's manually saved XI.
+
+## Score out of 100
+
+- Depth (25): 25 times min(1, distinct squad size / roster target).
+- Role balance (30): 30 times sum of capped role counts divided by roster target.
+- Projected lineup (30): 30 times sum of lineup quality / lineup target, multiplied by fraction of scoring-lineup role targets covered. Player quality = 0.5 + (1 - uncertainty) × (verified score - 0.5). Missing/invalid evidence is neutral 0.5. No price, bid count, cap status or marquee label is a quality signal. Coverage and role shortage are disclosed.
+- Purse discipline (15): 15 times roster coverage times clamped remaining purse / adjusted starting budget. Empty squads receive zero. Overpaying for the same players cannot improve quality or purse points.
+
+Each component rounds to one decimal before summing. Equal totals share competition ranks (1, 1, 3); alphabetical order is presentation only. Empty squads are unranked. No claim of statistically validated prediction is made.
+
+## Outcome
+
+- Champion or shared champions: all lots processed and at least two nonempty squads; highest total wins, including AI franchises.
+- Early finish: at least two nonempty squads, but not all lots processed; final session standings with provisional leaders, not championship.
+- No contest: fewer than two nonempty squads (even if all lots processed). No winner. Awards require at least two nonempty squads; category ties are shared.
+
+The server stores the outcome, role targets, processed lot count, leader codes and category awards for balance, lineup and purse discipline. Results and breakdowns are immutable after finalization. Historical archives show legacy standings without a retroactive championship. Private access and export authorization remain unchanged.
+
+## Rollout
+
+Deploy compatible frontend and backend together after draining active rooms. Policy is pinned per room; do not retroactively score existing completed games. No schema migration or new external service required. Actual multiplayer playtesting should validate the game incentives; adjust only through a new explicitly versioned policy after feedback.

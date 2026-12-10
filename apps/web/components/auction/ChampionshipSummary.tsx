@@ -11,7 +11,7 @@ export function ChampionshipRules({room}:{room:RoomState}) {
     <summary>How to win this auction</summary>
     <p>Build the strongest balanced roster for the format, not the most expensive one. All franchises follow the same 100-point scoring policy.</p>
     <p><strong>25</strong> squad depth · <strong>30</strong> role balance · <strong>30</strong> projected lineup · <strong>15</strong> purse discipline.</p>
-    <p>The squad target is the smaller of 18, the squad cap and the available lots divided by configured franchises (rounded down, minimum one). The scoring lineup uses up to 11 players and at most four overseas players. Verified cricket evidence is confidence-weighted; missing evidence is neutral, not measured skill.</p>
+    <p>The squad target is the smaller of 18, the squad cap and the available lots divided by configured franchises (rounded down, minimum one). The scoring lineup uses up to 11 players and at most four overseas players. The projected lineup score reflects quality, completeness and role coverage. Verified cricket evidence is confidence-weighted; missing evidence is neutral, not measured skill.</p>
     <p>All lots must be processed and at least two franchises must acquire players for a champion to be declared. Equal scores share the rank. Ending early records provisional leaders, not a championship.</p>
   </details>;
 }

@@ -17,6 +17,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - apiTransport.test.ts
 - audioEvents.test.ts
 - cashTradeCommands.test.ts
+- championshipResults.test.ts
 - compactPersistence.test.ts
 - coreIntegrityHardening.test.ts
 - engine.test.ts
