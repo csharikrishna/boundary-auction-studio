@@ -3,6 +3,7 @@
   "name": "boundary-media-cdn",
   "main": "scripts/cloudflare-cdn-worker.mjs",
   "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["fetch_redirect_error"],
   "workers_dev": true,
   "vars": {
     "API_ORIGIN": "https://boundary-auction-api.onrender.com",

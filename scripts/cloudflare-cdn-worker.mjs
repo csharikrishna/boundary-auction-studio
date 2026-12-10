@@ -165,7 +165,8 @@ async function fetchPublic(url, origin, rule, cache, key, head = false) {
       } catch {}
     }
     return stored;
-  } catch {
+  } catch (err) {
+    console.error("edge fetchPublic failed:", err instanceof Error ? err.message : String(err));
     return fail("Public origin temporarily unavailable", 503);
   }
 }
