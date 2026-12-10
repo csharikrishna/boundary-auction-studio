@@ -5,7 +5,7 @@
 
 Authoritative auction domain and room lifecycle.
 
-engine.ts orchestrates; enginePublication.ts owns versioned output and bounded webhook dispatch via injected ports; mutationSession.ts owns the exclusive synchronous candidate buffer; roomTicks.ts owns lifecycle scheduling; rules.ts and auctionActions.ts enforce rules; lotLifecycle.ts, participantLifecycle.ts and roomMaintenance.ts own transitions; roomSnapshots.ts owns export, versioned replacement, recovery and compact-queue eligibility; roomMutationStore.ts provides room-scoped candidate capabilities; roomStoreBags.ts owns map-level storage operations; stagedMutations.ts coordinates candidate execution and deferred outputs without map access; engineBroadcasts.ts and stateProjection.ts publish safe projections; poolQuery.ts serves pool views; ranking.ts is the legacy public leaderboard, not player evidence; transfers.ts delegates trade commands. Keep I/O at boundaries.
+engine.ts orchestrates; enginePublication.ts owns versioned output and bounded webhook dispatch via injected ports; mutationSession.ts owns the exclusive synchronous candidate buffer; roomTicks.ts owns lifecycle scheduling; rules.ts and auctionActions.ts enforce rules; lotLifecycle.ts, participantLifecycle.ts and roomMaintenance.ts own transitions; roomSnapshots.ts owns export, versioned replacement, recovery and compact-queue eligibility; roomMutationStore.ts provides room-scoped candidate capabilities; roomStoreBags.ts owns map-level storage operations; stagedMutations.ts coordinates candidate execution and deferred outputs without map access; engineBroadcasts.ts and stateProjection.ts publish safe projections; poolQuery.ts serves pool views; ranking.ts retains legacy scoring and deterministic lineup selection; resultPolicy.ts owns format-aware championship scoring and final outcome; transfers.ts delegates trade commands. Keep I/O at boundaries.
 
 ## Invariants and extension
 
@@ -29,6 +29,7 @@ See [module contracts](../../../../docs/MODULE-CONTRACTS.md), [repository archit
 - participantLifecycle.ts
 - poolQuery.ts
 - ranking.ts
+- resultPolicy.ts
 - roomMaintenance.ts
 - roomMutationStore.ts
 - roomSnapshots.ts
