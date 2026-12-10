@@ -7,7 +7,10 @@
   "workers_dev": true,
   "vars": {
     "API_ORIGIN": "https://boundary-auction-api.onrender.com",
-    "ENABLE_ORIGIN_PROBE": "false"
+    "ENABLE_ORIGIN_PROBE": "true"
+  },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
   },
   "assets": {
     "directory": "./apps/web/public",

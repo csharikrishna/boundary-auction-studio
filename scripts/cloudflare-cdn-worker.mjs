@@ -341,7 +341,7 @@ export default {
       fetch(`${origin}/health/live`, {
         method: "HEAD",
         redirect: "error",
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(10000),
         cf: { cacheTtl: 0, cacheEverything: false },
       }).catch(() => null),
     );
