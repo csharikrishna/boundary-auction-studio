@@ -41,7 +41,8 @@ Run from a trusted operator workstation with Node 22 and the existing dependenci
 installed. Supply the target environment explicitly using a protected local env
 file or environment variables. Never commit it or paste its values into a report.
 
-- Configuration only: `npm run verify:production`
+- Configuration only: `npm run verify:production` (reads process environment, not `.env` automatically)
+- Protected local environment file: `node --env-file=/secure/path/production.env scripts/verify-production.mjs --live`
 - Explicit read-only probes: `npm run verify:production -- --live`
 - Exit codes: 0 all automated checks pass with no manual dispositions; 1 at
   least one failed check; 2 required manual verification remains or invalid CLI
@@ -51,7 +52,7 @@ file or environment variables. Never commit it or paste its values into a report
   by providers; confirm noeviction manually if unavailable. OpenAPI RPC discovery
   confirms exposure, not applied migration contents, SQL privileges, backups or
   transactional semantics. Hosted Socket.IO handshake remains a separate test.
-- The existing authorized admin metrics endpoint includes player evidence diagnostics and persistence backlog; the live preflight checks that the hosted evidence is active and versioned. Run `npm run verify:evidence` against the local release artifact and compare its reported digest with the deployed diagnostics.
+- The existing authorized admin metrics endpoint includes player evidence diagnostics and persistence backlog; the live preflight checks that the hosted evidence is active and versioned. The live CLI hashes the local release artifact and fails if the hosted artifact differs. Run `npm run verify:evidence` first to validate the local artifact.
 - Read-only probes can wake a sleeping backend. Run on demand, not as a keepalive.
 - Before production promotion, verify a restorable backup, the actual schema
   and migration order, provider configuration, deployed commit identities,

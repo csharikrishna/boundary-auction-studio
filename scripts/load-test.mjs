@@ -132,6 +132,7 @@ try {
       for (let step = 0; step < BIDS_PER_ROOM; step += 1) {
         const actor = roomClients[step % roomClients.length];
         const stateRes = await fetchRoom(`${base}/api/rooms/${roomId}`, { headers: { "x-participant-id": actor.token } });
+        assert.equal(stateRes.status,200,"Room state read failed");
         const st = await stateRes.json();
         const lot = st.currentAuction;
         if (!lot || lot.status !== "active" || lot.highestTeamCode === actor.teamCode) continue;
@@ -177,7 +178,9 @@ try {
   const p50 = latencies[Math.floor(latencies.length * 0.5)] || 0;
   const p95 = latencies[Math.floor(latencies.length * 0.95)] || 0;
   const p99 = latencies[Math.min(latencies.length-1,Math.floor(latencies.length*0.99))] || 0;
-  assert.ok(latencies.length>0 && acceptedBids>0,"No successful bids measured");
+  assert.equal(latencies.length,ROOM_COUNT*BIDS_PER_ROOM,"Incomplete bid workload");
+  assert.equal(acceptedBids,ROOM_COUNT*BIDS_PER_ROOM,"Expected every sequential fixture bid to succeed");
+  assert.equal(rejectedBids,0,"Unexpected rejected fixture bids");
   assert.equal(clients.length,ROOM_COUNT*PARTICIPANTS);
   assert.ok(p95 < 500, `p95 WS bid latency too high: ${p95.toFixed(1)}ms`);
   console.log(

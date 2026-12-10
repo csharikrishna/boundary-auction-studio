@@ -24,7 +24,8 @@ test("read-only probes check hosted storage, CORS and discovered RPCs, not migra
     if(url.endsWith("/rest/v1/"))return Response.json({paths:Object.fromEntries(REQUIRED_RPCS.map(x=>["/rpc/"+x,{post:{}}]))});
     return new Response("<html></html>",{headers:{"content-type":"text/html"}});
   };
-  const results=await checkLive(env,{fetcher,checkRedis:async()=>[{name:"Redis ping",status:"pass",detail:"fixture"}]});
+  const results=await checkLive(env,{fetcher,expectedArtifactSha256:"b".repeat(64),checkRedis:async()=>[{name:"Redis ping",status:"pass",detail:"fixture"}]});
+  assert.equal(results.find(x=>x.name==="Hosted evidence artifact match").status,"pass");
   assert.ok(results.every(x=>x.status!=="fail"));
   assert.ok(results.some(x=>x.status==="manual"&&x.name.includes("Migration")));
   assert.ok(calls.every(x=>x.init.method==="GET"&&x.init.redirect==="error"));
@@ -35,4 +36,14 @@ test("unhealthy hosted storage and missing RPC cannot report pass",async()=>{
   const results=await checkLive(env,{fetcher:async url=>url.endsWith("/health")?Response.json({ok:true,service:"boundary-auction-api",storage:{cacheMode:"memory"}}):url.endsWith("/rest/v1/")?Response.json({paths:{}}):new Response(null,{status:503})});
   assert.equal(results.find(x=>x.name==="Hosted storage").status,"fail");
   assert.equal(results.find(x=>x.name==="Supabase RPC discovery").status,"fail");
+});
+
+test("stale hosted artifact and absent enabled-feature RPCs are failures",async()=>{
+  const fetcher=async url=>url.endsWith("/api/admin/metrics")?Response.json({playerEvidence:{status:"active",catalogSha256Match:true,verifiedRecords:83,totalRecords:466,invalidRecordsSkipped:0,sourceVersion:"evidence-v2-"+"a".repeat(64),artifactSha256:"b".repeat(64)}}):url.endsWith("/rest/v1/")?Response.json({paths:Object.fromEntries(REQUIRED_RPCS.map(x=>["/rpc/"+x,{post:{}}]))}):new Response(null,{status:503});
+  const results=await checkLive({...env,ENABLE_COMPACT_BID_CHECKPOINTS:"true",ENABLE_ARCHIVE_CLEANUP:"true"},{fetcher,expectedArtifactSha256:"c".repeat(64)});
+  assert.equal(results.find(x=>x.name==="Hosted evidence artifact match").status,"fail");
+  const rpc=results.find(x=>x.name==="Supabase RPC discovery");
+  assert.equal(rpc.status,"fail");
+  assert.match(rpc.detail,/save_auction_bid_checkpoint/);
+  assert.match(rpc.detail,/cleanup_auction_archives/);
 });

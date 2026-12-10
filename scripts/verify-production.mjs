@@ -1,4 +1,6 @@
 import { Redis } from "ioredis";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { checkConfiguration, checkLive } from "./lib/production-preflight.mjs";
 
 async function checkRedis(url) {
@@ -27,7 +29,16 @@ if (args.some(x => x !== "--live") || args.length > 1) {
 } else {
   const configuration = checkConfiguration(process.env);
   const live = args.includes("--live");
-  const results = [...configuration, ...(live ? await checkLive(process.env,{checkRedis}) : [{name:"Live probes",status:"manual",detail:"Not run; explicitly pass --live to contact configured services"}])];
+  let expectedArtifactSha256;
+  if (live) {
+    try {
+      const raw = readFileSync(new URL("../data/player-evidence.json", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+      expectedArtifactSha256 = createHash("sha256").update(raw).digest("hex");
+    } catch {
+      configuration.push({name:"Local release evidence artifact",status:"fail",detail:"Cannot read expected artifact from release checkout"});
+    }
+  }
+  const results = [...configuration, ...(live && configuration.every(x=>x.status!=="fail") ? await checkLive(process.env,{checkRedis,expectedArtifactSha256}) : [{name:"Live probes",status:"manual",detail:"Not run; explicitly pass --live to contact configured services"}])];
   console.log(JSON.stringify({mode:live?"read-only-live":"configuration-only",results},null,2));
   if (results.some(x=>x.status==="fail")) process.exitCode=1;
   else if (results.some(x=>x.status==="manual")) process.exitCode=2;

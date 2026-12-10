@@ -62,7 +62,7 @@ async function fetchJson(fetcher, url, headers = {}, maxBytes = 2 * 1024 * 1024)
   } finally { await reader.cancel().catch(() => {}); }
   return { data: JSON.parse(Buffer.concat(chunks).toString("utf8")), headers: response.headers };
 }
-export async function checkLive(env, { fetcher = fetch, checkRedis } = {}) {
+export async function checkLive(env, { fetcher = fetch, checkRedis, expectedArtifactSha256 } = {}) {
   if (checkConfiguration(env).some(x => x.status === "fail")) {
     return [row("Live checks", "fail", "Configuration failed; no network requests sent")];
   }
@@ -98,13 +98,17 @@ export async function checkLive(env, { fetcher = fetch, checkRedis } = {}) {
       /^evidence-v2-[a-f0-9]{64}$/.test(evidence.sourceVersion ?? "") &&
       /^[a-f0-9]{64}$/.test(evidence.artifactSha256 ?? "");
     results.push(row("Hosted evidence",active?"pass":"fail",active?"Verified evidence active; "+evidence.verifiedRecords+"/"+evidence.totalRecords+" records":"Evidence missing, stale, malformed or not reported by deployed backend"));
+    results.push(row("Hosted evidence artifact match", !expectedArtifactSha256 ? "manual" : active && evidence.artifactSha256 === expectedArtifactSha256 ? "pass" : "fail", !expectedArtifactSha256 ? "Compare with the intended release artifact" : "Hosted artifact must match local release artifact"));
     const queue = data.persistenceQueue;
     results.push(row("Persistence backlog",queue && queue.failed===0 && (queue.failedEvents??0)===0 ? "pass" : "warn","Review persistence failures and pending writes in admin metrics"));
   } catch { results.push(row("Hosted evidence", "fail", "Admin metrics unavailable; verify deployment and admin authorization")); }
   try {
     const key = env.SUPABASE_SERVICE_ROLE_KEY;
     const { data } = await fetchJson(fetcher, httpsOrigin(env.SUPABASE_URL) + "/rest/v1/", {apikey:key,Authorization:"Bearer "+key,Accept:"application/openapi+json"});
-    const missing = REQUIRED_RPCS.filter(name => !data.paths?.["/rpc/" + name]?.post);
+    const required = [...REQUIRED_RPCS];
+    if (env.ENABLE_COMPACT_BID_CHECKPOINTS === "true") required.push("save_auction_bid_checkpoint");
+    if (env.ENABLE_ARCHIVE_CLEANUP === "true") required.push("cleanup_auction_archives");
+    const missing = required.filter(name => !data.paths?.["/rpc/" + name]?.post);
     results.push(row("Supabase RPC discovery", missing.length ? "fail" : "pass", missing.length ? "Missing documented RPCs: " + missing.join(", ") : "Required RPCs advertised; not proof of migration contents or grants"));
   } catch { results.push(row("Supabase RPC discovery", "fail", "Cannot read service-role OpenAPI; inspect database manually")); }
   if (checkRedis) {
@@ -117,6 +121,7 @@ export async function checkLive(env, { fetcher = fetch, checkRedis } = {}) {
       results.push(row("Public CDN route", data && typeof data === "object" ? "pass" : "fail", "Public JSON route reachable; cache HIT not guaranteed"));
     } catch { results.push(row("Public CDN route", "fail", "Public edge probe unsuccessful")); }
   }
+  results.push(row("Deployed commit identities", "manual", "Check the frontend and backend release commit in provider deployment records"));
   results.push(row("Migration and backup verification", "manual", "Check applied SQL, restore evidence and rollout authorization separately"));
   results.push(row("Live mutation smoke test", "manual", "Not executed: requires separate disposable-room authorization"));
   return results;
