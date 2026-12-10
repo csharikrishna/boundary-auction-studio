@@ -126,6 +126,15 @@ test("Supabase store rejects snapshot conflicts, cancels ping body, enforces eve
     () => store.saveRoomSnapshot("DISBAND1", engine.exportRoomSnapshot("DISBAND1")!, "active"),
     /Durable snapshot confirmation conflict/,
   );
+
+  let requestedUrl = "";
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requestedUrl = url;
+    return new Response(JSON.stringify([]), { status: 200 });
+  });
+  await store.loadRoomEvents("ROOM1", Number.NaN, Number.NaN);
+  assert.match(requestedUrl, /version=gt\.0&/);
+  assert.match(requestedUrl, /&limit=200$/);
 });
 
 test("Supabase migrations enforce RLS, deny_client_access, SECURITY INVOKER, search_path, and trigger locks", () => {

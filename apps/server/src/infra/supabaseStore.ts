@@ -263,9 +263,10 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
     },
 
     async loadRoomEvents<T = unknown>(roomId: string, afterVersion = 0, limit = 200): Promise<RoomAuditEventRow<T>[]> {
-      const cap = Math.min(500, Math.max(1, limit));
+      const safeAfter = Number.isFinite(afterVersion) ? Math.max(0, Math.trunc(afterVersion)) : 0;
+      const cap = Number.isFinite(limit) ? Math.min(500, Math.max(1, Math.trunc(limit))) : 200;
       const res = await checkedFetch(
-        `${restRoot}/auction_room_events?room_id=eq.${encodeURIComponent(roomId)}&version=gt.${Math.max(0, Math.trunc(afterVersion))}&select=id,version,event_type,actor_seat,payload_json,snapshot_json,created_at&order=version.asc,id.asc&limit=${cap}`,
+        `${restRoot}/auction_room_events?room_id=eq.${encodeURIComponent(roomId)}&version=gt.${safeAfter}&select=id,version,event_type,actor_seat,payload_json,snapshot_json,created_at&order=version.asc,id.asc&limit=${cap}`,
         { method: "GET", headers: headers() },
       );
       return (await res.json()) as RoomAuditEventRow<T>[];
