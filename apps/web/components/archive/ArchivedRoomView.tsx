@@ -76,12 +76,21 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
     }
   };
 
+  const normalizedRoomId=roomId.trim().toUpperCase();
+  const isStarterOrTest=normalizedRoomId==="STARTER"||normalizedRoomId==="TEST";
+
   return (
     <main className="arena-shell archive-page" data-theme={theme}>
       <header className="arena-card archive-section">
-        <span className="section-kicker">BOUNDARY · FINAL RESULTS</span>
+        <span className="section-kicker">
+          {isStarterOrTest?`BOUNDARY · ${normalizedRoomId==="STARTER"?"STARTER DEMO":"TEST ROOM"} RESULTS`:"BOUNDARY · FINAL RESULTS"}
+        </span>
         <h1>Completed auction · {roomId}</h1>
-        <p>Read-only finalized results. {data?.expiresAt&&"Available until "+new Date(data.expiresAt).toLocaleDateString()}</p>
+        <p>
+          {isStarterOrTest
+            ?"Demo / test room results remain available during the active server session and are not stored in long-term 14-day archives."
+            :`Read-only finalized results. ${data?.expiresAt?`Available until ${new Date(data.expiresAt).toLocaleDateString()}`:""}`}
+        </p>
         <div className="archive-actions">
           <Link href="/" className="secondary-button">Lobby</Link>
           <Link href="/archive" className="secondary-button">My auctions</Link>
@@ -92,7 +101,20 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
           </>}
         </div>
         {busy&&<p role="status">Preparing {busy.toUpperCase()}…</p>}
-        {error&&<p role="alert">{error} <button type="button" className="secondary-button" onClick={()=>setRetry(n=>n+1)}>Retry</button></p>}
+        {error&&(
+          <div className="arena-empty-card" role="alert" style={{maxWidth:"100%",alignItems:"flex-start",textAlign:"left",marginTop:8}}>
+            <strong>{error}</strong>
+            <p style={{margin:0,fontSize:13,color:"var(--muted)"}}>
+              {isStarterOrTest
+                ?"This is a temporary starter/test room, so its results reset when the server restarts or the session is cleared. Standard multiplayer rooms retain finalized results for 14 days."
+                :"Completed multiplayer archives are retained for 14 days after an auction finishes, or may be unavailable if the room was disbanded."}
+            </p>
+            <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+              <button type="button" className="secondary-button" onClick={()=>setRetry(n=>n+1)}>Retry</button>
+              <Link href="/" className="primary-cta">Open Lobby</Link>
+            </div>
+          </div>
+        )}
         {!data&&!error&&<p role="status">Loading finalized results…</p>}
       </header>
 
