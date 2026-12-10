@@ -15,5 +15,8 @@ See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instr
 <!-- module-inventory:begin -->
 - client.ts
 - mesh.ts
+- micWave.ts
+- stats.ts
+- types.ts
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->
