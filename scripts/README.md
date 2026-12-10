@@ -23,6 +23,8 @@ npm run images:scrape -- --all
 
 Offline maintenance, verification, benchmarks, edge worker, and release checks.
 
+`npm run test:production-smoke` requires explicit execution and origin confirmation; creates only one private non-durable QA room. See [deployment](../docs/CLOUD-DEPLOYMENT.md).
+
 `npm run verify:production` checks operator-supplied production configuration without network access by default; `-- --live` explicitly enables read-only probes. See [deployment](../docs/CLOUD-DEPLOYMENT.md).
 
 `npm run test:load -- --rooms 1 --participants 2 --bids 12` and `npm run test:load:100` exercise local memory-only fixtures, bound to loopback. Larger workloads model distinct room source IPs through the fixture-only trusted loopback proxy; production rate limits and configuration are unchanged. Reports include accepted/rejected bid acknowledgements, p99, heap/RSS and event-loop delay. These are short synthetic workloads, not hosted capacity or leak certification.
@@ -53,6 +55,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - optimize-player-images.mjs
 - prepare-player-evidence.mjs
 - probe-edge.mjs
+- production-smoke.mjs
 - redis-release-check.ts
 - release-browser-check.py
 - scrape-player-images.mjs

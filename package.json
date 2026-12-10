@@ -30,6 +30,7 @@
     "verify:routes": "node scripts/verify-routes.mjs",
     "benchmark:runtime": "tsx scripts/benchmark-runtime.ts",
     "verify:production": "node scripts/verify-production.mjs",
+    "test:production-smoke": "node scripts/production-smoke.mjs",
     "verify:evidence": "tsx scripts/verify-player-evidence.ts"
   },
   "devDependencies": {
