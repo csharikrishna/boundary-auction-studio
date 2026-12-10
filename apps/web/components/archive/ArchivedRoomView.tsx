@@ -24,7 +24,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
     const title=result?.outcome==="champion"?"Auction champion":result?.outcome==="shared_champion"?"Shared champions":result?.outcome==="early_finish"?"Early finish — provisional leaders":result?.outcome==="no_contest"?"No contest":"Historical standings";
     const leaders=result?.leaderCodes.map(code=>data.rankings.find(r=>r.code===code)).filter(Boolean).map(r=>`${r!.name} — ${r!.score}/100`)??[];
     const awards=result?.awards.map(a=>`${{balance:"Role balance",lineup:"Projected lineup",efficiency:"Purse discipline"}[a.category]}: ${a.teamCodes.join(", ")}`)??[];
-    const text=[`Boundary Auction Studio · ${data.roomId}`,title,...leaders,...(result?[`${result.processedLots}/${result.totalLots} lots processed`]:[]),...awards,`${window.location.origin}/room/${encodeURIComponent(data.roomId)}`].join("\\n");
+    const text=[`Boundary Auction Studio · ${data.roomId}`,title,...leaders,...(result?[`${result.processedLots}/${result.totalLots} lots processed`]:[]),...awards,`${window.location.origin}/room/${encodeURIComponent(data.roomId)}`].join("\n");
     setShareStatus("");setShareFallback("");
     try{
       if(navigator.share){await navigator.share({title:"Boundary auction results",text});setShareStatus("Results shared.");return;}

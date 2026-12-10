@@ -48,8 +48,8 @@ export function workbookSheets(a:Archive):{name:string;rows:Cell[][]}[]{
   return {
    name:safeSheetName(t.code,used),
    rows:[
-    [`${t.name} (${t.code}) - Best to Worst Purchases`,t.manager?`Manager: ${t.manager}`:"Unclaimed",`Spent: ${t.spentLakh} L`,`Left: ${t.purseLakh} L`,t.lineupStatus],
-    ["Rank","Player","Role","Country","Overseas","Playing XI","Final Price (Lakh)","Base Price (Lakh)","Base Multiple"],
+    [`${t.name} (${t.code}) - Squad purchase summary (saved XI first, then price/base ratio)`,t.manager?`Manager: ${t.manager}`:"Unclaimed",`Spent: ${t.spentLakh} L`,`Left: ${t.purseLakh} L`,t.lineupStatus],
+    ["Order","Player","Role","Country","Overseas","Playing XI","Final Price (Lakh)","Base Price (Lakh)","Base Multiple"],
     ...sorted.map((p,i)=>{const base=p.basePriceLakh&&p.basePriceLakh>0?p.basePriceLakh:p.priceLakh;const mult=base>0?Number((p.priceLakh/base).toFixed(2)):1;return [i+1,p.name,p.role,p.country,p.overseas?"Yes":"No",xiSet.has(p.id)?"XI":"Bench",p.priceLakh,base,mult];})
    ]
   };

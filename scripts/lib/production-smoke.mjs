@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 function requireCheck(condition, label) {
   if (!condition) throw new Error(label);
@@ -113,7 +114,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
     await step("Authorized exports and private archive",async()=>{
       await request(roomPath+"/archive","GET",undefined,{},403);
       const archive=await request(roomPath+"/archive","GET",undefined,headers());
-      requireCheck(JSON.stringify(archive.result)===JSON.stringify(finalResult),"Archive championship result differs from finalized state");
+      requireCheck(isDeepStrictEqual(archive.result,finalResult),"Archive championship result differs from finalized state");
       requireCheck(archive.teams?.some(team=>team.code==="MI"&&team.squad?.some(p=>p.id===lot.player.id && p.priceLakh===winningAmount)),"Final archive missing purchased player");
       const pdf=await request(roomPath+"/archive/exports/pdf","GET",undefined,headers(),200,true);
       requireCheck(pdf.subarray(0,5).toString()==="%PDF-","Invalid PDF signature");

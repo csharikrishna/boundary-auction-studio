@@ -28,3 +28,5 @@ The server stores the outcome, role targets, processed lot count, leader codes a
 ## Rollout
 
 Deploy compatible frontend and backend together after draining active rooms. Policy is pinned per room; do not retroactively score existing completed games. No schema migration or new external service required. Actual multiplayer playtesting should validate the game incentives; adjust only through a new explicitly versioned policy after feedback.
+
+The per-franchise workbook purchase sheet is explicitly a financial ordering (saved XI first, then price/base ratio), not a player-ability ranking. The separate Rankings and Scoring Lineup sheets contain the authoritative competition outcome.
