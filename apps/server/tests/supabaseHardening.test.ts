@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { AuctionEngine } from "../src/auction/engine.js";
 import { SYSTEM_ACTOR } from "../src/auction/actor.js";
 import { DataRepository } from "../src/data/repository.js";
 import { createSupabaseStore } from "../src/infra/supabaseStore.js";
 
-const migrationsDir = join(process.cwd(), "..", "..", "supabase", "migrations");
+const migrationsDir = fileURLToPath(new URL("../../../supabase/migrations", import.meta.url));
 const readMigration = (name: string) => readFileSync(join(migrationsDir, name), "utf8");
 
 test("Supabase store retries transient 5xx/429, fails fast on 4xx, and tracks health timestamps", async (t) => {
