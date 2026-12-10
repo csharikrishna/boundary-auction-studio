@@ -3,7 +3,7 @@ import type { Server, Socket } from "socket.io";
 import { verifyParticipantCredential, verifyRoomAccessToken, getParticipantTokenId } from "../infra/participantSession.js";
 import type { RoomCoordinator } from "../infra/roomCoordinator.js";
 import type { CacheClient } from "../infra/redisCache.js";
-import { audioDescription, CloudflareVoiceProvider, RemoteBatchFailure, type MediaRef, type Description, type VoiceProvider } from "./provider.js";
+import { audioDescription, CloudflareVoiceProvider, RemoteBatchFailure, type IceServer, type MediaRef, type Description, type VoiceProvider } from "./provider.js";
 
 import { MeshRegistry, FREE_STUN } from "./mesh.js";
 
@@ -19,7 +19,7 @@ type Member = {
   subscriptions: Map<string, MediaRef>; subscriptionPublications: Map<string, string>;
   receiveSession?: string; receivePending?: { id: string; deadline: number }; receiveAllocated: number;
   meshMic: boolean; meshListeners: Set<string>;
-  operationDone?: Promise<void>; operations: number; windowAt: number;
+  operationDone?: Promise<void>; operations: number; candidateOperations: number; windowAt: number;
 };
 type Invite = { from: string; to: string; expiresAt: number };
 type Ack = (reply: Record<string, unknown>) => void;
@@ -29,9 +29,43 @@ const MAX_ROOM = 16, MAX_TOTAL = 48, SESSION_MS = 3 * 60 * 60 * 1000;
 const monthKey = () => new Date().toISOString().slice(0,7);
 const maxMonthlyJoins = Math.max(1, Math.min(400, Math.floor(Number(process.env.VOICE_MAX_MONTHLY_JOINS) || 300)));
 const ROOM = /^[A-Z0-9-]{4,16}$/;
+function parseConfiguredIceServers(): IceServer[] | null {
+  const raw = process.env.VOICE_ICE_SERVERS;
+  if (!raw || !raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 8) return null;
+    const valid: IceServer[] = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== "object") continue;
+      const urls = Array.isArray(entry.urls)
+        ? entry.urls.filter((u: unknown): u is string => typeof u === "string" && u.length > 0 && u.length <= 512)
+        : typeof entry.urls === "string" && entry.urls.length > 0 && entry.urls.length <= 512
+          ? entry.urls
+          : null;
+      if (!urls || (Array.isArray(urls) && urls.length === 0)) continue;
+      const server: IceServer = { urls };
+      if (typeof entry.username === "string" && entry.username.length <= 256) server.username = entry.username;
+      if (typeof entry.credential === "string" && entry.credential.length <= 256) server.credential = entry.credential;
+      valid.push(server);
+    }
+    return valid.length ? valid : null;
+  } catch {
+    return null;
+  }
+}
+function stunOnlyServers(servers: IceServer[]): IceServer[] {
+  const stun: IceServer[] = [];
+  for (const s of servers) {
+    const list = Array.isArray(s.urls) ? s.urls : [s.urls];
+    const filtered = list.filter((u) => /^stuns?:/i.test(u));
+    if (filtered.length) stun.push({ urls: Array.isArray(s.urls) ? filtered : filtered[0] });
+  }
+  return stun.length ? stun : FREE_STUN;
+}
 export function registerVoiceGateway(io: Server, deps: {
   engine: VoiceIdentityProvider; coordinator: Pick<RoomCoordinator, "isTokenRevoked" | "onTokenRevoked">; cache: CacheClient;
-  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; enabled?: boolean; mode?: "p2p"|"sfu"; recordBytes?: (bytes: number) => void; recordProviderBytes?: (bytes: number) => void;
+  restoreRoom: (id: string) => Promise<void>; provider?: VoiceProvider; iceServers?: IceServer[]; enabled?: boolean; mode?: "p2p"|"sfu"; recordBytes?: (bytes: number) => void; recordProviderBytes?: (bytes: number) => void;
 }) {
   const mode = deps.mode ?? (process.env.VOICE_MODE === "sfu" || deps.provider ? "sfu" : "p2p");
   const enabled = deps.enabled ?? (process.env.ENABLE_BOUNDARY_VOICE === "true" &&
@@ -182,7 +216,7 @@ export function registerVoiceGateway(io: Server, deps: {
     if (info.person.seat && [...members.values()].some(p => p.room === info.room && p.person.seat === info.person.seat)) {
       socket.emit("voice:error", "Voice is already connected in another tab."); socket.disconnect(); return;
     }
-    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), subscriptionPublications: new Map(), receiveAllocated: 0, meshMic:false, meshListeners:new Set(), operations: 0, windowAt: Date.now() };
+    const m: Member = { ...info, socket, channel: "room", generation: 0, joinedAt: Date.now(), blocked: (mutedSeats.get(seatKey(info.room, info.person.seat)) || 0) > Date.now(), busy: false, subscriptions: new Map(), subscriptionPublications: new Map(), receiveAllocated: 0, meshMic:false, meshListeners:new Set(), operations: 0, candidateOperations: 0, windowAt: Date.now() };
     members.set(socket.id, m);
     socket.on("disconnect", () => { void remove(m); });
     socket.on("voice:rpc", async (input: unknown, ack?: Ack) => {
@@ -191,8 +225,10 @@ export function registerVoiceGateway(io: Server, deps: {
       ack = reply => { const bytes = Buffer.byteLength(JSON.stringify(reply)); signalingBytes += bytes; deps.recordBytes?.(bytes); send(reply); };
       const body = input as Record<string, unknown> | null;
       if (!members.has(socket.id)) return;
-      if (Date.now() - m.windowAt >= 60000) { m.windowAt = Date.now(); m.operations = 0; }
-      if (++m.operations > 90 || closed || (!testProvider && leaseUntil <= Date.now())) { socket.disconnect(); return; }
+      if (Date.now() - m.windowAt >= 60000) { m.windowAt = Date.now(); m.operations = 0; m.candidateOperations = 0; }
+      const isCandidateSignal = body?.action === "mesh-signal" && body.candidate !== undefined && body.description === undefined;
+      const overLimit = isCandidateSignal ? ++m.candidateOperations > 240 : ++m.operations > 90;
+      if (overLimit || closed || (!testProvider && leaseUntil <= Date.now())) { socket.disconnect(); return; }
       if (!body || typeof body.action !== "string" || m.busy) return ack({ ok: false, error: "Voice is busy." });
       m.busy = true;
       let finish!: () => void;
@@ -224,22 +260,52 @@ export function registerVoiceGateway(io: Server, deps: {
             m.meshMic=body.mic;m.meshListeners=listen;emitRoster(m.room);break;
           }
           case "mesh-signal": {
-            if(!sameChannel||!target||!current()||typeof body.id!=="string")throw Error("Peer unavailable.");
-            mesh.signal(socket.id,target.socket.id,body.id,body.description);break;
-          }
-          case "mesh-retry": {
-            if(!sameChannel||!target||!current()||typeof body.id!=="string")throw Error("Peer unavailable.");
-            if(mesh.renew(socket.id,target.socket.id,body.id))reconcileMesh(m.room);
+            if (!sameChannel || !target || !current() || typeof body.id !== "string") throw Error("Peer unavailable.");
+            const gen = typeof body.generation === "number" && Number.isInteger(body.generation) ? body.generation : undefined;
+            if (body.description !== undefined) {
+              mesh.signal(socket.id, target.socket.id, body.id, body.description, gen, m.channel);
+            } else if (body.candidate !== undefined) {
+              mesh.signalCandidate(socket.id, target.socket.id, body.id, body.candidate, gen, m.channel);
+            } else {
+              throw Error("Invalid voice signal payload.");
+            }
             break;
           }
-          case "init":
-            if (mode === "p2p") { result = {mode,iceServers:FREE_STUN,self:socket.id,channel:m.channel,members:roster(m)}; break; }
+          case "mesh-retry": {
+            if (!sameChannel || !target || !current() || typeof body.id !== "string") throw Error("Peer unavailable.");
+            const gen = typeof body.generation === "number" && Number.isInteger(body.generation) ? body.generation : undefined;
+            const retry = mesh.renew(socket.id, target.socket.id, body.id, gen, m.channel);
+            if (retry.renewed) reconcileMesh(m.room);
+            result = retry;
+            break;
+          }
+          case "mesh-connected": {
+            if (!sameChannel || !target || !current() || typeof body.id !== "string") throw Error("Peer unavailable.");
+            const gen = typeof body.generation === "number" && Number.isInteger(body.generation) ? body.generation : undefined;
+            mesh.confirmConnected(socket.id, target.socket.id, body.id, gen, m.channel);
+            break;
+          }
+          case "init": {
             if (!m.ice) {
-              const ice = await provider.ice(Boolean(m.raw));
+              let ice: IceServer[];
+              if (mode === "p2p") {
+                if (!m.raw) {
+                  ice = stunOnlyServers(deps.iceServers ?? parseConfiguredIceServers() ?? FREE_STUN);
+                } else if (deps.iceServers) {
+                  ice = deps.iceServers;
+                } else if (process.env.CF_TURN_KEY_ID && process.env.CF_TURN_KEY_SECRET) {
+                  ice = await provider.ice(true);
+                } else {
+                  ice = parseConfiguredIceServers() ?? FREE_STUN;
+                }
+              } else {
+                ice = await provider.ice(Boolean(m.raw));
+              }
               if (!current()) { await provider.revokeIce?.(ice).catch(() => { providerFailures++; }); throw new Error("Voice disconnected."); }
               m.ice = ice;
             }
             result = { mode, iceServers: m.ice, self: socket.id, channel: m.channel, members: roster(m) }; break;
+          }
           case "publish": {
             if (!m.person.seat || m.blocked || m.published || typeof body.mid !== "string" || !/^\d{1,3}$/.test(body.mid)) throw new Error("Microphone is not permitted.");
             const pub = await provider.publish(audioDescription(body.description, "offer"), body.mid);

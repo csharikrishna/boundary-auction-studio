@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { Server } from "socket.io";
 import { io as connect, type Socket } from "socket.io-client";
 import { registerVoiceGateway } from "../src/voice/gateway.js";
+import { MeshRegistry, type MeshGrant, type MeshMember } from "../src/voice/mesh.js";
 import { audioDescription, CloudflareVoiceProvider, type VoiceProvider, type MediaRef, type Description, RemoteBatchFailure } from "../src/voice/provider.js";
 import { issueParticipantCredential, issueRoomAccessToken, getParticipantTokenId } from "../src/infra/participantSession.js";
 
@@ -344,4 +345,404 @@ test("voice gateway deduplicates cleanup refs, enforces room/tab/quota/lease gua
   await assert.rejects(()=>rpc(joined[0],"receive-update",{desired:pubs.slice(0,1)}));
   // Re-check pendingCleanup deduplication (same sessionId:mid not duplicated)
   assert.ok(gateway.stats().pendingCleanup>=1);
+});
+
+const meshSdp = (type: "offer" | "answer", direction: string) => ({
+  type,
+  sdp: "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=" + direction + "\r\n",
+});
+const meshMember = (id: string, overrides: Partial<MeshMember> = {}): MeshMember => ({
+  id,
+  room: "MESH01",
+  channel: "room",
+  seat: id,
+  blocked: false,
+  mic: false,
+  listeners: new Set(),
+  ...overrides,
+});
+
+test("1. mic mute/unmute preserves edge ID and generation", () => {
+  const plans = new Map<string, MeshGrant[]>();
+  const registry = new MeshRegistry((id, event, payload) => {
+    if (event === "voice:mesh-plan") plans.set(id, (payload as { grants: MeshGrant[] }).grants);
+  });
+  const a = meshMember("a"),
+    b = meshMember("b");
+  registry.reconcile("MESH01", [a, b]);
+  const initialId = plans.get("a")![0].id;
+  const initialGen = plans.get("a")![0].generation;
+
+  a.mic = true;
+  registry.reconcile("MESH01", [a, b]);
+  assert.equal(plans.get("a")![0].id, initialId);
+  assert.equal(plans.get("a")![0].generation, initialGen);
+
+  a.mic = false;
+  b.mic = true;
+  registry.reconcile("MESH01", [a, b]);
+  assert.equal(plans.get("a")![0].id, initialId);
+  assert.equal(plans.get("a")![0].generation, initialGen);
+});
+
+test("2. speaker/deafen state changes preserve edge ID and generation", () => {
+  const plans = new Map<string, MeshGrant[]>();
+  const registry = new MeshRegistry((id, event, payload) => {
+    if (event === "voice:mesh-plan") plans.set(id, (payload as { grants: MeshGrant[] }).grants);
+  });
+  const a = meshMember("a", { listeners: new Set(["b"]) }),
+    b = meshMember("b", { listeners: new Set(["a"]) });
+  registry.reconcile("MESH01", [a, b]);
+  const initialId = plans.get("a")![0].id;
+
+  // Deafen a & mute speaker on b
+  a.listeners.clear();
+  b.listeners.clear();
+  registry.reconcile("MESH01", [a, b]);
+  assert.equal(plans.get("a")![0].id, initialId);
+
+  // Restore speaker/undeafen
+  a.listeners.add("b");
+  registry.reconcile("MESH01", [a, b]);
+  assert.equal(plans.get("a")![0].id, initialId);
+});
+
+test("3. idempotent reconciliation emits no duplicate mesh-plan when membership/auth unchanged", () => {
+  let emissions = 0;
+  const plans = new Map<string, MeshGrant[]>();
+  const registry = new MeshRegistry((id, event, payload) => {
+    if (event === "voice:mesh-plan") {
+      emissions++;
+      plans.set(id, (payload as { grants: MeshGrant[] }).grants);
+    }
+  });
+  const members = [meshMember("c"), meshMember("a"), meshMember("b")];
+  registry.reconcile("MESH01", members);
+  assert.equal(emissions, 3);
+  const snapshotA = JSON.stringify(plans.get("a"));
+
+  // Reconcile again in different input order and with transient mic/listener changes
+  members[0].mic = true;
+  members[1].listeners.add("c");
+  registry.reconcile("MESH01", [members[2], members[0], members[1]]);
+  assert.equal(emissions, 3);
+  assert.equal(JSON.stringify(plans.get("a")), snapshotA);
+});
+
+test("4. channel transitions isolate floor and team channels and reject cross-channel signals", () => {
+  const plans = new Map<string, MeshGrant[]>();
+  const registry = new MeshRegistry((id, event, payload) => {
+    if (event === "voice:mesh-plan") plans.set(id, (payload as { grants: MeshGrant[] }).grants);
+  });
+  const a = meshMember("a"),
+    b = meshMember("b"),
+    c = meshMember("c");
+  registry.reconcile("MESH01", [a, b, c]);
+  const floorEdge = plans.get("a")!.find((g) => g.peer === "b")!;
+
+  // Move a and b to team:CSK while c stays on floor
+  a.channel = "team:CSK";
+  b.channel = "team:CSK";
+  registry.reconcile("MESH01", [a, b, c]);
+  assert.equal(plans.get("c")!.length, 0);
+  const teamEdge = plans.get("a")!.find((g) => g.peer === "b")!;
+  assert.notEqual(teamEdge.id, floorEdge.id);
+  assert.throws(() => registry.signal("a", "b", floorEdge.id, meshSdp("offer", "sendrecv"), floorEdge.generation, "team:CSK"));
+  assert.throws(() => registry.signal("a", "b", teamEdge.id, meshSdp("offer", "sendrecv"), teamEdge.generation, "room"));
+
+  // Return a to floor -> pairs with c, disconnects from b
+  a.channel = "room";
+  registry.reconcile("MESH01", [a, b, c]);
+  assert.deepEqual(plans.get("a")!.map((g) => g.peer), ["c"]);
+  assert.equal(plans.get("b")!.length, 0);
+});
+
+test("5-8. P2P gateway enforces host mute/allow, host kick, spectator listen-only, and private call isolation", async (t) => {
+  const http = createServer(),
+    io = new Server(http, { transports: ["websocket"] });
+  const creds = ["CSK", "MI", "RCB"].map((team) => ({
+    id: issueParticipantCredential("MESH02"),
+    name: team,
+    teamCode: team,
+  }));
+  const gateway = registerVoiceGateway(io, {
+    enabled: true,
+    mode: "p2p",
+    engine: {
+      hasRoom: (id) => id === "MESH02",
+      getVoiceIdentity: (id, raw) => {
+        if (id !== "MESH02") return null;
+        const p = creds.find((x) => x.id === raw);
+        if (raw && !p) return null;
+        return {
+          privateRoom: false,
+          person: p ? { seat: p.id, name: p.name, team: p.teamCode, host: p.id === creds[0].id } : { seat: "", name: "Spectator", team: "", host: false },
+        };
+      },
+    },
+    coordinator: { isTokenRevoked: async () => false, onTokenRevoked: () => () => undefined },
+    cache: { mode: "memory", consumeRateLimit: async () => true } as any,
+    restoreRoom: async () => undefined,
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const url = "http://127.0.0.1:" + (http.address() as { port: number }).port + "/voice";
+  const sockets: Socket[] = [];
+  t.after(async () => {
+    for (const s of sockets) s.disconnect();
+    await gateway.close();
+    await new Promise<void>((resolve) => io.close(() => resolve()));
+  });
+  const dial = (pid?: string) => {
+    const s = connect(url, { autoConnect: false, forceNew: true, reconnection: false, transports: ["websocket"], auth: { roomId: "MESH02", participantId: pid } });
+    sockets.push(s);
+    return s;
+  };
+  const join = async (s: Socket) => {
+    await new Promise<void>((res, rej) => {
+      s.once("connect", res);
+      s.once("connect_error", rej);
+      s.connect();
+    });
+    return s;
+  };
+  const rpc = (s: Socket, action: string, extra: Record<string, unknown> = {}) =>
+    s.timeout(2000).emitWithAck("voice:rpc", { action, ...extra });
+
+  const host = await join(dial(creds[0].id));
+  const peer = await join(dial(creds[1].id));
+  const third = await join(dial(creds[2].id));
+  const specSock = dial();
+  const specPlanP = new Promise<{ grants: MeshGrant[] }>((res) => specSock.once("voice:mesh-plan", res));
+  const spectator = await join(specSock);
+
+  // 7. Spectator listen-only: cannot enable mic, grant has send=false, receive=true
+  await rpc(spectator, "init");
+  const specPlan = await specPlanP;
+  assert.ok(specPlan.grants.length >= 1);
+  assert.ok(specPlan.grants.every((g) => g.send === false && g.receive === true));
+  assert.equal((await rpc(spectator, "mesh-state", { channel: "room", mic: true, listen: [] })).ok, false);
+  const specGrant = specPlan.grants.find((g) => g.peer === host.id)!;
+  assert.equal((await rpc(spectator, "mesh-signal", { target: host.id, id: specGrant.id, generation: specGrant.generation, description: meshSdp("offer", "sendrecv") })).ok, false);
+
+  // 8. Private call isolation
+  const invP = new Promise<{ id: string }>((res) => peer.once("voice:invite", res));
+  assert.equal((await rpc(host, "invite", { target: peer.id })).ok, true);
+  const inv = await invP;
+  const privPlanP = new Promise<{ channel: string; grants: MeshGrant[] }>((res) =>
+    host.on("voice:mesh-plan", (p: { channel: string; grants: MeshGrant[] }) => {
+      if (p.channel.startsWith("private:")) res(p);
+    }),
+  );
+  assert.equal((await rpc(peer, "accept", { id: inv.id })).ok, true);
+  const privPlan = await privPlanP;
+  assert.deepEqual(privPlan.grants.map((g) => g.peer), [peer.id]);
+  assert.equal((await rpc(third, "mesh-signal", { target: host.id, id: privPlan.grants[0].id, description: meshSdp("offer", "sendrecv") })).ok, false);
+
+  // 5. Host mute & allow
+  const mutedP = new Promise<void>((res) => peer.once("voice:muted", () => res()));
+  assert.equal((await rpc(host, "moderate", { target: peer.id, mode: "mute" })).ok, true);
+  await mutedP;
+  assert.equal((await rpc(peer, "mesh-state", { channel: privPlan.channel, mic: true, listen: [] })).ok, false);
+  assert.equal((await rpc(host, "moderate", { target: peer.id, mode: "allow" })).ok, true);
+  assert.equal((await rpc(peer, "mesh-state", { channel: privPlan.channel, mic: true, listen: [] })).ok, true);
+
+  // 6. Host kick disconnects and blocks rejoin
+  const kickedP = new Promise<void>((res) => peer.once("disconnect", () => res()));
+  assert.equal((await rpc(host, "moderate", { target: peer.id, mode: "kick" })).ok, true);
+  await kickedP;
+  await assert.rejects(join(dial(creds[1].id)));
+});
+
+test("9-11. stale SDP/ICE rejection, trickle ICE buffering, ordered flush, and end-of-candidates", () => {
+  const plans = new Map<string, MeshGrant[]>();
+  const signals: Array<{ target: string; payload: any }> = [];
+  const registry = new MeshRegistry((id, event, payload) => {
+    if (event === "voice:mesh-plan") plans.set(id, (payload as { grants: MeshGrant[] }).grants);
+    else signals.push({ target: id, payload });
+  });
+  const a = meshMember("a"),
+    b = meshMember("b");
+  registry.reconcile("MESH01", [a, b]);
+  const grantA = plans.get("a")![0];
+
+  // 9. Stale SDP rejection
+  assert.throws(() => registry.signal("a", "b", "wrong-id", meshSdp("offer", "sendrecv"), grantA.generation));
+  assert.throws(() => registry.signal("a", "b", grantA.id, meshSdp("offer", "sendrecv"), grantA.generation + 1));
+  assert.throws(() => registry.signal("b", "a", grantA.id, meshSdp("answer", "sendrecv"), grantA.generation)); // answer before offer
+
+  // 10. Stale / invalid ICE rejection
+  assert.throws(() => registry.signalCandidate("a", "b", "wrong-id", { candidate: "cand1" }, grantA.generation));
+  assert.throws(() => registry.signalCandidate("a", "b", grantA.id, { candidate: "cand1" }, 99));
+  assert.throws(() => registry.signalCandidate("a", "b", grantA.id, { candidate: 123 }, grantA.generation));
+
+  // 11. Trickle ICE buffering before offer, ordered flush on offer, and end-of-candidates null
+  registry.signalCandidate("a", "b", grantA.id, { candidate: "cand-early-1", sdpMid: "0", sdpMLineIndex: 0 }, grantA.generation);
+  registry.signalCandidate("a", "b", grantA.id, { candidate: "cand-early-2", sdpMid: "0", sdpMLineIndex: 0 }, grantA.generation);
+  assert.equal(signals.length, 0);
+
+  registry.signal("a", "b", grantA.id, meshSdp("offer", "sendrecv"), grantA.generation);
+  assert.equal(signals.length, 3);
+  assert.equal(signals[0].payload.description.type, "offer");
+  assert.equal(signals[1].payload.candidate.candidate, "cand-early-1");
+  assert.equal(signals[2].payload.candidate.candidate, "cand-early-2");
+
+  // Buffer responder candidates until answer, then flush + allow post-answer end-of-candidates null
+  registry.signalCandidate("b", "a", grantA.id, { candidate: "cand-b-1" }, grantA.generation);
+  assert.equal(signals.length, 3);
+  registry.signal("b", "a", grantA.id, meshSdp("answer", "sendrecv"), grantA.generation);
+  assert.equal(signals.length, 5);
+  assert.equal(signals[3].payload.description.type, "answer");
+  assert.equal(signals[4].payload.candidate.candidate, "cand-b-1");
+
+  registry.signalCandidate("a", "b", grantA.id, null, grantA.generation);
+  assert.equal(signals[5].payload.candidate, null);
+});
+
+test("12. retry recovery enforces bounded exponential backoff + jitter and resets on confirmConnected", () => {
+  let clock = 10_000;
+  const plans = new Map<string, MeshGrant[]>();
+  const registry = new MeshRegistry(
+    (id, event, payload) => {
+      if (event === "voice:mesh-plan") plans.set(id, (payload as { grants: MeshGrant[] }).grants);
+    },
+    { now: () => clock, random: () => 0.5 },
+  );
+  const a = meshMember("a"),
+    b = meshMember("b");
+  registry.reconcile("MESH01", [a, b]);
+  let grant = plans.get("a")![0];
+
+  // Retry 1: delay = 1000 + floor(1000*0.25*0.5) = 1125ms
+  const r1 = registry.renew("a", "b", grant.id, grant.generation);
+  assert.equal(r1.renewed, true);
+  assert.equal(r1.retryAfterMs, 1125);
+  assert.equal(r1.generation, 2);
+  registry.reconcile("MESH01", [a, b]);
+  grant = plans.get("a")![0];
+  assert.equal(grant.id, r1.edgeId);
+
+  // Cooldown blocks immediate second retry
+  const blocked = registry.renew("a", "b", grant.id, grant.generation);
+  assert.equal(blocked.renewed, false);
+  assert.ok((blocked.retryAfterMs ?? 0) > 0);
+
+  // Advance past backoff -> Retry 2: 2000 + 250 = 2250ms
+  clock += 1125;
+  const r2 = registry.renew("a", "b", grant.id, grant.generation);
+  assert.equal(r2.renewed, true);
+  assert.equal(r2.retryAfterMs, 2250);
+  assert.equal(r2.generation, 3);
+
+  // Confirm connected resets retry counter & backoff
+  assert.equal(registry.confirmConnected("a", "b", r2.edgeId!, r2.generation), true);
+  const rReset = registry.renew("a", "b", r2.edgeId!, r2.generation);
+  assert.equal(rReset.renewed, true);
+  assert.equal(rReset.retryAfterMs, 1125);
+
+  // Exhaust MAX_RETRIES (5)
+  let curId = rReset.edgeId!;
+  let curGen = rReset.generation!;
+  for (let i = 0; i < 4; i++) {
+    clock += 60_000;
+    const res = registry.renew("a", "b", curId, curGen);
+    assert.equal(res.renewed, true);
+    curId = res.edgeId!;
+    curGen = res.generation!;
+  }
+  clock += 60_000;
+  assert.equal(registry.renew("a", "b", curId, curGen).renewed, false);
+});
+
+test("13-15. credential expiration, revocation, and configurable ICE/TURN without leaking secrets", async (t) => {
+  const prevIce = process.env.VOICE_ICE_SERVERS;
+  const prevSfuSecret = process.env.CF_SFU_APP_SECRET;
+  process.env.VOICE_ICE_SERVERS = JSON.stringify([
+    { urls: "stun:stun.example.org:3478" },
+    { urls: "turn:turn.example.org:3478", username: "u1", credential: "turn-cred-1" },
+  ]);
+  process.env.CF_SFU_APP_SECRET = "super-secret-do-not-leak";
+  t.after(() => {
+    if (prevIce === undefined) delete process.env.VOICE_ICE_SERVERS;
+    else process.env.VOICE_ICE_SERVERS = prevIce;
+    if (prevSfuSecret === undefined) delete process.env.CF_SFU_APP_SECRET;
+    else process.env.CF_SFU_APP_SECRET = prevSfuSecret;
+  });
+
+  const http = createServer(),
+    io = new Server(http, { transports: ["websocket"] });
+  const validCred = issueParticipantCredential("ICE001", 3600);
+  const revokedCred = issueParticipantCredential("ICE001", 3600);
+  const expiredCred = "p2.1000000000." + "a".repeat(32) + "." + "b".repeat(32);
+  let revokedSet = new Set<string>([revokedCred]);
+  let revokeCb: (id: string) => void = () => undefined;
+
+  const gateway = registerVoiceGateway(io, {
+    enabled: true,
+    mode: "p2p",
+    engine: {
+      hasRoom: (id) => id === "ICE001",
+      getVoiceIdentity: (id, raw) => {
+        if (id !== "ICE001") return null;
+        if (raw && raw !== validCred && raw !== revokedCred) return null;
+        return {
+          privateRoom: false,
+          person: raw ? { seat: raw, name: "Mgr", team: "CSK", host: true } : { seat: "", name: "Spec", team: "", host: false },
+        };
+      },
+    },
+    coordinator: {
+      isTokenRevoked: async (raw) => revokedSet.has(raw),
+      onTokenRevoked: (cb) => {
+        revokeCb = cb;
+        return () => undefined;
+      },
+    },
+    cache: { mode: "memory", consumeRateLimit: async () => true } as any,
+    restoreRoom: async () => undefined,
+  });
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const url = "http://127.0.0.1:" + (http.address() as { port: number }).port + "/voice";
+  const sockets: Socket[] = [];
+  t.after(async () => {
+    for (const s of sockets) s.disconnect();
+    await gateway.close();
+    await new Promise<void>((resolve) => io.close(() => resolve()));
+  });
+  const dial = (pid?: string) => {
+    const s = connect(url, { autoConnect: false, forceNew: true, reconnection: false, transports: ["websocket"], auth: { roomId: "ICE001", participantId: pid } });
+    sockets.push(s);
+    return s;
+  };
+  const join = async (s: Socket) => {
+    await new Promise<void>((res, rej) => {
+      s.once("connect", res);
+      s.once("connect_error", rej);
+      s.connect();
+    });
+    return s;
+  };
+  const rpc = (s: Socket, action: string, extra: Record<string, unknown> = {}) =>
+    s.timeout(2000).emitWithAck("voice:rpc", { action, ...extra });
+
+  // 13. Expired credential rejected on join
+  await assert.rejects(join(dial(expiredCred)));
+  // 14. Revoked credential rejected on join
+  await assert.rejects(join(dial(revokedCred)));
+
+  // 15. Configurable ICE/TURN: seated manager receives configured STUN+TURN, spectator receives STUN only, no secrets leaked
+  const mgr = await join(dial(validCred));
+  const spec = await join(dial());
+  const mgrInit = await rpc(mgr, "init");
+  const specInit = await rpc(spec, "init");
+  assert.equal(mgrInit.iceServers.length, 2);
+  assert.equal(mgrInit.iceServers[1].urls, "turn:turn.example.org:3478");
+  assert.equal(specInit.iceServers.length, 1);
+  assert.equal(specInit.iceServers[0].urls, "stun:stun.example.org:3478");
+  assert.equal(JSON.stringify(mgrInit).includes("super-secret-do-not-leak"), false);
+  assert.equal(JSON.stringify(specInit).includes("turn-cred-1"), false);
+
+  // 14b. Live token revocation disconnects active socket
+  const disconnected = new Promise<void>((res) => mgr.once("disconnect", () => res()));
+  revokeCb(getParticipantTokenId(validCred));
+  await disconnected;
 });
