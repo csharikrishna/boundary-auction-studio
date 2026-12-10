@@ -32,10 +32,13 @@ export function computeRoomStats(
     const originalTeam=p.auctionTeamCode??(!traded.has(p.playerId)?p.teamCode:undefined);
     if(price!==undefined&&originalTeam&&(!topSale||price>topSale.priceLakh))topSale={playerName:p.playerName,teamCode:originalTeam,priceLakh:price};
   }
-  const processedCount = purchases.length + unsoldList.length;
+  // Cold completed snapshots omit unsold indices. Championship counts are immutable.
+  const completedProcessed=state.status==="complete" ? state.result?.processedLots : undefined;
+  const processedCount=completedProcessed!==undefined&&completedProcessed>=purchases.length
+    ? completedProcessed : purchases.length + unsoldList.length;
   return {
     soldCount: purchases.length,
-    unsoldCount: unsoldList.length,
+    unsoldCount: processedCount - purchases.length,
     processedCount,
     remainingCount: Math.max(0, state.queueLength - processedCount),
     totalSpentLakh,

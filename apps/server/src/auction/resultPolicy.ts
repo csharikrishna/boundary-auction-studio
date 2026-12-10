@@ -52,7 +52,7 @@ export function calculateChampionship(state: RoomState, provider: PerformanceEvi
     squad.forEach(p=>roleCounts[normalizeRole(p.role)]++);
     const overseasCount=squad.filter(p=>p.isOverseas).length;
     const bestXI=selectBestPlayingXI(squad,team.maxOverseasPlayers,undefined,{
-      maxPlayers:targetLineup,quotas:roles.map(r=>coreTargets[r]),scorePlayer:p=>scores.get(p.playerId)!.score
+      maxPlayers:targetLineup,quotas:roles.map(r=>coreTargets[r]),scorePlayer:p=>scores.get(p.playerId)!.score,maximizeWeightedCoverage:true
     });
     const coreCounts=emptyRoles();
     bestXI.forEach(p=>coreCounts[normalizeRole(p.role)]++);

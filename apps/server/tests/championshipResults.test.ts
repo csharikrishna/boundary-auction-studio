@@ -4,6 +4,7 @@ import { AuctionEngine } from "../src/auction/engine.js";
 import { DataRepository } from "../src/data/repository.js";
 import { SYSTEM_ACTOR } from "../src/auction/actor.js";
 import { calculateChampionship, championshipAnnouncement, championshipRoleTargets, championshipTarget } from "../src/auction/resultPolicy.js";
+import { selectBestPlayingXI, normalizeRole } from "../src/auction/ranking.js";
 import { completeAuctionState } from "../src/auction/lotLifecycle.js";
 import { projectArchive, reportSheets } from "../src/exports/projection.js";
 import { renderPdf, renderXlsx } from "../src/exports/render.js";
@@ -98,6 +99,7 @@ test("authoritative full auction completion persists result and archive without 
  const recovered=new AuctionEngine(snapshot);recovered.hydrateRoomSnapshot(saved);
  const restored=recovered.getState("FULLCH");
  assert.equal(final.resultPreview,undefined);assert.deepEqual(restored.result,final.result);assert.deepEqual(restored.leaderboard,final.leaderboard);
+ assert.equal(restored.stats?.unsoldCount,73);assert.equal(restored.stats?.processedCount,75);
  const a=projectArchive(saved.state,null,null,saved);
  assert.equal(a.analytics.soldCount,2);
  assert.equal(a.analytics.unsoldCount,73);
@@ -138,4 +140,18 @@ test("archive insights preserve original sale provenance and snapshot counts wit
  assert.equal(a.analytics.teams.find(t=>t.code===s.teams[1].code)?.knownAuctionSpendLakh,400);
  assert.ok(reportSheets(a).some(x=>x.name==="Auction Purchases"));
  assert.equal(projectArchive(s,null,null).analytics.totalBids,null);
+});
+
+test("championship projected lineup maximizes actual points against exhaustive subsets",()=>{
+ const roles=["WK","BAT","AR","BOWL","BAT","BOWL","AR","WK","BAT"];
+ const squad=roles.map((r,i)=>purchase("x"+i,r,i%3===0));
+ const values=[0.05,0.95,0.1,0.1,0.95,0.9,0.9,0.05,1];
+ const score=(p:Purchase)=>values[Number(p.playerId.slice(1))];
+ const quotas=[1,2,1,1],keys=["wk","bat","ar","bowl"];
+ const objective=(ps:Purchase[])=>ps.reduce((n,p)=>n+score(p),0)*quotas.reduce((n,q,i)=>n+Math.min(q,ps.filter(p=>normalizeRole(p.role)===keys[i]).length),0);
+ const selected=selectBestPlayingXI(squad,2,undefined,{maxPlayers:5,quotas,scorePlayer:score,maximizeWeightedCoverage:true});
+ let optimum=0;
+ for(let mask=0;mask<(1<<squad.length);mask++){const ps=squad.filter((_,i)=>mask&(1<<i));if(ps.length<=5&&ps.filter(p=>p.isOverseas).length<=2)optimum=Math.max(optimum,objective(ps));}
+ assert.ok(Math.abs(objective(selected)-optimum)<1e-10);
+ assert.deepEqual(selectBestPlayingXI([...squad].reverse(),2,undefined,{maxPlayers:5,quotas,scorePlayer:score,maximizeWeightedCoverage:true}),selected);
 });

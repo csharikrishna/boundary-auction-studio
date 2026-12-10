@@ -43,7 +43,8 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
       const entries:Array<{name:string;data:Uint8Array}>=[];
       for(const t of data.teams){
         const blob=await renderSquadCardBlob(toFranchise(t),roomId);
-        if(blob)entries.push({name:`${t.code}-${roomId}-squad.png`,data:new Uint8Array(await blob.arrayBuffer())});
+        if(!blob)throw new Error(`Unable to render ${t.code} squad card.`);
+        entries.push({name:`${t.code}-${roomId}-squad.png`,data:new Uint8Array(await blob.arrayBuffer())});
       }
       if(!entries.length)throw new Error("No squad cards available to package.");
       const zip=buildZipBlob(entries);
@@ -81,8 +82,8 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
   const saveTeamSheet=async(team:ArchiveResult["teams"][number])=>{
     setSavingTeam(team.code);
     try{
-      await downloadSquadCardPng(toFranchise(team),roomId);
-    }finally{
+      setError("");await downloadSquadCardPng(toFranchise(team),roomId);
+    }catch(e){setError(e instanceof Error?e.message:"Squad image export failed");}finally{
       setSavingTeam("");
     }
   };
@@ -107,10 +108,10 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
           <Link href="/archive" className="secondary-button">My auctions</Link>
           {data&&<>
             <button type="button" className="primary-cta" onClick={()=>void shareResults()}><Share2 size={14}/> Share results</button>
-            <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void saveResultsCard()}>Download Result PNG</button>
-            <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void download("pdf")}>Download PDF</button>
-            <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void download("xlsx")}>Download Excel</button>
-            <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>
+            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void saveResultsCard()}>Download Result PNG</button>
+            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void download("pdf")}>Download PDF</button>
+            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void download("xlsx")}>Download Excel</button>
+            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>
           </>}
         </div>
         {shareStatus&&<p role="status">{shareStatus}</p>}
@@ -135,8 +136,9 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
 
       {data&&<>
         <ChampionshipSummary result={data.result} standings={data.rankings}/>
+        <nav className="results-jump" aria-label="Results sections"><a href="#results-standings">Standings</a><a href="#results-insights">Analysis</a><a href="#results-squads">Squads</a><a href="#results-trades">Trades</a></nav>
         <section className="arena-card archive-section">
-          <h2>Final standings</h2>
+          <h2 id="results-standings">Final standings</h2>
           <div className="archive-standings">
             {data.rankings.map(r=>(
               <div key={r.code} className="archive-rank">
@@ -155,6 +157,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
         </section>
 
         <ResultsInsights key={data.roomId} data={data}/>
+        <h2 id="results-squads">Franchise squads</h2>
         <section className="archive-grid">
           {data.teams.map(t=>{
             const franchise=toFranchise(t);
@@ -171,19 +174,20 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
                       <small>{t.manager?`${t.code} (${t.manager})`:t.code}{rank?.rank?` · #${rank.rank} (${rank.grade})`:""}</small>
                     </div>
                   </div>
-                  <button type="button" className="secondary-button" disabled={savingTeam===t.code} onClick={()=>void saveTeamSheet(t)} title="Download squad sheet image with player portraits">
+                  <button type="button" className="secondary-button" disabled={!!savingTeam||!!busy} onClick={()=>void saveTeamSheet(t)} title="Download squad sheet image with player portraits">
                     <Download size={14}/> {savingTeam===t.code?"Saving…":"Save Squad PNG"}
                   </button>
                 </div>
 
                 <div className="archive-team-kpis">
-                  <span className="archive-kpi-pill">{t.squad.length}/{t.maxSquadSize??25} Players</span>
-                  <span className="archive-kpi-pill">{osCount}/{t.maxOverseasPlayers??8} OS</span>
+                  <span className="archive-kpi-pill">{t.squad.length}{t.maxSquadSize!==undefined?`/${t.maxSquadSize}`:""} Players</span>
+                  <span className="archive-kpi-pill">{osCount}{t.maxOverseasPlayers!==undefined?`/${t.maxOverseasPlayers}`:""} OS</span>
                   <span className="archive-kpi-pill">Spent {formatMoney(t.spentLakh)}</span>
                   <span className="archive-kpi-pill">Left {formatMoney(t.purseLakh)}</span>
                 </div>
 
-                <details open>
+                {rank?.breakdown&&<details><summary>Franchise report · {rank.score.toFixed(1)}/100</summary><ChampionshipBreakdown breakdown={rank.breakdown}/>{rank.verifiedPlayers!==undefined&&<p>Verified evidence: {rank.verifiedPlayers}/{rank.playersCount} players</p>}{!!rank.strengths?.length&&<p><strong>Strengths:</strong> {rank.strengths.join(" · ")}</p>}{!!rank.gaps?.length&&<p><strong>Improvement areas:</strong> {rank.gaps.join(" · ")}</p>}</details>}
+                <details>
                   <summary>Squad roster ({t.squad.length})</summary>
                   {t.squad.length===0?<p>No players acquired.</p>:(
                     <div className="archive-squad-list">
@@ -226,7 +230,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
         </section>
 
         <section className="arena-card archive-section">
-          <h2>Recorded trades</h2>
+          <h2 id="results-trades">Recorded trades</h2>
           {data.trades.length?data.trades.map((t,i)=><p key={i}>{t.player} · {t.priceLakh===0?"No cash compensation":t.cashPayer&&t.cashRecipient?`${t.cashPayer} pays ${t.cashRecipient} ${formatMoney(t.priceLakh)}`:`${t.from} → ${t.to} · ${formatMoney(t.priceLakh)}`}</p>):<p>No completed trades recorded.</p>}
         </section>
       </>}

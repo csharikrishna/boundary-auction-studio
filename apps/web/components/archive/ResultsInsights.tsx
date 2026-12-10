@@ -15,7 +15,7 @@ export function ResultsInsights({data}:{data:ArchiveResult}) {
   const b=ranked.find(r=>r.code===right)??ranked[1];
   const analytics=data.analytics;
   const h=analytics?.highlights;
-  return <div className="results-insights">
+  return <div className="results-insights" id="results-insights">
     {data.result && ranked.length>=2 && <section className="arena-card archive-section results-compare">
       <span className="section-kicker">HEAD TO HEAD</span>
       <h2>Compare franchises</h2>
@@ -25,7 +25,7 @@ export function ResultsInsights({data}:{data:ArchiveResult}) {
         <label>Franchise B<select value={b?.code??""} onChange={e=>setRight(e.target.value)}>{ranked.map(r=><option value={r.code} key={r.code}>{r.name}</option>)}</select></label>
       </div>
       {a&&b&&a.code!==b.code?<><div className="results-compare-total"><strong>{a.code} · {a.score.toFixed(1)}</strong><span>vs</span><strong>{b.code} · {b.score.toFixed(1)}</strong></div>
-        {metrics.map(m=><div className="results-compare-metric" key={m.key}><span>{m.label} / {m.max}</span><div><strong>{a.breakdown?.[m.key]??"—"}</strong><meter min={0} max={m.max} value={a.breakdown?.[m.key]??0} aria-label={a.code+" "+m.label}/><meter min={0} max={m.max} value={b.breakdown?.[m.key]??0} aria-label={b.code+" "+m.label}/><strong>{b.breakdown?.[m.key]??"—"}</strong></div></div>)}
+        {metrics.map(m=><div className="results-compare-metric" key={m.key}><span>{m.label} / {m.max}</span><div><strong>{a.breakdown?.[m.key]??"—"}</strong>{a.breakdown?<meter min={0} max={m.max} value={a.breakdown[m.key]} aria-label={a.code+" "+m.label}/>:<span>Not recorded</span>}{b.breakdown?<meter min={0} max={m.max} value={b.breakdown[m.key]} aria-label={b.code+" "+m.label}/>:<span>Not recorded</span>}<strong>{b.breakdown?.[m.key]??"—"}</strong></div></div>)}
         <p>{a.score===b.score?"Equal recorded scores.":(a.score>b.score?a.code:b.code)+" leads by "+Math.abs(a.score-b.score).toFixed(1)+" points."}</p></>:<p>Choose two different franchises.</p>}
     </section>}
     {analytics&&h&&<section className="arena-card archive-section">

@@ -29,7 +29,7 @@ const covered = (c: Candidate) => c.counts.reduce((sum, count) => sum + count, 0
 /** Bounded deterministic DP: maximize XI size, then role coverage, then catalogue quality.
  * Clipped role counts keep the state space independent of squad size.
  */
-export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidenceProvider?: PerformanceEvidenceProvider, options?: { maxPlayers: number; quotas: number[]; scorePlayer: (player: Purchase) => number }): Purchase[] {
+export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidenceProvider?: PerformanceEvidenceProvider, options?: { maxPlayers: number; quotas: number[]; scorePlayer: (player: Purchase) => number; maximizeWeightedCoverage?: boolean }): Purchase[] {
   const limit = options?.maxPlayers ?? 11;
   const roleLimits = options?.quotas ?? quotas;
   const cap = Math.max(0, Math.min(4, Math.floor(maxOverseas)));
@@ -52,6 +52,14 @@ export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidence
   }
   let best = initial;
   for (const c of states.values()) {
+    // Championship points use quality sum multiplied by clipped role coverage.
+    // Maximize that actual objective; retain size/coverage/quality as deterministic
+    // secondary criteria and preserve the legacy selector when not requested.
+    if(options?.maximizeWeightedCoverage){
+      const delta=c.score*covered(c)-best.score*covered(best);
+      if(delta>1e-12){best=c;continue;}
+      if(delta< -1e-12)continue;
+    }
     if (c.players.length > best.players.length ||
         (c.players.length === best.players.length && (covered(c) > covered(best) ||
           (covered(c) === covered(best) && c.score > best.score)))) best = c;

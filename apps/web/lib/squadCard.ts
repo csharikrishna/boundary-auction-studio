@@ -286,7 +286,7 @@ export async function renderSquadCardBlob(team: SquadCardTeam, roomId: string): 
 /** Generates and downloads a broadcast-quality PNG squad sheet with player portraits. */
 export async function downloadSquadCardPng(team: SquadCardTeam, roomId: string): Promise<void> {
   const blob = await renderSquadCardBlob(team, roomId);
-  if (!blob) return;
+  if (!blob) throw new Error("Unable to generate squad image.");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.download = `${team.code}-${roomId}-squad.png`;
