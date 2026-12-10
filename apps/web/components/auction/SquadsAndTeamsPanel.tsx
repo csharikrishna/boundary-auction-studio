@@ -353,7 +353,7 @@ export function SettingsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             <button
               type="button"
               className="host-btn danger"
-              onClick={() => void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId))}
+              onClick={() => ctrl.setEndConfirmOpen(true)}
             >
               <Flag size={13} /> End Auction &amp; Compute Rankings
             </button>

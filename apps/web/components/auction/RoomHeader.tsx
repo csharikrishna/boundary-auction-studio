@@ -401,7 +401,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
                   className="host-btn danger"
                   style={{ height: 30, padding: "0 9px" }}
                   disabled={busy}
-                  onClick={() => { if (window.confirm("End this auction and finalize the franchise rankings?")) void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId)); }}
+                  onClick={() => ctrl.setEndConfirmOpen(true)}
                   title="End auction and compute final rankings"
                 >
                   <Flag size={12} /> End

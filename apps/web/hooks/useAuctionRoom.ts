@@ -64,6 +64,7 @@ export function useAuctionRoom(roomId: string) {
   const [dossierPlayer, setDossierPlayer] = useState<Player | null>(null);
   const [mediaModalQuery, setMediaModalQuery] = useState<string | null>(null);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [copied, setCopied] = useState(false);
 
@@ -649,7 +650,7 @@ export function useAuctionRoom(roomId: string) {
     watchlistIds, toggleWatchlist,
     poolData, poolLoading,poolSet,setPoolSet,poolOrigin,setPoolOrigin,poolCapped,setPoolCapped,shortlistOnly,setShortlistOnly, tradeDraftPlayerId, setTradeDraftPlayerId, openSellPlayerInTradeDesk, openTradeCount,
     insightTeamCode, setInsightTeamCode, dossierPlayer, setDossierPlayer,
-    mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, toast, showToast, copied,
+    mediaModalQuery, setMediaModalQuery, controlsOpen, setControlsOpen, endConfirmOpen, setEndConfirmOpen, toast, showToast, copied,
     fetchRoomSnapshot, loadRoomPool, openFullPool, myParticipant, myTeam, isHost, teamLookup,
     shareUrl, copyText, shareWhatsApp, handleJoinTeam, handleSignOutSession, handleRevokeParticipant, handleVoteKick, emitWsOrRest, handleAddTeamInRoom, updateBidTimer,
     handleBid, sendChat, auction, nextBidLakh, incrementLabel, myOverseas, maxSafeBidLakh,

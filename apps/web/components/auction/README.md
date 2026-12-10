@@ -26,6 +26,7 @@ See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instr
 - PlayingXIBuilder.tsx
 - PoolBrowserPanel.tsx
 - RoomHeader.tsx
+- RoomOpeningScreen.tsx
 - SquadsAndTeamsPanel.tsx
 - TeamInsightModal.tsx
 - TeamInspectorPanel.tsx

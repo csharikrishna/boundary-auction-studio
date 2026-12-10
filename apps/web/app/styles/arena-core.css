@@ -12,6 +12,195 @@
   gap: 12px;
   align-items: center;
 }
+.arena-opening-shell {
+  position: relative;
+  min-height: 100dvh;
+  overflow: hidden;
+  background:
+    radial-gradient(900px 460px at 50% -8%, rgba(56, 189, 248, 0.16), transparent 65%),
+    radial-gradient(760px 420px at 50% 108%, rgba(217, 119, 6, 0.12), transparent 65%),
+    var(--bg);
+}
+[data-theme="dark"] .arena-opening-shell {
+  background:
+    radial-gradient(900px 480px at 50% -8%, rgba(34, 197, 94, 0.16), transparent 65%),
+    radial-gradient(760px 420px at 50% 108%, rgba(245, 158, 11, 0.12), transparent 65%),
+    var(--bg);
+}
+.arena-opening-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+.arena-opening-beam {
+  position: absolute;
+  top: -18%;
+  width: 340px;
+  height: 120%;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.14), transparent 72%);
+  filter: blur(28px);
+  transform-origin: top center;
+}
+.arena-opening-beam-left { left: 12%; transform: rotate(-18deg); animation: openingBeamLeft 6s ease-in-out infinite alternate; }
+.arena-opening-beam-right { right: 12%; transform: rotate(18deg); animation: openingBeamRight 6s ease-in-out infinite alternate; }
+[data-theme="dark"] .arena-opening-beam {
+  background: linear-gradient(180deg, rgba(74, 222, 128, 0.12), transparent 72%);
+}
+.arena-opening-ring {
+  position: absolute;
+  border-radius: 999px;
+  border: 1px dashed rgba(100, 116, 139, 0.2);
+}
+.arena-opening-ring-outer { width: 520px; height: 520px; animation: openingOrbit 28s linear infinite; }
+.arena-opening-ring-inner { width: 340px; height: 340px; animation: openingOrbit 18s linear infinite reverse; }
+.arena-opening-card {
+  position: relative;
+  z-index: 1;
+  width: min(440px, 100%);
+  padding: 32px 28px 26px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  animation: openingCardIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+[data-theme="dark"] .arena-opening-card {
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.45);
+}
+.arena-opening-emblem {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+.arena-opening-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(22, 163, 74, 0.28), rgba(245, 158, 11, 0.24));
+  animation: openingPulse 2s ease-out infinite;
+}
+.arena-opening-crest {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--forest), var(--forest-2));
+  color: #fff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.22);
+  animation: openingGavel 2.2s ease-in-out infinite;
+}
+.arena-opening-room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+.arena-opening-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.2);
+}
+.arena-opening-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.arena-opening-subtitle {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 34ch;
+}
+.arena-opening-progress {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.arena-opening-progress-bar {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #16a34a, #38bdf8, #f59e0b);
+  animation: openingSweep 1.35s ease-in-out infinite;
+}
+.arena-opening-stages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-top: 2px;
+}
+@keyframes openingCardIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes openingPulse {
+  0% { transform: scale(0.92); opacity: 0.85; }
+  75%, 100% { transform: scale(1.26); opacity: 0; }
+}
+@keyframes openingGavel {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(8deg); }
+}
+@keyframes openingSweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+@keyframes openingOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes openingBeamLeft {
+  from { transform: rotate(-20deg); opacity: 0.55; }
+  to { transform: rotate(-12deg); opacity: 0.9; }
+}
+@keyframes openingBeamRight {
+  from { transform: rotate(20deg); opacity: 0.55; }
+  to { transform: rotate(12deg); opacity: 0.9; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arena-opening-beam,
+  .arena-opening-ring,
+  .arena-opening-card,
+  .arena-opening-pulse,
+  .arena-opening-crest,
+  .arena-opening-progress-bar {
+    animation: none !important;
+  }
+}
 .arena-header-stack {
   position: sticky;
   top: 0;

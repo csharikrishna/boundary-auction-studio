@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useAuctionRoom } from "../hooks/useAuctionRoom";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { ArenaModals } from "./auction/ArenaModals";
+import { RoomOpeningScreen } from "./auction/RoomOpeningScreen";
 import { VoiceRoomProvider } from "./voice/VoiceControls";
 
 const ArchivedRoomView = dynamic(() => import("./archive/ArchivedRoomView").then(m => m.ArchivedRoomView), { ssr: false });
@@ -31,11 +32,7 @@ export default function AuctionRoom({ roomId }: { roomId: string }) {
   }, [mounted, isDesktop]);
 
   if (ctrl.loading || !mounted) {
-    return (
-      <main className="arena-shell arena-center" data-theme={ctrl.theme}>
-        <div className="arena-loading-card"><div role="status" aria-live="polite">Opening auction room {ctrl.normalizedRoomId}…</div></div>
-      </main>
-    );
+    return <RoomOpeningScreen roomId={ctrl.normalizedRoomId} theme={ctrl.theme} />;
   }
 
   if (ctrl.requiresPasscode) {

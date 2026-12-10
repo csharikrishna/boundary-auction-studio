@@ -43,6 +43,8 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
     setMuted,
     controlsOpen,
     setControlsOpen,
+    endConfirmOpen,
+    setEndConfirmOpen,
     mediaModalQuery,
     setMediaModalQuery,
     toast,
@@ -174,9 +176,8 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
                   className="host-btn danger"
                   disabled={busy}
                   onClick={() => {
-                    if (!window.confirm("End this auction and finalize the franchise rankings?")) return;
                     setControlsOpen(false);
-                    void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId));
+                    setEndConfirmOpen(true);
                   }}
                 >
                   <Flag size={14} /> End Auction &amp; Rank
@@ -257,6 +258,66 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
 
       <TeamInsightModal ctrl={ctrl} />
       <PlayerDossierModal ctrl={ctrl} />
+
+      {endConfirmOpen && isHost && room.status !== "complete" && (
+        <div
+          className="media-modal-backdrop"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="end-auction-title"
+          aria-describedby="end-auction-desc"
+          onClick={(e) => { if (e.target === e.currentTarget && !busy) setEndConfirmOpen(false); }}
+          onKeyDown={(e) => { if (e.key === "Escape" && !busy) setEndConfirmOpen(false); }}
+        >
+          <div className="media-modal-card" style={{ maxWidth: 440, width: "100%" }}>
+            <div className="media-modal-head">
+              <div>
+                <strong id="end-auction-title" style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                  <Flag size={15} /> End Auction &amp; Finalize Rankings?
+                </strong>
+                <small>Room {room.roomId}</small>
+              </div>
+              <button
+                type="button"
+                className="arena-icon-btn"
+                disabled={busy}
+                onClick={() => setEndConfirmOpen(false)}
+                aria-label="Cancel ending auction"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ padding: "14px 18px 18px", display: "flex", flexDirection: "column", gap: 14 }}>
+              <p id="end-auction-desc" style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: "var(--muted)" }}>
+                This immediately closes live bidding, finalizes the current squads ({ctrl.liveStats.soldCount} sold,{" "}
+                {ctrl.liveStats.remainingCount} remaining), and locks the final franchise leaderboard and exports. This
+                cannot be undone.
+              </p>
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => setEndConfirmOpen(false)}
+                >
+                  Keep Auction Live
+                </button>
+                <button
+                  type="button"
+                  className="host-btn danger"
+                  disabled={busy}
+                  onClick={() => {
+                    setEndConfirmOpen(false);
+                    void emitWsOrRest("room:end", { roomId: normalizedRoomId }, () => api.endAuction(normalizedRoomId));
+                  }}
+                >
+                  <Flag size={14} /> End &amp; Finalize Rankings
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && <div className="toast-message">{toast}</div>}
     </>
