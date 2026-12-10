@@ -12,12 +12,12 @@
 | `team-summary.json` | 10 | Historical franchise results and purse reconciliation |
 | `unsold-players.json` | 55 | Players actually reached but not sold |
 | `not-reached-players.json` | 180 | Players after the captured auction stopping point |
-| `player-evidence.json` | 466 | Offline Cricsheet (CC BY 4.0) IPL evidence report (83 verified, 383 unknown) |
+| `player-evidence.json` | 466 | Offline Cricsheet (ODC-By 1.0) IPL evidence report (83 verified, 383 unknown) |
 | `playauctiongame_R6Y88C_full_auction_results.xlsx` | Workbook | Original workbook supplied as a reference and validation sample |
 
 ## Evidence verification
 
-Run `npm run verify:evidence` to validate the committed artifact against the catalogue and runtime provider. At the PR #19 baseline, 83 players have verified evidence, 65 have registry IDs but no verified IPL performance records, and 318 have no resolved registry ID (including ambiguous matches). These are distinct missingness categories; never fill them with invented statistics. The effective evidence version hashes validated scores and metadata, while the artifact digest hashes the complete normalized file. New rooms pin the effective evidence version in their persisted state; AI observation and final rankings resolve that same provider. If the default changes, retain the prior artifact as `player-evidence.<sourceVersion>.json` in `data/` and update its inventory. Retained files must match the same catalogue and their effective version; unavailable versions fail closed during recovery, rather than silently changing scores. Drain legacy unpinned rooms before changing the default, and drain all incompatible rooms before a catalogue or policy change. Completed leaderboards are retained without requiring their old provider. This release does not change the default artifact.
+Run `npm run verify:evidence` to validate the committed artifact against the catalogue and runtime provider. At the PR #19 baseline, 83 players have verified evidence, 65 have registry IDs but no verified IPL performance records, and 318 have no resolved registry ID (including ambiguous matches). These are distinct missingness categories; never fill them with invented statistics. The effective evidence version hashes validated scores and metadata, while the artifact digest hashes the complete normalized file. New rooms pin the effective evidence version in their persisted state; AI observation and final rankings resolve that same provider. If the default changes, retain the prior artifact as `player-evidence.<sourceVersion>.json` in `data/` and update its inventory. Retained files must match the same catalogue and their effective version; unavailable versions fail closed during recovery, rather than silently changing scores. Drain legacy unpinned rooms before changing the default, and drain all incompatible rooms before a catalogue or policy change. Completed leaderboards are retained without requiring their old provider. This release corrects the source licence label, retains the original version for recovery, and does not change any scores or identities. The offline generator now accepts official `names.csv` via `--names-csv`, preserves ambiguous matches and rejects shared registry identities. Regenerate using reviewed raw inputs before claiming coverage gains.
 
 ## Important interpretation
 
@@ -45,6 +45,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - auction-snapshot.json
 - not-reached-players.json
 - playauctiongame_R6Y88C_full_auction_results.xlsx
+- player-evidence.evidence-v2-cde5868e79aae7a5da654ca43ff3c8f412c9cd961bdc02144e562c11a2b015d3.json
 - player-evidence.json
 - player-images/
 - player-pool.csv

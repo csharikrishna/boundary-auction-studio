@@ -226,3 +226,16 @@ test("room pins evidence across snapshot recovery and rejects missing versions b
   assert.throws(()=>completeAuctionState(incompatible),/evidence version unavailable/);
   assert.equal(incompatible.status,"waiting");
 });
+
+test("retained release artifact resolves its original version without changing numeric evidence",()=>{
+  const old=resolveRoomEvidenceProvider("evidence-v2-cde5868e79aae7a5da654ca43ff3c8f412c9cd961bdc02144e562c11a2b015d3");
+  const current=getDefaultEvidenceProvider();
+  assert.notEqual(old.sourceVersion,current.sourceVersion);
+  for(const p of snapshot.players){
+    const a=old.evaluate(p.id),b=current.evaluate(p.id);
+    assert.equal(a.status,b.status);
+    if(a.status==="verified"&&b.status==="verified"){
+      assert.equal(a.score,b.score);assert.equal(a.uncertainty,b.uncertainty);assert.equal(a.sampleSize,b.sampleSize);
+    }
+  }
+});

@@ -3,7 +3,7 @@
   "provenance": {
     "catalogSource": "PlayAuctionGame room R6Y88C — user-provided HAR WebSocket snapshot",
     "catalogSha256": "5400d87bc861820b7b4b18f539dc2a38c2908bf0c33272cac3c0d517106fd83b",
-    "evidenceLicense": "Cricsheet Open Data (CC BY 4.0)",
+    "evidenceLicense": "Cricsheet Open Data (ODC-By 1.0)",
     "cutoffMaxSeason": null,
     "seasonsCovered": [
       2008,
