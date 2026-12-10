@@ -20,9 +20,15 @@ npm run images:scrape -- --all
 <!-- boundary-docs:begin -->
 ## Module ownership
 
-Offline maintenance, verification, benchmarks and release checks.
+Offline maintenance, verification, benchmarks, edge worker, and release checks.
 
-Run from the repository root. Do not run scraping or deploy commands automatically; verify licensing and environment first. AI experiments are offline, not part of live requests. probe-edge.mjs is a read-only explicit-origin smoke check; see [edge guide](../docs/EDGE-MOBILE-EXPERIENCE.md). verify-architecture.mjs checks physical line limits and direct AI-core import boundaries.
+- `cloudflare-cdn-worker.mjs`: Cloudflare Worker edge cache for allowlisted public JSON routes (`/edge-api/teams`, `/edge-api/dashboard`, `/edge-api/player-images/status`, `/edge-api/players/:id/images`) and `/player-images/*` assets. Enforces `403` on auth headers (`Authorization`, `Cookie`, `x-admin-key`, `x-participant-id`, `x-room-access`), safe `Vary` (`accept-encoding`, `origin`), no redirects (`redirect: "error"` + `r.redirected`), bounded streaming (`MAX_JSON_BYTES = 512 KiB`, `MAX_IMAGE_BYTES = 2 MiB` via `readBounded`), and immediate `cache.delete(key)` on `401`/`403`/`404`/`410` or invalid origin responses. Covered by `scripts/tests/edge-worker.test.mjs`.
+- `probe-edge.mjs`: Read-only explicit-origin smoke check for deployed edge worker routes; see [edge guide](../docs/EDGE-MOBILE-EXPERIENCE.md).
+- `verify-architecture.mjs`: Checks the 1,000-line physical cap, portable-AI import isolation, workspace-resolved production runtime cycles, dependency directions, and rejection of computed module loading.
+- `verify-docs.mjs`: Validates required directory READMEs, managed relative links, module inventories, environment-example keys, and [module contracts](../docs/MODULE-CONTRACTS.md) source symbols.
+- `verify-routes.mjs`: Validates HTTP, Socket.IO, Voice, Navigation, and Edge CDN route contracts.
+
+Run from the repository root. Do not run scraping or deploy commands automatically; verify licensing and environment first. AI experiments are offline, not part of live requests.
 
 See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](../AGENTS.md).
 

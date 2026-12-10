@@ -48,7 +48,7 @@ Snapshot metadata is private. A compact snapshot may omit a reconstructible defa
 | [Cash commands](../apps/web/components/auction/trading/cashTradeCommands.ts) | Identical revision-fenced payloads for socket and REST |
 | [Voice](../apps/web/lib/voice/README.md) | Isolated browser media and signaling lifecycle |
 
-Room snapshots and deltas advance the same controller state; do not create a second authoritative client store. Pool cache data is scoped to room and credentials; do not reuse an in-flight response across identities. The transport captures authorization for the lifetime of a request, and never silently retries a mutation. Trade review components do not need a complete controller; inject focused props and commands. The server remains authoritative even when a local eligibility preview allows an action.
+Room snapshots and deltas advance the same controller state; do not create a second authoritative client store. Pool cache data is scoped to room and credentials; do not reuse an in-flight response across identities. The transport captures authorization for the lifetime of a request, evicts stale validators on `401`/`403`/`404`/`410`, applies route-family cooldowns on edge `4xx`/`5xx`/`429` responses with direct-origin fallback, and never silently retries a mutation. Trade review components do not need a complete controller; inject focused props and commands. The server remains authoritative even when a local eligibility preview allows an action.
 
 ## Allowed dependencies
 
