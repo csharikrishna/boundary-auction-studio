@@ -95,7 +95,8 @@ jobs:
           path: release-check/
 
   browser:
-    runs-on: ubuntu-latest
+    # Pin browser dependency installation to a supported runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -121,6 +122,7 @@ jobs:
             if curl -fsS http://localhost:4000/health >/dev/null && curl -fsS http://localhost:3000/ >/dev/null; then break; fi
             sleep 1
           done
+          npm run test:production-smoke -- --execute --local --origin http://localhost:4000 --confirm http://localhost:4000
           python scripts/release-browser-check.py
       - uses: actions/upload-artifact@v4
         if: always()
@@ -148,7 +150,7 @@ jobs:
       - run: npx tsx scripts/redis-release-check.ts
 
   voice-p2p:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       redis:

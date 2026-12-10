@@ -21,6 +21,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 - orbital-layout.test.mjs
 - player-evidence.test.mjs
 - production-preflight.test.mjs
+- production-smoke.test.mjs
 - service-worker.test.mjs
 - source-contracts.test.mjs
 - verify-routes.test.mjs

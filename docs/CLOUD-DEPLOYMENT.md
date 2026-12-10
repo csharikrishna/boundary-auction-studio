@@ -57,3 +57,21 @@ file or environment variables. Never commit it or paste its values into a report
 - Before production promotion, verify a restorable backup, the actual schema
   and migration order, provider configuration, deployed commit identities,
   rollback compatibility, and smoke tests with separate operator authorization.
+
+
+## Explicit disposable-room smoke check
+
+After backups, required migrations and read-only preflight are verified, an
+authorized operator may execute one private test auction against the direct API:
+
+`npm run test:production-smoke -- --execute --origin https://YOUR-API --confirm https://YOUR-API`
+
+Use the real API origin in both flags. Never target an existing room. The tool
+creates one random private test room, validates access isolation, two participant
+sessions, WebSocket bidding/reconnect, completion and authenticated export
+signatures. It disconnects all sockets. Existing test-room TTL handles expiry
+(up to one hour); no public deletion route is added. No durable archive recovery,
+trade persistence, physical-device or hosted capacity claims follow from this
+non-durable smoke. If a mutation response is lost, the tool stops without retry.
+Use a separate authorized staging exercise for durable transactions and restart
+recovery. No production smoke is run automatically by CI.
