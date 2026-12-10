@@ -14,5 +14,6 @@ See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instr
 
 <!-- module-inventory:begin -->
 - ArchivedRoomView.tsx
+- ResultsInsights.tsx
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->

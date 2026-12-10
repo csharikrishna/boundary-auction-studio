@@ -6,7 +6,7 @@ import { getTeamMeta } from "../../lib/teams";
 
 interface TeamLogoProps {
   code: string;
-  team?: Franchise | null;
+  team?: Pick<Franchise, "name" | "color"> | null;
   size?: "xs" | "sm" | "md" | "lg";
   rounded?: "circle" | "square";
 }

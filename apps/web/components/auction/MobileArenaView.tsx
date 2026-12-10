@@ -10,6 +10,7 @@ import {AuctionTimerCircle} from "../AuctionTimer";
 import { MobileStageCard } from "./MobileStageCard";
 import { RoomHeader } from "./RoomHeader";
 import { WaitingLobbySection } from "./WaitingLobbySection";
+import { RoomChampionship } from "./ChampionshipSummary";
 
 const PoolBrowserPanel = dynamic(() => import("./PoolBrowserPanel").then((m) => m.PoolBrowserPanel), { ssr: false });
 const TradeDeskPanel = dynamic(() => import("./TradeDeskPanel").then((m) => m.TradeDeskPanel), { ssr: false });
@@ -195,7 +196,8 @@ export function MobileArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
                   </Link>
                 </div>
               </div>
-            </section>
+            <RoomChampionship room={room} />
+</section>
           )}
 
           <div id="room-tabs-anchor" className={room.status === "active" || room.status === "ready" ? "arena-side-col" : ""}>

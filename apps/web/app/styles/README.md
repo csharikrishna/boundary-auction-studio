@@ -20,6 +20,7 @@ See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instr
 - arena-orbital.css
 - arena-panels.css
 - arena-stage.css
+- championship.css
 - lobby-panels.css
 - lobby-responsive.css
 - lobby.css

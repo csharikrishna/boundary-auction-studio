@@ -1,5 +1,7 @@
 import type {
   AdminPlayerImagesResponse,
+  AuctionResult,
+  LeaderboardEntry,
   CustomTeamConfig,
   DashboardSummary,
   OpenRoomSummary,
@@ -20,7 +22,23 @@ import { request, edgeRequest, requestDeadline } from "./apiTransport";
 export { resolveApiUrl, resolveSocketUrl, resolveCdnUrl, API_URL, SOCKET_URL, STOCK_PLAYER_IMAGE_PATH, resolvePlayerImageSrc, resolveStockPlayerImageSrc } from "./apiUrls";
 export { ApiError } from "./apiTransport";
 
-export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{id?:string;kind?:"cash"|"swap";player:string;from:string;to:string;cashPayer?:string;cashRecipient?:string;priceLakh:number;at:string}>};
+export type ArchiveSale = {id:string;name:string;role:string;currentTeam:string;originalTeam:string|null;auctionPriceLakh:number|null;basePriceLakh:number|null;bidCount:number|null;catalogueIndex:number|null;saleSequence:number|null};
+export type ArchiveAnalytics = {soldCount:number|null;unsoldCount:number|null;remainingCount:number|null;totalBids:number|null;knownSales:number;missingSales:number;knownAuctionSpendLakh:number;sales:ArchiveSale[];teams:Array<{code:string;name:string;knownAuctionSpendLakh:number;knownAuctionBuys:number;netSpentLakh:number;remainingLakh:number;adjustedBudgetLakh:number;tradeNetLakh:number;budgetUsedPct:number|null;bids:number|null;squadSize:number}>;roles?:Array<{role:string;count:number;spendLakh:number}>;highlights:{highest:ArchiveSale[];bargains:ArchiveSale[];lowestMarkup:number|null;contested?:ArchiveSale[];maxSaleBids?:number;highestSpend?:number;topSpenders?:string[];mostActive:string[];maxBids:number;mostTrades:string[];maxTrades:number};cashTrades:number;swaps:number};
+export type ArchiveResult = {canExport?:boolean;analytics?:ArchiveAnalytics;roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;result?:AuctionResult;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string;manager?:string;playersCount?:number;verifiedPlayers?:number;breakdown?:LeaderboardEntry["breakdown"];scoringLineup?:Array<{id:string;name:string;role:string;overseas:boolean}>;strengths?:string[];gaps?:string[]}>;trades:Array<{id?:string;kind?:"cash"|"swap";player:string;from:string;to:string;cashPayer?:string;cashRecipient?:string;priceLakh:number;at:string}>};
+/** The complete package uses exactly the same authorized export endpoints. */
+export async function fetchArchiveFile(id:string,format:"pdf"|"xlsx"):Promise<Blob>{
+  const key=id.toUpperCase(),headers:Record<string,string>={};
+  const pid=localStorage.getItem("boundary-pid-"+key),access=sessionStorage.getItem("boundary-access-"+key);
+  if(pid)headers["x-participant-id"]=pid;if(access)headers["x-room-access"]=access;
+  const deadline=requestDeadline(20000);
+  try{
+    const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",signal:deadline.signal});
+    if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Export failed.");}
+    const blob=await response.blob();
+    if(blob.size>10*1024*1024)throw new Error("Export exceeds size limit.");
+    return blob;
+  }finally{deadline.dispose();}
+}
 let pendingCreate: {body:string;key:string;expiresAt:number}|undefined;
 export const api = {
   openRooms: () => request<{ rooms: OpenRoomSummary[] }>("/api/open-rooms"),
@@ -42,21 +60,12 @@ export const api = {
   archive: (id:string)=>request<ArchiveResult>(`/api/rooms/${encodeURIComponent(id)}/archive`),
   saveLineup: (id:string,code:string,playerIds:string[])=>request<RoomState>(`/api/rooms/${encodeURIComponent(id)}/teams/${encodeURIComponent(code)}/playing-xi`,{method:"PUT",body:JSON.stringify({playerIds})}),
   exportArchive: async(id:string,format:"pdf"|"xlsx")=>{
-    const key=id.toUpperCase(), headers:Record<string,string>={};
-    const pid=localStorage.getItem("boundary-pid-"+key),access=sessionStorage.getItem("boundary-access-"+key);
-    if(pid)headers["x-participant-id"]=pid;if(access)headers["x-room-access"]=access;
-    const deadline = requestDeadline(20000);
+    const blob=await fetchArchiveFile(id,format);
+    const url=URL.createObjectURL(blob);
     try {
-      const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",signal:deadline.signal});
-      if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Export failed.");}
-      const url=URL.createObjectURL(await response.blob());
-      try {
-        const link=document.createElement("a");
-        link.href=url;link.download=`Boundary-${key}.${format}`;
-        document.body.appendChild(link);
-        try { link.click(); } finally { link.remove(); }
-      } finally { setTimeout(()=>URL.revokeObjectURL(url),1000); }
-    } finally { deadline.dispose(); }
+      const link=document.createElement("a");link.href=url;link.download=`Boundary-${id.toUpperCase()}.${format}`;
+      document.body.appendChild(link);try{link.click();}finally{link.remove();}
+    }finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
   },
   health: () => request<{ ok: boolean; service: string; status: string }>("/health"),
   summary: () => edgeRequest<DashboardSummary>("/api/dashboard"),

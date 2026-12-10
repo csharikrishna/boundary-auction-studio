@@ -7,6 +7,7 @@ import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { api } from "../../lib/api";
 import { EXPANSION_TEAM_PRESETS, formatMoney, getTeamMeta } from "../../lib/teams";
 import { TeamLogo } from "./TeamLogo";
+import { ChampionshipRules } from "./ChampionshipSummary";
 
 export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   const {
@@ -273,6 +274,8 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
               </button>
             )}
           </div>
+
+          <ChampionshipRules room={room} />
 
           {room.settings.isOpenMatchmaking && (() => {
             const serverNow = nowMs + (ctrl.clockOffsetMs || 0);

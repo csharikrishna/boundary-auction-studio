@@ -79,3 +79,7 @@ All price fields ending in `Lakh` are integer rupees-lakh units. Convert to cror
 - `GET /api/player-images/status` returns manifest totals (`players`, `completed`, `withImages`, `downloaded`, `pending`, `failed`) and its last generation timestamp.
 
 The manifest is written by `scripts/scrape-player-images.mjs`. Downloaded media is served by the Next.js static `public/player-images` directory. External preview URLs may fail or expire; the UI provides an initials fallback.
+
+## Championship results
+
+New rooms carry `resultPolicy: championship-v1` and a server-projected `resultPreview` before completion; finalized room snapshots and authorized archive responses include optional `result` (outcome, targets, processed lots, competing squads, leader codes, awards). Archive rankings include the stored breakdown, manager, evidence coverage, and projected scoring lineup. Older archives do not contain a championship result. Rank 0 means unranked (empty squad). No new route or access policy. See [championship results](CHAMPIONSHIP-RESULTS.md).

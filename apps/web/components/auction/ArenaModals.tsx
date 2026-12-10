@@ -291,7 +291,7 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
               <p id="end-auction-desc" style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: "var(--muted)" }}>
                 This immediately closes live bidding, finalizes the current squads ({ctrl.liveStats.soldCount} sold,{" "}
                 {ctrl.liveStats.remainingCount} remaining), and locks the final franchise leaderboard and exports. This
-                cannot be undone.
+                cannot be undone. {room.resultPolicy==="championship-v1"&&"Ending before all lots are processed records provisional leaders, not a champion."}
               </p>
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
                 <button

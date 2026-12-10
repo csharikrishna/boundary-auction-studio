@@ -33,6 +33,7 @@ import {
   emitLotFinalizeBroadcasts,
   executeRoomTradeCommand,
 } from "./engineBroadcasts.js";
+import { championshipAnnouncement } from "./resultPolicy.js";
 import {
   buildInitialRoomState,
   buildInitialTeams,
@@ -739,11 +740,11 @@ export class AuctionEngine extends EventEmitter {
       this.finalizeCurrent(id, false);
     }
     const leaderboard = completeAuctionState(state);
-    this.publication.addEvent(id, "AUCTION_COMPLETED", "Auction ended! Final franchise rankings are ready.");
+    this.publication.addEvent(id, "AUCTION_COMPLETED", championshipAnnouncement(state.result));
     this.publication.publish(id);
     this.publication.emitAudit(id, "AUCTION_COMPLETED", typeof participantId === "string" ? this.getSeatId(participantId) : "system", { soldCount: this.purchases.get(id)?.length || 0 }, true);
     this.publication.dispatchWebhook(state, "AUCTION_COMPLETED", {
-      roomId: id,
+      roomId: id, result: state.result,
       leaderboard: leaderboard.slice(0, 3).map((e) => ({ rank: e.rank, teamCode: e.teamCode, ownerName: e.ownerName, totalScore: e.totalScore })),
     });
     return this.getState(id, typeof participantId === "string" ? participantId : undefined);

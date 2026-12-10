@@ -17,6 +17,7 @@ import {
   MAX_TEAMS_PER_ROOM,
 } from "./rules.js";
 import { rankFranchises } from "./ranking.js";
+import { calculateChampionship } from "./resultPolicy.js";
 import { getDefaultEvidenceProvider, resolveRoomEvidenceProvider } from "./ai/playerEvidence.js";
 import type { PerformanceEvidenceProvider } from "../auction-intelligence/decision.js";
 
@@ -291,6 +292,7 @@ export function buildInitialRoomState(
     version: 1,
     poolVersion: 1,
     evidenceVersion: getDefaultEvidenceProvider().sourceVersion,
+    resultPolicy: "championship-v1",
     paused: false,
     pausedRemainingMs: null,
     pausedReason: null,
@@ -325,6 +327,7 @@ export function completeAuctionState(state: RoomState, evidenceProvider?: Perfor
     ? state.leaderboard
     : null;
   const provider = existingLeaderboard ? undefined : evidenceProvider ?? resolveRoomEvidenceProvider(state.evidenceVersion);
+  const championship = !existingLeaderboard && provider && state.resultPolicy === "championship-v1" ? calculateChampionship(state,provider) : null;
   state.status = "complete";
   state.paused = false;
   state.pausedRemainingMs = null;
@@ -339,7 +342,8 @@ export function completeAuctionState(state: RoomState, evidenceProvider?: Perfor
   state.currentAuction = null;
   cancelOpenTradesOnComplete(state);
   if (existingLeaderboard) return existingLeaderboard;
-  const leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh, provider);
+  const leaderboard = championship?.leaderboard ?? rankFranchises(state.teams, state.settings.startingPurseLakh, provider);
+  if (championship) state.result = championship.result;
   state.leaderboard = leaderboard;
   return leaderboard;
 }

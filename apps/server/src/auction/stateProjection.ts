@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ChatMessage, RoomState, RoomStats } from "../types.js";
 import type { PersistedRoomSnapshot } from "./engineTypes.js";
 import { computeNextBidLakh } from "./rules.js";
+import { championshipPlan } from "./resultPolicy.js";
 
 /** Deterministically derives an opaque seat identifier from a raw participant credential. */
 export function computeSeatId(seatSalt: string, rawParticipantId?: string | null): string | null {
@@ -64,6 +65,7 @@ export function sanitizePublicRoomState(
   return {
     ...state,
     serverNow: Date.now(),
+    ...(state.status!=="complete"&&state.resultPolicy==="championship-v1"?{resultPreview:championshipPlan(state)}:{}),
     settings,
     currentAuction: state.currentAuction ? { ...state.currentAuction } : null,
     teams,

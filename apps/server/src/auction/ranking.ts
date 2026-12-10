@@ -26,10 +26,12 @@ const quotas = [1, 3, 2, 3];
 type Candidate = { players: Purchase[]; overseas: number; counts: number[]; score: number };
 const covered = (c: Candidate) => c.counts.reduce((sum, count) => sum + count, 0);
 
-/** Bounded deterministic DP: maximize XI size, then role coverage, then catalogue quality.
+/** Bounded deterministic DP: legacy maximizes size/coverage/quality; championship maximizes its weighted coverage objective.
  * Clipped role counts keep the state space independent of squad size.
  */
-export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidenceProvider?: PerformanceEvidenceProvider): Purchase[] {
+export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidenceProvider?: PerformanceEvidenceProvider, options?: { maxPlayers: number; quotas: number[]; scorePlayer: (player: Purchase) => number; maximizeWeightedCoverage?: boolean }): Purchase[] {
+  const limit = options?.maxPlayers ?? 11;
+  const roleLimits = options?.quotas ?? quotas;
   const cap = Math.max(0, Math.min(4, Math.floor(maxOverseas)));
   const unique = [...new Map(squad.map(p => [p.playerId, p])).values()].sort((a, b) => a.playerId.localeCompare(b.playerId));
   const initial: Candidate = { players: [], overseas: 0, counts: [0, 0, 0, 0], score: 0 };
@@ -38,11 +40,11 @@ export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidence
   for (const player of unique) {
     const role = roles.indexOf(normalizeRole(player.role));
     // The player score is independent of the candidate XI. Evaluate once per player.
-    const impact = playerImpactScore(player, evidenceProvider);
+    const impact = options ? options.scorePlayer(player) : playerImpactScore(player, evidenceProvider);
     for (const candidate of [...states.values()]) {
-      if (candidate.players.length >= 11 || (player.isOverseas && candidate.overseas >= cap)) continue;
+      if (candidate.players.length >= limit || (player.isOverseas && candidate.overseas >= cap)) continue;
       const counts = [...candidate.counts];
-      counts[role] = Math.min(quotas[role], counts[role] + 1);
+      counts[role] = Math.min(roleLimits[role], counts[role] + 1);
       const next: Candidate = { players: [...candidate.players, player], overseas: candidate.overseas + Number(Boolean(player.isOverseas)), counts, score: candidate.score + impact };
       const old = states.get(key(next));
       if (!old || next.score > old.score) states.set(key(next), next);
@@ -50,6 +52,14 @@ export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidence
   }
   let best = initial;
   for (const c of states.values()) {
+    // Championship points use quality sum multiplied by clipped role coverage.
+    // Maximize that actual objective; retain size/coverage/quality as deterministic
+    // secondary criteria and preserve the legacy selector when not requested.
+    if(options?.maximizeWeightedCoverage){
+      const delta=c.score*covered(c)-best.score*covered(best);
+      if(delta>1e-12){best=c;continue;}
+      if(delta< -1e-12)continue;
+    }
     if (c.players.length > best.players.length ||
         (c.players.length === best.players.length && (covered(c) > covered(best) ||
           (covered(c) === covered(best) && c.score > best.score)))) best = c;
@@ -91,7 +101,7 @@ function scoreEfficiency(spentLakh: number, startingPurseLakh: number, playersCo
   return Math.round(squadFactor * (5 + remainingRatio * 10) * 10) / 10;
 }
 
-function gradeForScore(score: number): LeaderboardEntry["grade"] {
+export function gradeForScore(score: number): LeaderboardEntry["grade"] {
   if (score >= 85) return "S";
   if (score >= 72) return "A";
   if (score >= 58) return "B";

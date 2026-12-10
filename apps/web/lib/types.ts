@@ -229,7 +229,22 @@ export type CurrentAuction = {
   deadlineAt: number;
 };
 
+export type AuctionResult = {
+  policy: "championship-v1";
+  outcome: "champion" | "shared_champion" | "early_finish" | "no_contest";
+  targetSquad: number;
+  targetLineup: number;
+  roleTargets: { wk: number; bat: number; ar: number; bowl: number };
+  processedLots: number;
+  totalLots: number;
+  competingTeams: number;
+  leaderCodes: string[];
+  awards: Array<{ category: "balance" | "lineup" | "efficiency"; teamCodes: string[]; points: number }>;
+};
+
 export type LeaderboardEntry = {
+  /** Verified evidence count among final squad members, for new policy only. */
+  verifiedPlayers?: number;
   rank: number;
   teamCode: string;
   teamName: string;
@@ -422,6 +437,10 @@ export type RoomState = {
   transfers?: TransferListing[];
   swaps?: SwapProposal[];
   leaderboard?: LeaderboardEntry[];
+  resultPolicy?: "championship-v1";
+  /** Server-projected targets before finalization. */
+  resultPreview?: Pick<AuctionResult, "targetSquad" | "targetLineup" | "roleTargets">;
+  result?: AuctionResult;
   stats?: RoomStats;
   queueLength: number;
 };

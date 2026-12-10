@@ -16,6 +16,7 @@ See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instr
 - ActivityChatPanel.tsx
 - ArenaModals.tsx
 - AuctionAnalyticsPanel.tsx
+- ChampionshipSummary.tsx
 - DesktopArenaView.tsx
 - LotResultBanner.tsx
 - MobileArenaView.tsx
