@@ -102,14 +102,18 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
       const snapshot=b.snapshot();
       requireCheck(snapshot?.currentAuction?.highestTeamCode==="MI" && snapshot.version<=state.version,"Reconnect did not restore accepted bid");
     });
+    let finalResult;
     await step("Finalize isolated auction",async()=>{
       const state=await request(roomPath+"/end","POST",{},headers());
       requireCheck(state.status==="complete","Finalization failed");
+      requireCheck(state.result?.policy==="championship-v1"&&state.result.outcome==="no_contest"&&state.result.leaderCodes.length===0,"Single-squad smoke must not declare a champion");
+      finalResult=state.result;
       completed=true;
     });
     await step("Authorized exports and private archive",async()=>{
       await request(roomPath+"/archive","GET",undefined,{},403);
       const archive=await request(roomPath+"/archive","GET",undefined,headers());
+      requireCheck(JSON.stringify(archive.result)===JSON.stringify(finalResult),"Archive championship result differs from finalized state");
       requireCheck(archive.teams?.some(team=>team.code==="MI"&&team.squad?.some(p=>p.id===lot.player.id && p.priceLakh===winningAmount)),"Final archive missing purchased player");
       const pdf=await request(roomPath+"/archive/exports/pdf","GET",undefined,headers(),200,true);
       requireCheck(pdf.subarray(0,5).toString()==="%PDF-","Invalid PDF signature");

@@ -8,7 +8,8 @@ const awardMax={balance:30,lineup:30,efficiency:15};
 export function ChampionshipRules({room}:{room:RoomState}) {
   if(room.resultPolicy!=="championship-v1")return null;
   return <details className="championship-rules">
-    <summary>How to win this auction</summary>
+    <summary>How to win this auction{room.resultPreview?` · ${room.resultPreview.targetSquad}-player target`:""}</summary>
+    {room.resultPreview&&<p><strong>Your target:</strong> {room.resultPreview.targetSquad} squad members · {room.resultPreview.targetLineup} scoring lineup · WK {room.resultPreview.roleTargets.wk}, BAT {room.resultPreview.roleTargets.bat}, AR {room.resultPreview.roleTargets.ar}, BOWL {room.resultPreview.roleTargets.bowl}.</p>}
     <p>Build the strongest balanced roster for the format, not the most expensive one. All franchises follow the same 100-point scoring policy.</p>
     <p><strong>25</strong> squad depth · <strong>30</strong> role balance · <strong>30</strong> projected lineup · <strong>15</strong> purse discipline.</p>
     <p>The squad target is the smaller of 18, the squad cap and the available lots divided by configured franchises (rounded down, minimum one). The scoring lineup uses up to 11 players and at most four overseas players. The projected lineup score reflects quality, completeness and role coverage. Verified cricket evidence is confidence-weighted; missing evidence is neutral, not measured skill.</p>

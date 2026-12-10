@@ -27,6 +27,10 @@ test("format targets and exact role allocations scale to configured supply",()=>
  assert.equal(championshipTarget(160,10,25),16);
  assert.equal(championshipTarget(466,15,25),18);
  assert.equal(championshipTarget(466,10,11),11);
+ const engine=new AuctionEngine(snapshot);engine.createRoom("TARGET",{...settings});
+ assert.equal(engine.getState("TARGET").resultPreview?.targetSquad,7);
+ engine.addExpansionTeam("TARGET",{code:"NEW",name:"Expansion",participantId:SYSTEM_ACTOR});
+ assert.equal(engine.getState("TARGET").resultPreview?.targetSquad,6);
  for(let i=1;i<=18;i++){
   const targets=championshipRoleTargets(i);
   assert.equal(Object.values(targets).reduce((a,b)=>a+b,0),i);
@@ -43,7 +47,7 @@ test("equal scores share championship and rank; empty franchises are unranked",(
  assert.ok(result.awards.every(a=>a.teamCodes.length===2));
  assert.match(championshipAnnouncement(result),/Shared champions/);
  const reversed=calculateChampionship({...s,teams:[...s.teams].reverse()},unknown);
- assert.deepEqual(reversed,result?{result,leaderboard}:reversed);
+ assert.deepEqual(reversed,{result,leaderboard});
 });
 test("quality is evidence-weighted; price inflation cannot improve the same squad",()=>{
  const s=finished();setSquad(s,0,balanced("a"),700);setSquad(s,1,balanced("b").map(p=>({...p,priceLakh:1400})),9800);
@@ -93,7 +97,7 @@ test("authoritative full auction completion persists result and archive without 
  const saved=e.exportRoomSnapshot("FULLCH")!;
  const recovered=new AuctionEngine(snapshot);recovered.hydrateRoomSnapshot(saved);
  const restored=recovered.getState("FULLCH");
- assert.deepEqual(restored.result,final.result);assert.deepEqual(restored.leaderboard,final.leaderboard);
+ assert.equal(final.resultPreview,undefined);assert.deepEqual(restored.result,final.result);assert.deepEqual(restored.leaderboard,final.leaderboard);
  const a=projectArchive(saved.state,null,null);
  assert.deepEqual(a.result,final.result);assert.deepEqual(a.rankings.map(r=>r.score),final.leaderboard?.map(r=>r.totalScore));
  assert.ok(reportSheets(a).some(s=>s.name==="Scoring Lineup"));

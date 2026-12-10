@@ -461,6 +461,8 @@ export type RoomState = {
   swaps?: SwapProposal[];
   leaderboard?: LeaderboardEntry[];
   resultPolicy?: "championship-v1";
+  /** Server-projected targets before finalization. */
+  resultPreview?: Pick<AuctionResult, "targetSquad" | "targetLineup" | "roleTargets">;
   result?: AuctionResult;
   stats?: RoomStats;
   queueLength: number;

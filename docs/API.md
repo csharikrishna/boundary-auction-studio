@@ -82,4 +82,4 @@ The manifest is written by `scripts/scrape-player-images.mjs`. Downloaded media 
 
 ## Championship results
 
-New rooms carry `resultPolicy: championship-v1`; finalized room snapshots and authorized archive responses include optional `result` (outcome, targets, processed lots, competing squads, leader codes, awards). Archive rankings include the stored breakdown, manager, evidence coverage, and projected scoring lineup. Older archives do not contain a championship result. Rank 0 means unranked (empty squad). No new route or access policy. See [championship results](CHAMPIONSHIP-RESULTS.md).
+New rooms carry `resultPolicy: championship-v1` and a server-projected `resultPreview` before completion; finalized room snapshots and authorized archive responses include optional `result` (outcome, targets, processed lots, competing squads, leader codes, awards). Archive rankings include the stored breakdown, manager, evidence coverage, and projected scoring lineup. Older archives do not contain a championship result. Rank 0 means unranked (empty squad). No new route or access policy. See [championship results](CHAMPIONSHIP-RESULTS.md).

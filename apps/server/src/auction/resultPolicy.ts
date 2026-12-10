@@ -37,10 +37,13 @@ function quality(p: Purchase, provider: PerformanceEvidenceProvider) {
   return {score:0.5 + (1-ev.uncertainty)*(ev.score-0.5),verified:true};
 }
 
-export function calculateChampionship(state: RoomState, provider: PerformanceEvidenceProvider): { leaderboard: LeaderboardEntry[]; result: AuctionResult } {
+export function championshipPlan(state: RoomState) {
   const targetSquad=championshipTarget(state.queueLength,state.teams.length,state.settings.maxSquadSize);
-  const targetLineup=Math.min(11,targetSquad);
-  const roleTargets=championshipRoleTargets(targetSquad);
+  return {targetSquad,targetLineup:Math.min(11,targetSquad),roleTargets:championshipRoleTargets(targetSquad)};
+}
+
+export function calculateChampionship(state: RoomState, provider: PerformanceEvidenceProvider): { leaderboard: LeaderboardEntry[]; result: AuctionResult } {
+  const {targetSquad,targetLineup,roleTargets}=championshipPlan(state);
   const coreTargets=championshipRoleTargets(targetLineup);
   const entries: LeaderboardEntry[]=state.teams.map(team=>{
     const squad=[...new Map(team.squad.map(p=>[p.playerId,p])).values()];

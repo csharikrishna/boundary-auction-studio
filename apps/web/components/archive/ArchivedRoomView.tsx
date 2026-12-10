@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useState} from "react";
 import Link from "next/link";
-import {Download} from "lucide-react";
+import {Download,Share2} from "lucide-react";
 import {api,type ArchiveResult} from "../../lib/api";
 import {downloadSquadCardPng,renderSquadCardBlob} from "../../lib/squadCard";
 import {buildZipBlob} from "../../lib/zipClient";
@@ -15,6 +15,23 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
   const [data,setData]=useState<ArchiveResult|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(""),[savingTeam,setSavingTeam]=useState(""),[retry,setRetry]=useState(0),[theme,setTheme]=useState<"light"|"dark">("light");
   useEffect(()=>{try{if(localStorage.getItem("boundary-theme")==="dark")setTheme("dark");}catch{}},[]);
   useEffect(()=>{let alive=true;setError("");setData(null);api.archive(roomId).then(d=>{if(alive)setData(d);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[roomId,retry]);
+  const [shareStatus,setShareStatus]=useState("");
+  const [shareFallback,setShareFallback]=useState("");
+  useEffect(()=>{setShareStatus("");setShareFallback("");},[roomId]);
+  const shareResults=async()=>{
+    if(!data)return;
+    const result=data.result;
+    const title=result?.outcome==="champion"?"Auction champion":result?.outcome==="shared_champion"?"Shared champions":result?.outcome==="early_finish"?"Early finish — provisional leaders":result?.outcome==="no_contest"?"No contest":"Historical standings";
+    const leaders=result?.leaderCodes.map(code=>data.rankings.find(r=>r.code===code)).filter(Boolean).map(r=>`${r!.name} — ${r!.score}/100`)??[];
+    const awards=result?.awards.map(a=>`${{balance:"Role balance",lineup:"Projected lineup",efficiency:"Purse discipline"}[a.category]}: ${a.teamCodes.join(", ")}`)??[];
+    const text=[`Boundary Auction Studio · ${data.roomId}`,title,...leaders,...(result?[`${result.processedLots}/${result.totalLots} lots processed`]:[]),...awards,`${window.location.origin}/room/${encodeURIComponent(data.roomId)}`].join("\\n");
+    setShareStatus("");setShareFallback("");
+    try{
+      if(navigator.share){await navigator.share({title:"Boundary auction results",text});setShareStatus("Results shared.");return;}
+    }catch(e){if(e instanceof Error&&e.name==="AbortError")return;}
+    try{await navigator.clipboard.writeText(text);setShareStatus("Result summary copied.");}
+    catch{setShareFallback(text);setShareStatus("Copy the summary below.");}
+  };
   const download=async(format:"pdf"|"xlsx")=>{setBusy(format);setError("");try{await api.exportArchive(roomId,format);}catch(e){setError(e instanceof Error?e.message:"Export failed");}finally{setBusy("");}};
 
   const downloadAllSquadsZip=async()=>{
@@ -96,11 +113,14 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
           <Link href="/" className="secondary-button">Lobby</Link>
           <Link href="/archive" className="secondary-button">My auctions</Link>
           {data&&<>
-            <button type="button" className="primary-cta" disabled={!!busy} onClick={()=>void download("pdf")}>Download PDF</button>
+            <button type="button" className="primary-cta" onClick={()=>void shareResults()}><Share2 size={14}/> Share results</button>
+            <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void download("pdf")}>Download PDF</button>
             <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void download("xlsx")}>Download Excel</button>
             <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>
           </>}
         </div>
+        {shareStatus&&<p role="status">{shareStatus}</p>}
+        {shareFallback&&<textarea className="championship-share-text" aria-label="Result summary to copy" readOnly value={shareFallback} rows={6} onFocus={e=>e.currentTarget.select()}/>}
         {busy&&<p role="status">Preparing {busy.toUpperCase()}…</p>}
         {error&&(
           <div className="arena-empty-card" role="alert" style={{maxWidth:"100%",alignItems:"flex-start",textAlign:"left",marginTop:8}}>

@@ -4,7 +4,7 @@ A result is an auction-building competition, not a simulated IPL match or foreca
 
 ## Before bidding
 
-The rules are visible in the lobby and rules panel. The roster target is min(18, configured squad cap, floor(queue size / configured franchise count)), at least one. Quick 75/10 targets seven; Mini 160/10 targets 16; Mega 466/10 targets 18. Expansion changes the target only in the waiting lobby. Empty franchise slots count in the denominator deliberately, as in the existing AI supply target; purchases or unsold lots cannot move the target after the auction starts. This is a strategic benchmark, not a minimum legal roster size.
+The rules and server-projected numeric targets are visible in the lobby and rules panel. The roster target is min(18, configured squad cap, floor(queue size / configured franchise count)), at least one. Quick 75/10 targets seven; Mini 160/10 targets 16; Mega 466/10 targets 18. Expansion changes the target only in the waiting lobby. Empty franchise slots count in the denominator deliberately, as in the existing AI supply target; purchases or unsold lots cannot move the target after the auction starts. This is a strategic benchmark, not a minimum legal roster size.
 
 The role targets allocate one of each of WK, BAT, AR and BOWL where four or more players fit, then distribute remaining places by weights 2:5:4:5 using largest remainders (ties in that role order). Role scarcity can prevent every team meeting the ideal. Scoring lineup target is min(11, squad target); at most four overseas players and the franchise's overseas cap. Projected lineup maximizes size, then role coverage, then evidence-weighted quality. It is not the manager's manually saved XI.
 
@@ -23,7 +23,7 @@ Each component rounds to one decimal before summing. Equal totals share competit
 - Early finish: at least two nonempty squads, but not all lots processed; final session standings with provisional leaders, not championship.
 - No contest: fewer than two nonempty squads (even if all lots processed). No winner. Awards require at least two nonempty squads; category ties are shared.
 
-The server stores the outcome, role targets, processed lot count, leader codes and category awards for balance, lineup and purse discipline. Results and breakdowns are immutable after finalization. Historical archives show legacy standings without a retroactive championship. Private access and export authorization remain unchanged.
+The server stores the outcome, role targets, processed lot count, leader codes and category awards for balance, lineup and purse discipline. Results and breakdowns are immutable after finalization. Historical archives show legacy standings without a retroactive championship. Private access and export authorization remain unchanged. The archive share action includes the declared outcome, leader scores, awards and room URL, not credentials.
 
 ## Rollout
 

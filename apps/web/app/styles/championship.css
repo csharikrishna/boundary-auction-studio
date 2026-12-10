@@ -21,3 +21,5 @@
 .archive-standings .archive-rank{flex-wrap:wrap;min-width:0}
 .archive-rank small{color:var(--muted);font-size:12px}
 @media(max-width:480px){.championship-summary{padding:12px}.championship-emblem{width:42px;height:42px}.championship-score{font-size:23px}.championship-rank-detail .score-breakdown-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.championship-share-text{width:100%;max-width:100%;resize:vertical;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface-2);color:var(--text);padding:10px;font:inherit}
