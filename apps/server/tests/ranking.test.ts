@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { AuctionEngine } from "../src/auction/engine.js";
-import { rankFranchises } from "../src/auction/ranking.js";
+import { rankFranchises, selectBestPlayingXI } from "../src/auction/ranking.js";
 import type { AuctionSnapshot, Franchise } from "../src/types.js";
 
 const snapshot = JSON.parse(
@@ -246,4 +246,18 @@ test("XI selects a feasible role mix under overseas cap and ignores bid inflatio
   assert.ok(before.bestXI.filter(p=>p.role==="AR").length>=2);
   assert.deepEqual(before.bestXI.map(p=>p.playerId),inflated.bestXI.map(p=>p.playerId));
   assert.equal(before.breakdown.starXI,inflated.breakdown.starXI);
+});
+
+test("playing XI evaluates evidence once per unique player, not per DP candidate", () => {
+  const engine=new AuctionEngine(snapshot);
+  engine.createRoom("XIBOUND",{bidTimerSeconds:10,startingPurseLakh:12000,bidIncrementLakh:20,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick",aiBotsEnabled:false});
+  const template=engine.getState("XIBOUND").teams[0];
+  const squad=Array.from({length:18},(_,i)=>({playerId:"xi-"+i,playerName:"Player "+i,playerIndex:i,role:["Wicket-Keeper","Batsman","All-Rounder","Bowler"][i%4],country:"IND",isOverseas:i%4===0,isCapped:true,auctionSet:"Set",priceLakh:100,priceCrore:1,basePriceLakh:20,basePriceCrore:0.2,bidCount:1,teamCode:template.code,teamName:template.name}));
+  let calls=0;
+  const provider={sourceVersion:"fixture",evaluate:()=>{calls++;return {status:"unknown" as const};}};
+  const actual=selectBestPlayingXI(squad,4,provider);
+  assert.equal(calls,squad.length);
+  assert.deepEqual(actual,selectBestPlayingXI(squad,4));
+  assert.equal(actual.length,11);
+  assert.ok(actual.filter(p=>p.isOverseas).length<=4);
 });

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
 import { AuctionEngine } from "../src/auction/engine.js";
+import { queryRoomPool } from "../src/auction/poolQuery.js";
 import { DataRepository } from "../src/data/repository.js";
 import { registerRoomRoutes } from "../src/http/roomRoutes.js";
 import { loadServerEnv } from "../src/infra/env.js";
@@ -119,4 +120,32 @@ test("POST /api/rooms idempotency-key prevents duplicate room creation on retry"
   } finally {
     server.close();
   }
+});
+
+test("name rank cache preserves stable legacy ordering across pages, filters, rename and queue replacement", async () => {
+  const engine = new AuctionEngine(await new DataRepository().load());
+  const {state,queue,purchases,unsoldIndices} = engine.exportRoomSnapshot("STARTER",{omitDefaultQueue:false})!;
+  assert.ok(queue);
+  const players=queue!.slice(0,50).map(p=>({...p}));
+  players[0].name="Éclair";
+  players[1].name="Eclair";
+  players[2].name=players[3].name="Equal name";
+  function verify() {
+    for (const ids of [undefined,players.filter((_,i)=>i%3===0).map(p=>p.id)]) {
+      const expected=players.filter(p=>!ids||ids.includes(p.id)).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(p=>p.id);
+      const actual=[];
+      for(let offset=0;offset<expected.length;offset+=7) {
+        const result=queryRoomPool(state,players,purchases,unsoldIndices,{status:"all",sortBy:"name",ids,offset,limit:7});
+        assert.equal(result.total,expected.length);
+        actual.push(...result.items.map(p=>p.id));
+      }
+      assert.deepEqual(actual,expected);
+    }
+  }
+  verify();verify();
+  players[0]={...players[0],name:"ZZZ renamed"};
+  players.reverse();
+  verify();
+  players.pop();
+  verify();
 });

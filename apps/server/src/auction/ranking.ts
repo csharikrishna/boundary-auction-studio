@@ -37,11 +37,13 @@ export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidence
   const states = new Map<string, Candidate>([[key(initial), initial]]);
   for (const player of unique) {
     const role = roles.indexOf(normalizeRole(player.role));
+    // The player score is independent of the candidate XI. Evaluate once per player.
+    const impact = playerImpactScore(player, evidenceProvider);
     for (const candidate of [...states.values()]) {
       if (candidate.players.length >= 11 || (player.isOverseas && candidate.overseas >= cap)) continue;
       const counts = [...candidate.counts];
       counts[role] = Math.min(quotas[role], counts[role] + 1);
-      const next: Candidate = { players: [...candidate.players, player], overseas: candidate.overseas + Number(Boolean(player.isOverseas)), counts, score: candidate.score + playerImpactScore(player, evidenceProvider) };
+      const next: Candidate = { players: [...candidate.players, player], overseas: candidate.overseas + Number(Boolean(player.isOverseas)), counts, score: candidate.score + impact };
       const old = states.get(key(next));
       if (!old || next.score > old.score) states.set(key(next), next);
     }
