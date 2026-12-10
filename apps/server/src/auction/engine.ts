@@ -927,7 +927,7 @@ export class AuctionEngine extends EventEmitter {
     return this.runTradeAction(roomId, payload.participantId, (state, purchases) => respondToPlayerSwap(state, purchases, payload));
   }
 
-  isTestRoom(roomId:string):boolean{return roomId==="TEST"||Boolean(this.rooms.get(roomId.toUpperCase())?.settings.isTestRoom);}
+  isTestRoom(roomId:string):boolean{const id=roomId.trim().toUpperCase();return id==="TEST"||Boolean(this.rooms.get(id)?.settings.isTestRoom);}
 
   getPool(roomId: string, opts: PoolQueryOptions = {}): RoomPoolResponse {
     const state = this.requireRoom(roomId);

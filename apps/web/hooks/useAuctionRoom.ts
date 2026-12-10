@@ -104,8 +104,15 @@ export function useAuctionRoom(roomId: string) {
     if (savedName) setJoinName(savedName);
 
     const pidKey = `boundary-pid-${normalizedRoomId}`;
-    const pid = window.localStorage.getItem(pidKey) || "";
-    const validFormat = /^p[12]\./.test(pid) ? pid : "";
+    const parseStoredPid = (raw: string | null) => {
+      if (!raw || !/^p[12]\./.test(raw)) return "";
+      const m = raw.match(/^p2\.(\d{9,12})\./);
+      if (m && Number(m[1]) <= Math.floor(Date.now() / 1000)) return "";
+      return raw;
+    };
+    const rawPid = window.localStorage.getItem(pidKey);
+    const validFormat = parseStoredPid(rawPid);
+    if (rawPid && !validFormat) window.localStorage.removeItem(pidKey);
     setParticipantId(validFormat);
     setIdentityReadyRoom(normalizedRoomId);
     prefsReadyRef.current = true;
@@ -121,9 +128,17 @@ export function useAuctionRoom(roomId: string) {
         if (res.state?.viewerSeatId) setViewerSeatId(res.state.viewerSeatId);
       }).catch(() => {});
     }
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== pidKey) return;
+      const nextPid = parseStoredPid(event.newValue);
+      setParticipantId(nextPid);
+      if (!nextPid) setViewerSeatId("");
+    };
+    window.addEventListener("storage", onStorage);
     const detachAudio = attachAudioUnlockListeners();
     return () => {
       cancelled = true;
+      window.removeEventListener("storage", onStorage);
       detachAudio();
     };
   }, [normalizedRoomId]);
@@ -161,12 +176,18 @@ export function useAuctionRoom(roomId: string) {
 
   const handleSessionRevoked = useCallback((message: string) => {
     if (typeof window !== "undefined") {
-      window.localStorage.removeItem(`boundary-pid-${normalizedRoomId}`);
+      const pidKey = `boundary-pid-${normalizedRoomId}`;
+      const stored = window.localStorage.getItem(pidKey) || "";
+      if (stored && stored !== participantId && /^p[12]\./.test(stored)) {
+        setParticipantId(stored);
+        return;
+      }
+      window.localStorage.removeItem(pidKey);
     }
     setParticipantId("");
     setViewerSeatId("");
     showToast(message || "Your session was revoked.");
-  }, [normalizedRoomId, showToast]);
+  }, [normalizedRoomId, participantId, showToast]);
 
   const handleRoomDisbanded = useCallback((reason: string) => {
     setDisbandedReason(reason || "This open room was disbanded.");
@@ -233,7 +254,7 @@ export function useAuctionRoom(roomId: string) {
   }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot]);
 
   useEffect(() => {
-    if (connected || !room || room.status==="complete") return;
+    if (connected || !room || room.status === "complete" || disbandedReason) return;
     let stopped = false;
     let running = false;
     let failures = 0;
@@ -273,7 +294,7 @@ export function useAuctionRoom(roomId: string) {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [connected, normalizedRoomId, Boolean(room), room?.status, applyRoomState, getRoomState]);
+  }, [connected, normalizedRoomId, Boolean(room), room?.status, disbandedReason, applyRoomState, getRoomState]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
