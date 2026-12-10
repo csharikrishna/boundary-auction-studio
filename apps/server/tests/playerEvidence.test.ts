@@ -45,7 +45,7 @@ test("createPlayerEvidenceProvider maps verified evidence cleanly and keeps unve
     },
   });
 
-  assert.equal(provider.sourceVersion, "abcdef123456");
+  assert.match(provider.sourceVersion, /^evidence-v2-[a-f0-9]{64}$/);
   const verified = provider.evaluate("pat-cummins");
   assert.equal(verified.status, "verified");
   if (verified.status === "verified") {
@@ -182,4 +182,24 @@ test("playerEvidence hardens against malformed/stale artifacts, invalid numbers,
   assert.equal(diag.invalidRecordsSkipped, 0);
   assert.ok(diag.verifiedRecords > 0);
   assert.equal(defaultProvider.evaluate("unknown-nonexistent-player").status, "unknown");
+});
+
+test("evidence versions bind effective statistics and reject coerced numeric values", () => {
+  const record = {playerId:"p",status:"verified_raw_evidence",sampleEvents:100,uncertainty:0.2,valuation:{score:0.8,confidence:0.8,role:"bat"}};
+  const provenance = {catalogSha256:"same-catalog", evidenceLicense:"fixture"};
+  const make = (rec: unknown) => createPlayerEvidenceProvider({provenance,records:{p:rec}} as Parameters<typeof createPlayerEvidenceProvider>[0]);
+  const a = make(record);
+  assert.equal(a.evaluate("p").status,"verified");
+  assert.equal(a.sourceVersion,make(structuredClone(record)).sourceVersion);
+  assert.notEqual(a.sourceVersion,make({...record,valuation:{...record.valuation,score:0.7}}).sourceVersion);
+  for (const rec of [
+    {...record,sampleEvents:"100"}, {...record,sampleEvents:1.5},
+    {...record,uncertainty:null}, {...record,uncertainty:false},
+    {...record,playerId:undefined}, {...record,valuation:{...record.valuation,score:"0.8"}},
+    {...record,valuation:{...record.valuation,score:null}},
+  ]) {
+    const provider = make(rec);
+    assert.equal(provider.evaluate("p").status,"unknown");
+    assert.equal(provider.diagnostics.invalidRecordsSkipped,1);
+  }
 });

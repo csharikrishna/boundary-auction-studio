@@ -110,7 +110,7 @@ export function createPlayerEvidenceProvider(
     typeof report.provenance.evidenceLicense === "string" && report.provenance.evidenceLicense.trim()
       ? report.provenance.evidenceLicense.trim()
       : SCORE_FREE_PROVENANCE;
-  const sourceVersion = catalogSha.slice(0, 12);
+  // Version the effective evidence below, not just the catalogue it describes.
 
   const verifiedMap = new Map<string, Extract<PerformanceEvidenceResult, { status: "verified" }>>();
   let totalRecords = 0;
@@ -128,7 +128,7 @@ export function createPlayerEvidenceProvider(
       unknownRecords += 1;
       continue;
     }
-    if (typeof rawRec.playerId === "string" && rawRec.playerId !== key) {
+    if (rawRec.playerId !== key) {
       invalidRecordsSkipped += 1;
       unknownRecords += 1;
       continue;
@@ -139,19 +139,18 @@ export function createPlayerEvidenceProvider(
       continue;
     }
 
-    const rawScore = Number(rawRec.valuation.score);
-    const uncertainty = Number(rawRec.uncertainty);
-    const sampleEvents = Number(rawRec.sampleEvents);
-    const sampleSize = Math.floor(sampleEvents);
+    const rawScore = rawRec.valuation.score;
+    const uncertainty = rawRec.uncertainty;
+    const sampleSize = rawRec.sampleEvents;
 
     if (
-      !Number.isFinite(rawScore) ||
+      typeof rawScore !== "number" || !Number.isFinite(rawScore) ||
       rawScore < 0 ||
       rawScore > 1 ||
-      !Number.isFinite(uncertainty) ||
+      typeof uncertainty !== "number" || !Number.isFinite(uncertainty) ||
       uncertainty < 0 ||
       uncertainty > 1 ||
-      !Number.isFinite(sampleEvents) ||
+      typeof sampleSize !== "number" || !Number.isSafeInteger(sampleSize) ||
       sampleSize < 1
     ) {
       invalidRecordsSkipped += 1;
@@ -168,6 +167,10 @@ export function createPlayerEvidenceProvider(
     });
   }
 
+  const sourceVersion = "evidence-v2-" + createHash("sha256").update(JSON.stringify([
+    catalogSha, cutoffMaxSeason, provenance,
+    [...verifiedMap.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
+  ])).digest("hex");
   const diagnostics: PlayerEvidenceDiagnostics = {
     status: "active",
     sourceVersion,
@@ -208,7 +211,9 @@ export function getDefaultEvidenceProvider(): PlayerEvidenceProviderWithDiagnost
     try {
       const parsed = JSON.parse(readFileSync(DEFAULT_EVIDENCE_PATH, "utf8")) as PlayerEvidenceReport;
       const expectedCatalogSha256 = readExpectedCatalogSha256();
-      cachedDefaultProvider = createPlayerEvidenceProvider(parsed, { expectedCatalogSha256 });
+      cachedDefaultProvider = expectedCatalogSha256
+        ? createPlayerEvidenceProvider(parsed, { expectedCatalogSha256 })
+        : buildScoreFreeProvider("stale_catalog");
       return cachedDefaultProvider;
     } catch {
       cachedDefaultProvider = buildScoreFreeProvider("malformed_artifact");
