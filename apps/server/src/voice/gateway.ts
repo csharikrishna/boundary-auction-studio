@@ -78,7 +78,13 @@ export function registerVoiceGateway(io: Server, deps: {
   const closing = new Map<string, MediaRef>();
   const refKey = (ref: MediaRef) => ref.sessionId + ":" + ref.mid;
   let admitting = 0, closed = false, providerFailures = 0, signalingBytes = 0;
-  const testProvider = Boolean((deps.provider || deps.mode === "p2p") && deps.enabled && deps.cache.mode !== "redis");
+  const localMemoryVoice = Boolean(
+    enabled &&
+    deps.cache.mode === "memory" &&
+    process.env.NODE_ENV !== "production" &&
+    !process.env.REDIS_URL?.trim()
+  );
+  const testProvider = Boolean(((deps.provider || deps.mode === "p2p") && deps.enabled && deps.cache.mode !== "redis") || localMemoryVoice);
   const leaseKey = "boundary:voice:singleton:v1", leaseOwner = randomUUID();
   let leaseUntil = 0, leaseRenewal: Promise<boolean> | undefined;
   function ensureLease(force = false): Promise<boolean> {

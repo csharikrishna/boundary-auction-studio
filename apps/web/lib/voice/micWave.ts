@@ -2,9 +2,11 @@
 
 let sharedCtx: AudioContext | null = null;
 let activeListeners = 0;
+let closePending = false;
 
 function getSharedAudioContext(): AudioContext | null {
   if (typeof window === "undefined" || typeof AudioContext === "undefined") return null;
+  closePending = false;
   if (!sharedCtx || sharedCtx.state === "closed") {
     sharedCtx = new AudioContext();
   }
@@ -26,6 +28,17 @@ export async function resumeVoiceAudioContext(): Promise<boolean> {
 
 export function getVoiceAudioContextCount(): number {
   return sharedCtx && sharedCtx.state !== "closed" ? 1 : 0;
+}
+
+export function closeVoiceAudioContext(): void {
+  closePending = true;
+  if (!sharedCtx || activeListeners > 0) return;
+  const ctx = sharedCtx;
+  sharedCtx = null;
+  closePending = false;
+  if (ctx.state !== "closed") {
+    void ctx.close().catch(() => undefined);
+  }
 }
 
 /**
@@ -106,8 +119,17 @@ export function subscribeMicWave(
       silence?.disconnect();
     } catch { /* ignore */ }
     activeListeners = Math.max(0, activeListeners - 1);
-    if (activeListeners === 0 && sharedCtx && sharedCtx.state === "running") {
-      void sharedCtx.suspend().catch(() => undefined);
+    if (activeListeners === 0 && sharedCtx) {
+      if (closePending) {
+        const current = sharedCtx;
+        sharedCtx = null;
+        closePending = false;
+        if (current.state !== "closed") {
+          void current.close().catch(() => undefined);
+        }
+      } else if (sharedCtx.state === "running") {
+        void sharedCtx.suspend().catch(() => undefined);
+      }
     }
     onLevels([0, 0, 0, 0]);
   };

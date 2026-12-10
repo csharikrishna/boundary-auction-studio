@@ -2,7 +2,7 @@
 import { io, type Socket } from "socket.io-client";
 import { resolveSocketUrl } from "../api";
 import { MeshClient, type MeshGrant, type MeshSignal } from "./mesh";
-import { resumeVoiceAudioContext } from "./micWave";
+import { closeVoiceAudioContext, resumeVoiceAudioContext } from "./micWave";
 import { collectSfuStats, projectMeshStats, type SfuPeer as Peer } from "./stats";
 import {
   EMPTY_ACTIVITY,
@@ -441,6 +441,7 @@ export class VoiceClient {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.resetMedia();
+    closeVoiceAudioContext();
     this.update({
       ...initialVoiceState(),
       error: clearError ? "" : this.state.error,

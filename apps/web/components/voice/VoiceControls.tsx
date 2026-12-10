@@ -231,7 +231,7 @@ function MicWave({ stream }: { stream: MediaStream | null }) {
       setLevels([0, 0, 0, 0]);
       return;
     }
-    return subscribeMicWave(stream, (next: number[]) => {
+    return subscribeMicWave(stream, (next: readonly number[]) => {
       setLevels(next.slice(0, 4));
     });
   }, [stream]);

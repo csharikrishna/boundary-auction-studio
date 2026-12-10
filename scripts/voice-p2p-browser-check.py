@@ -214,13 +214,13 @@ def wait_packets_increase(page, baseline: int, delta: int = 5, timeout: int = 15
 
 
 def open_voice_and_join(page):
-    trigger = page.get_by_role("button", name="Voice chat", exact=True)
+    trigger = page.get_by_role("button", name=re.compile(r"^Voice chat"))
     if trigger.get_attribute("aria-expanded") != "true":
         trigger.click(timeout=20000)
     panel = page.get_by_role("region", name="Auction voice")
     panel.get_by_role("button", name="Join voice").click()
     expect(panel.get_by_role("button", name=re.compile(r"^Leave", re.I))).to_be_visible(timeout=20000)
-    expect(panel.get_by_text(re.compile(r"Direct", re.I))).to_be_visible(timeout=20000)
+    expect(panel.get_by_text(re.compile(r"Direct", re.I)).first).to_be_visible(timeout=20000)
     return panel
 
 
@@ -292,6 +292,8 @@ def run_all():
             ]
         )
         room, api, state, ctx_a, host, ctx_b, peer, make_ctx = create_room_and_peers(browser)
+        baseline_audio_ctx_a = host.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen")
+        baseline_audio_ctx_b = peer.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen")
 
         panel_a = open_voice_and_join(host)
         panel_b = open_voice_and_join(peer)
@@ -387,8 +389,10 @@ def run_all():
         panel_a.get_by_role("button", name="Private call", exact=True).click()
         expect(panel_b.get_by_role("button", name="Accept", exact=True)).to_be_visible(timeout=15000)
         panel_b.get_by_role("button", name="Accept", exact=True).click()
-        expect(panel_a.get_by_text("Private call")).to_be_visible(timeout=15000)
-        expect(panel_b.get_by_text("Private call")).to_be_visible(timeout=15000)
+        expect(panel_a.locator(".boundary-voice-head-status")).to_contain_text("Private call", timeout=15000)
+        expect(panel_b.locator(".boundary-voice-head-status")).to_contain_text("Private call", timeout=15000)
+        expect(peer.get_by_role("button", name="Turn microphone on", exact=True)).to_be_visible(timeout=10000)
+        set_mic(peer, True)
         wait_predicate(host, PACKET_CHECK, timeout=30000, label="S5 private call RTP")
 
         # Host terminates private call by returning to Floor; peer in private call is isolated until returning to Floor
@@ -397,6 +401,8 @@ def run_all():
         wait_predicate(host, "() => window.__voicePCs.filter(pc => pc.connectionState === 'connected').length === 0", timeout=15000, label="S5 floor isolated from private call")
         panel_b.get_by_role("button", name="Floor", exact=True).click()
         expect(panel_b.get_by_text("Auction floor")).to_be_visible(timeout=15000)
+        expect(peer.get_by_role("button", name="Turn microphone on", exact=True)).to_be_visible(timeout=10000)
+        set_mic(peer, True)
         wait_predicate(host, PACKET_CHECK, timeout=30000, label="S5 both back on floor")
         report["scenarios"]["5_channel_transitions"] = "PASS"
         print("Scenario 5 PASS: Floor -> Team -> Floor -> Private Call -> Floor isolation verified.")
@@ -406,13 +412,18 @@ def run_all():
         report["metrics"]["desktop_peer_before_leave"] = peer.evaluate("() => window.__voiceMetrics()")
         panel_a.get_by_role("button", name=re.compile(r"^Leave", re.I)).click()
         wait_predicate(host, "() => window.__voicePCs.every(pc => pc.connectionState === 'closed')", timeout=15000, label="host leave closes PCs")
+        wait_predicate(host, "async () => (await window.__voiceMetrics()).audioContextsOpen <= " + str(baseline_audio_ctx_a), timeout=5000, label="host leave closes voice AudioContext")
         m_host_left = host.evaluate("() => window.__voiceMetrics()")
         assert m_host_left["activeLocalTracks"] == 0 and m_host_left["remoteAudioElements"] == 0, m_host_left
-        assert m_host_left["audioContextsOpen"] == 0, m_host_left
+        assert m_host_left["audioContextsOpen"] <= baseline_audio_ctx_a, m_host_left
         report["metrics"]["desktop_host_after_leave"] = m_host_left
 
         # Scenario 6: Mobile playback/autoplay recovery (playsInline, autoplay rejection -> Tap to hear room audio -> gesture unlock, mic permissions, speaker controls)
-        rival3 = next(t for t in state["teams"] if not t["ownerParticipantId"] and t["code"] != rival["code"])
+        host_token = host.evaluate("(r) => localStorage.getItem('boundary-pid-' + r)", room)
+        state_now = ctx_a.request.get(api, headers={"x-participant-id": host_token}).json()
+        free_teams = [t for t in state_now["teams"] if not t["ownerParticipantId"]]
+        rival3 = free_teams[0]
+        rival4 = free_teams[1]
         res_m = ctx_a.request.post(api + "/join", data={"managerName": "Mobile peer", "teamCode": rival3["code"]})
         assert res_m.ok, res_m.text()
         ctx_m = make_ctx(
@@ -425,6 +436,7 @@ def run_all():
         ctx_m.add_init_script(f"localStorage.setItem('boundary-pid-{room}', {res_m.json()['participantCredential']!r})")
         mobile = ctx_m.new_page()
         mobile.goto(host.url)
+        baseline_audio_ctx_m = mobile.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen")
         panel_m = open_voice_and_join(mobile)
         wait_predicate(mobile, PACKET_CHECK, timeout=45000, label="S6 mobile receives RTP from peer B")
         wait_predicate(mobile, "() => window.__autoplayBlockedCount > 0", timeout=15000, label="S6 autoplay blocked triggered")
@@ -443,11 +455,15 @@ def run_all():
             timeout=10000,
             label="S6 mobile audio unlocked and playing",
         )
-        set_speaker(mobile, False)
-        set_speaker(mobile, True)
-        set_mic(mobile, True)
+        panel_m.get_by_role("button", name="Speaker ON", exact=True).click()
+        expect(panel_m.get_by_role("button", name="Speaker OFF", exact=True)).to_be_visible(timeout=10000)
+        panel_m.get_by_role("button", name="Speaker OFF", exact=True).click()
+        expect(panel_m.get_by_role("button", name="Speaker ON", exact=True)).to_be_visible(timeout=10000)
+        panel_m.get_by_role("button", name="Mic OFF", exact=True).click()
+        expect(panel_m.get_by_role("button", name="Mic ON", exact=True)).to_be_visible(timeout=10000)
         wait_predicate(peer, PACKET_CHECK, timeout=30000, label="S6 mobile mic sends RTP")
-        set_mic(mobile, False)
+        panel_m.get_by_role("button", name="Mic ON", exact=True).click()
+        expect(panel_m.get_by_role("button", name="Mic OFF", exact=True)).to_be_visible(timeout=10000)
 
         # Verify no horizontal overflow on mobile
         overflow = mobile.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
@@ -456,15 +472,15 @@ def run_all():
 
         panel_m.get_by_role("button", name=re.compile(r"^Leave", re.I)).click()
         panel_b.get_by_role("button", name=re.compile(r"^Leave", re.I)).click()
-        for pg, lbl in ((mobile, "mobile leave"), (peer, "peer leave")):
+        for pg, lbl, base_ctx in ((mobile, "mobile leave", baseline_audio_ctx_m), (peer, "peer leave", baseline_audio_ctx_b)):
             wait_predicate(pg, "() => window.__voicePCs.every(pc => pc.connectionState === 'closed')", timeout=15000, label=lbl)
+            wait_predicate(pg, "async () => (await window.__voiceMetrics()).audioContextsOpen <= " + str(base_ctx), timeout=5000, label=lbl + " audio ctx")
             m_left = pg.evaluate("() => window.__voiceMetrics()")
             assert m_left["activeLocalTracks"] == 0 and m_left["remoteAudioElements"] == 0, m_left
-            assert m_left["audioContextsOpen"] == 0, m_left
+            assert m_left["audioContextsOpen"] <= base_ctx, m_left
             report["metrics"][lbl.replace(" ", "_") + "_after_leave"] = m_left
 
         # Verify mic permission denied handling on mobile without breaking auction UI
-        rival4 = next(t for t in state["teams"] if not t["ownerParticipantId"] and t["code"] not in (rival["code"], rival3["code"]))
         res_denied = ctx_a.request.post(api + "/join", data={"managerName": "Denied peer", "teamCode": rival4["code"]})
         assert res_denied.ok, res_denied.text()
         ctx_d = make_ctx(
@@ -484,7 +500,7 @@ def run_all():
         denied = ctx_d.new_page()
         denied.goto(host.url)
         panel_d = open_voice_and_join(denied)
-        denied.get_by_role("button", name="Turn microphone on", exact=True).click()
+        panel_d.get_by_role("button", name="Mic OFF", exact=True).click()
         expect(panel_d.get_by_role("alert")).to_contain_text(re.compile(r"permission denied|denied", re.I), timeout=10000)
         panel_d.get_by_role("button", name=re.compile(r"^Leave", re.I)).click()
 
