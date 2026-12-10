@@ -15,6 +15,7 @@ import {
   type Opportunity,
   type PerformanceEvidenceProvider,
 } from "../src/auction-intelligence/decision.js";
+import { runSingleEpisode } from "../src/auction-intelligence/simulation.js";
 import { simulateStorageWarsAuction, type StorageLockerLot } from "../src/auction-intelligence/storageWarsAdapter.js";
 import { observeIpl } from "../src/auction/ai/ipl-adapter.js";
 import { AuctionEngine } from "../src/auction/engine.js";
@@ -252,5 +253,17 @@ test("future category supply respects remaining scarce capacity and uncertain ev
   for(const uncertainty of [1,NaN,-1,2]){
     const provider:PerformanceEvidenceProvider={sourceVersion:"test",evaluate:()=>({status:"verified",score:1,uncertainty,sampleSize:500,provenance:"fixture"})};
     assert.equal(willingness(b,{...o,evidenceProvider:provider},o.future,undefined),neutral);
+  }
+});
+
+test("seeded cricket-shaped simulations preserve cash and squad constraints at all difficulty levels",()=>{
+  const pool=snapshot.players.slice(0,30).map(p=>({id:p.id,category:p.role,minimum:p.basePrice,scarceSlot:p.isOverseas}));
+  const teams=Array.from({length:4},(_,i)=>({id:"T"+i,budget:3500,maxSlots:8,maxScarceSlots:3,target:6,needs:{"Batsman":2,"Bowler":2,"All-Rounder":1,"Wicket-Keeper":1}}));
+  for(const difficulty of ["beginner","pro","elite"] as const){
+    for(let seed=1;seed<=8;seed++){
+      const result=runSingleEpisode({seed,mode:"apb_qd_full",difficulty,pool,teams});
+      assert.equal(result.budgetViolations+result.capacityViolations+result.scarceViolations,0);
+      assert.ok(result.teamResults.every(t=>t.budgetLeft>=0&&Number.isFinite(t.fitness)));
+    }
   }
 });
