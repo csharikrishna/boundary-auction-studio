@@ -160,10 +160,13 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
       return (await res.json())===true;
     },
     async disbandRoom(roomId) {
+      const normalized = roomId.trim().toUpperCase();
+      rememberBaseline(roomId);
+      if (normalized !== roomId) rememberBaseline(normalized);
       const res = await checkedFetch(restRoot + "/rpc/disband_auction_room", {
         method: "POST",
         headers: headers(),
-        body: JSON.stringify({ p_room_id: roomId.trim().toUpperCase() }),
+        body: JSON.stringify({ p_room_id: normalized }),
       });
       await res.body?.cancel();
     },
@@ -359,6 +362,7 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
           headers: headers(),
           signal: AbortSignal.timeout(2500),
         });
+        await res.body?.cancel();
         return res.ok;
       } catch {
         return false;
