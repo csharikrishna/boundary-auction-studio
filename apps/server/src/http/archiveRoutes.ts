@@ -17,7 +17,7 @@ export function registerArchiveRoutes(app:Express,deps:{engine:AuctionEngine;cac
  if(!await deps.cache.consumeRateLimit("archive-"+scope+"-ip:"+ip,format?10:60,60000))return res.status(429).json({error:"Too many archive requests."});
  let stored:{snapshot_json:PersistedRoomSnapshot;completed_at:string|null;expires_at:string|null}|null=null;
  if(deps.supabase.enabled){if(!deps.supabase.loadArchive)return res.status(503).json({error:"Archive storage unavailable."});if(deps.engine.hasRoom(id)&&deps.engine.getState(id).status==="complete")await deps.flushRoom?.(id);stored=await deps.supabase.loadArchive<PersistedRoomSnapshot>(id);}
- else{const snapshot=deps.engine.exportRoomSnapshot(id);if(snapshot?.state.status==="complete")stored={snapshot_json:snapshot,completed_at:null,expires_at:null};}
+ if(!stored){const snapshot=deps.engine.exportRoomSnapshot(id);if(snapshot?.state.status==="complete"&&(!deps.supabase.enabled||snapshot.state.settings.isTestRoom||id==="TEST"||id==="STARTER"))stored={snapshot_json:snapshot,completed_at:null,expires_at:null};}
  if(!stored)return res.status(404).json({error:"Final results unavailable or expired."});
  const s=stored.snapshot_json.state;
  if(s.status!=="complete")return res.status(409).json({error:"Auction is not complete."});
