@@ -20,6 +20,7 @@ test("read-only probes check hosted storage, CORS and discovered RPCs, not migra
     calls.push({url,init});
     if(url.endsWith("/health")) return Response.json({ok:true,service:"boundary-auction-api",storage:{cacheMode:"redis",cacheConnected:true,supabaseEnabled:true}},{headers:{"access-control-allow-origin":env.FRONTEND_ORIGIN}});
     if(url.endsWith("/health/live"))return new Response(null,{status:204});
+    if(url.endsWith("/api/admin/metrics"))return Response.json({playerEvidence:{status:"active",catalogSha256Match:true,verifiedRecords:83,totalRecords:466,invalidRecordsSkipped:0,sourceVersion:"evidence-v2-"+"a".repeat(64),artifactSha256:"b".repeat(64)},persistenceQueue:{failed:0,failedEvents:0}});
     if(url.endsWith("/rest/v1/"))return Response.json({paths:Object.fromEntries(REQUIRED_RPCS.map(x=>["/rpc/"+x,{post:{}}]))});
     return new Response("<html></html>",{headers:{"content-type":"text/html"}});
   };

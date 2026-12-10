@@ -28,6 +28,8 @@ export type PlayerEvidenceReport = {
 export type PlayerEvidenceDiagnostics = {
   status: "active" | "score_free_fallback" | "stale_catalog" | "malformed_artifact";
   sourceVersion: string;
+  /** Digest of the actual loaded artifact, normalized for line endings. */
+  artifactSha256?: string;
   provenance: string;
   catalogSha256Match: boolean | null;
   cutoffMaxSeason: number | null;
@@ -209,11 +211,13 @@ export function getDefaultEvidenceProvider(): PlayerEvidenceProviderWithDiagnost
   if (cachedDefaultProvider) return cachedDefaultProvider;
   if (existsSync(DEFAULT_EVIDENCE_PATH)) {
     try {
-      const parsed = JSON.parse(readFileSync(DEFAULT_EVIDENCE_PATH, "utf8")) as PlayerEvidenceReport;
+      const raw = readFileSync(DEFAULT_EVIDENCE_PATH, "utf8").replace(/\r\n/g, "\n");
+      const parsed = JSON.parse(raw) as PlayerEvidenceReport;
       const expectedCatalogSha256 = readExpectedCatalogSha256();
       cachedDefaultProvider = expectedCatalogSha256
         ? createPlayerEvidenceProvider(parsed, { expectedCatalogSha256 })
         : buildScoreFreeProvider("stale_catalog");
+      cachedDefaultProvider.diagnostics.artifactSha256 = createHash("sha256").update(raw).digest("hex");
       return cachedDefaultProvider;
     } catch {
       cachedDefaultProvider = buildScoreFreeProvider("malformed_artifact");

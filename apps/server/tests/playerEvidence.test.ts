@@ -179,6 +179,7 @@ test("playerEvidence hardens against malformed/stale artifacts, invalid numbers,
   const diag = getDefaultEvidenceDiagnostics();
   assert.equal(diag.status, "active");
   assert.equal(diag.catalogSha256Match, true);
+  assert.match(diag.artifactSha256 ?? "", /^[a-f0-9]{64}$/);
   assert.equal(diag.invalidRecordsSkipped, 0);
   assert.ok(diag.verifiedRecords > 0);
   assert.equal(defaultProvider.evaluate("unknown-nonexistent-player").status, "unknown");

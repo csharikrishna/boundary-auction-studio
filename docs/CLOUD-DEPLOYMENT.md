@@ -51,6 +51,7 @@ file or environment variables. Never commit it or paste its values into a report
   by providers; confirm noeviction manually if unavailable. OpenAPI RPC discovery
   confirms exposure, not applied migration contents, SQL privileges, backups or
   transactional semantics. Hosted Socket.IO handshake remains a separate test.
+- The existing authorized admin metrics endpoint includes player evidence diagnostics and persistence backlog; the live preflight checks that the hosted evidence is active and versioned. Run `npm run verify:evidence` against the local release artifact and compare its reported digest with the deployed diagnostics.
 - Read-only probes can wake a sleeping backend. Run on demand, not as a keepalive.
 - Before production promotion, verify a restorable backup, the actual schema
   and migration order, provider configuration, deployed commit identities,

@@ -23,6 +23,7 @@ jobs:
       - run: npm run verify:architecture
       - run: npm run verify:routes
       - run: npm run verify:data
+      - run: npm run verify:evidence
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:load

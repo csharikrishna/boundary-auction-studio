@@ -58,6 +58,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - verify-architecture.mjs
 - verify-docs.mjs
 - verify-export-files.mjs
+- verify-player-evidence.ts
 - verify-player-images.mjs
 - verify-production.mjs
 - verify-routes.mjs

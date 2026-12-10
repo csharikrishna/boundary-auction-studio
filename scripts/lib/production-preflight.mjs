@@ -82,12 +82,25 @@ export async function checkLive(env, { fetcher = fetch, checkRedis } = {}) {
     await response.body?.cancel();
     results.push(row("Frontend availability", ok ? "pass" : "fail", "HTML response at configured origin"));
   } catch { results.push(row("Frontend availability", "fail", "Frontend probe unsuccessful")); }
-  // HEAD does not allocate an Engine.IO session. This checks reachability only.
+  // An HTTP liveness request does not allocate an Engine.IO session.
   try {
     const response = await fetcher(socket + "/health/live", {method:"GET",redirect:"error",signal:AbortSignal.timeout(8000)});
     await response.body?.cancel();
     results.push(row("Socket origin reachability", response.status === 204 ? "pass" : "fail", "Liveness only; not a Socket.IO handshake"));
   } catch { results.push(row("Socket origin reachability", "fail", "Socket origin probe unsuccessful")); }
+  try {
+    const {data} = await fetchJson(fetcher, api + "/api/admin/metrics", {"x-admin-key":env.IMPORT_ADMIN_KEY});
+    const evidence = data.playerEvidence;
+    const active = evidence?.status === "active" && evidence.catalogSha256Match === true &&
+      Number.isSafeInteger(evidence.verifiedRecords) && evidence.verifiedRecords > 0 &&
+      Number.isSafeInteger(evidence.totalRecords) && evidence.totalRecords >= evidence.verifiedRecords &&
+      evidence.invalidRecordsSkipped === 0 &&
+      /^evidence-v2-[a-f0-9]{64}$/.test(evidence.sourceVersion ?? "") &&
+      /^[a-f0-9]{64}$/.test(evidence.artifactSha256 ?? "");
+    results.push(row("Hosted evidence",active?"pass":"fail",active?"Verified evidence active; "+evidence.verifiedRecords+"/"+evidence.totalRecords+" records":"Evidence missing, stale, malformed or not reported by deployed backend"));
+    const queue = data.persistenceQueue;
+    results.push(row("Persistence backlog",queue && queue.failed===0 && (queue.failedEvents??0)===0 ? "pass" : "warn","Review persistence failures and pending writes in admin metrics"));
+  } catch { results.push(row("Hosted evidence", "fail", "Admin metrics unavailable; verify deployment and admin authorization")); }
   try {
     const key = env.SUPABASE_SERVICE_ROLE_KEY;
     const { data } = await fetchJson(fetcher, httpsOrigin(env.SUPABASE_URL) + "/rest/v1/", {apikey:key,Authorization:"Bearer "+key,Accept:"application/openapi+json"});
