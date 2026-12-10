@@ -16,8 +16,8 @@ function groupByRole(squad: CardPlayer[]) {
   ];
   for (const player of squad) {
     const r = player.role.toLowerCase();
-    if (r.includes("wicket") || r.includes("keeper")) groups[0].items.push(player);
-    else if (r.includes("all")) groups[2].items.push(player);
+    if (r.includes("wicket") || r.includes("keeper") || r==="wk") groups[0].items.push(player);
+    else if (r.includes("all") || r==="ar") groups[2].items.push(player);
     else if (r.includes("bowl")) groups[3].items.push(player);
     else groups[1].items.push(player);
   }

@@ -137,6 +137,11 @@ test("archive insights preserve original sale provenance and snapshot counts wit
  assert.equal(a.analytics.sales.find(x=>x.id===p.playerId)?.currentTeam,s.teams[0].code);
  assert.equal(a.analytics.highlights.highest.length,2);
  assert.equal(a.analytics.highlights.bargains.length,2);
+ assert.equal(a.analytics.highlights.contested[0]?.id,q.playerId);
+ assert.equal(a.analytics.highlights.maxSaleBids,4);
+ assert.deepEqual(a.analytics.highlights.topSpenders,[s.teams[1].code]);
+ assert.equal(a.analytics.roles.reduce((n,r)=>n+r.spendLakh,0),400);
+ assert.equal(a.analytics.sales.find(x=>x.id===p.playerId)?.saleSequence,1);
  assert.equal(a.analytics.teams.find(t=>t.code===s.teams[1].code)?.knownAuctionSpendLakh,400);
  assert.ok(reportSheets(a).some(x=>x.name==="Auction Purchases"));
  assert.equal(projectArchive(s,null,null).analytics.totalBids,null);
@@ -154,4 +159,15 @@ test("championship projected lineup maximizes actual points against exhaustive s
  for(let mask=0;mask<(1<<squad.length);mask++){const ps=squad.filter((_,i)=>mask&(1<<i));if(ps.length<=5&&ps.filter(p=>p.isOverseas).length<=2)optimum=Math.max(optimum,objective(ps));}
  assert.ok(Math.abs(objective(selected)-optimum)<1e-10);
  assert.deepEqual(selectBestPlayingXI([...squad].reverse(),2,undefined,{maxPlayers:5,quotas,scorePlayer:score,maximizeWeightedCoverage:true}),selected);
+});
+
+test("archive refuses conflicting sale provenance and incomplete bid totals",()=>{
+ const s=finished();setSquad(s,0,balanced("a"));setSquad(s,1,balanced("b"));const p=s.teams[0].squad[0];
+ Object.assign(p,{auctionTeamCode:s.teams[0].code,auctionPriceLakh:100});
+ const records=structuredClone(s.teams.flatMap(t=>t.squad));records[0].auctionPriceLakh=200;
+ s.auctionBidCounts={[s.teams[0].code]:3};completeAuctionState(s,unknown);
+ const a=projectArchive(s,null,null,{purchases:records,unsoldIndices:[],totalBids:5});
+ assert.equal(a.analytics.knownSales,0);assert.equal(a.analytics.highlights.mostActive.length,0);assert.equal(a.analytics.teams[0].bids,null);
+ const b=projectArchive(s,null,null,{purchases:records,unsoldIndices:[],totalBids:3});assert.equal(b.analytics.teams[0].bids,3);
+ assert.deepEqual(b.analytics.highlights.mostActive,[s.teams[0].code]);
 });

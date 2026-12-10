@@ -26,7 +26,7 @@ const quotas = [1, 3, 2, 3];
 type Candidate = { players: Purchase[]; overseas: number; counts: number[]; score: number };
 const covered = (c: Candidate) => c.counts.reduce((sum, count) => sum + count, 0);
 
-/** Bounded deterministic DP: maximize XI size, then role coverage, then catalogue quality.
+/** Bounded deterministic DP: legacy maximizes size/coverage/quality; championship maximizes its weighted coverage objective.
  * Clipped role counts keep the state space independent of squad size.
  */
 export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidenceProvider?: PerformanceEvidenceProvider, options?: { maxPlayers: number; quotas: number[]; scorePlayer: (player: Purchase) => number; maximizeWeightedCoverage?: boolean }): Purchase[] {

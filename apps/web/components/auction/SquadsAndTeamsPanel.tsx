@@ -15,10 +15,12 @@ import { ChampionshipRules, ChampionshipBreakdown } from "./ChampionshipSummary"
 export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const { room, myTeam, squadFilter, setSquadFilter, expandedTeams, setExpandedTeams, shareWhatsApp, openSellPlayerInTradeDesk } = ctrl;
   const [viewMode, setViewMode] = useState<"rosters" | "xi" | "overview">("rosters");
+  const [imageError,setImageError]=useState("");const [imageBusy,setImageBusy]=useState(false);
   if (!room) return null;
 
   return (
     <section className="squads-accordion">
+      {imageError&&<p role="alert">{imageError}</p>}
       <div className="squads-filter-row" style={{ flexWrap: "wrap", gap: 8 }}>
         {(
           [
@@ -170,7 +172,7 @@ export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                     <button type="button" className="arena-share-wa" onClick={shareWhatsApp}>
                       <Share2 size={13} /> Share
                     </button>
-                    <button type="button" className="secondary-button" onClick={() => downloadSquadCardPng(team, room.roomId)}>
+                    <button type="button" className="secondary-button" disabled={imageBusy} onClick={async()=>{setImageBusy(true);setImageError("");try{await downloadSquadCardPng(team,room.roomId);}catch(e){setImageError(e instanceof Error?e.message:"Squad export failed.");}finally{setImageBusy(false);}}}>
                       <Download size={13} /> Save Image
                     </button>
                   </div>

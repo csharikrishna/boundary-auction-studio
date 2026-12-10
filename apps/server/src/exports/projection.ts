@@ -1,4 +1,5 @@
 import type {Purchase,RoomState} from "../types.js";
+import {normalizeRole} from "../auction/ranking.js";
 
 type ArchiveTelemetry = { purchases: Purchase[]; unsoldIndices: number[]; totalBids: number };
 const knownMoney = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
@@ -6,20 +7,26 @@ const sum = (values: number[]) => values.reduce((a,b)=>a+b,0);
 
 /** Descriptive analytics only. Never infer original auction prices from trade prices. */
 export function projectResultAnalytics(s: RoomState, telemetry?: ArchiveTelemetry) {
-  const ledger=new Map((telemetry?.purchases??[]).map(p=>[p.playerId,p]));
+  const records=Array.isArray(telemetry?.purchases)?telemetry.purchases:undefined;
+  const ledger=new Map((records??[]).map((p,i)=>[p.playerId,{purchase:p,sequence:i+1}]));
+  const duplicateLedger=records!==undefined&&ledger.size!==records.length;
   const sales = s.teams.flatMap(t => t.squad.map(p => {
-    const original=ledger.get(p.playerId);
-    const buyer=p.auctionTeamCode??original?.auctionTeamCode;
-    const amount=p.auctionPriceLakh??original?.auctionPriceLakh;
+    const entry=ledger.get(p.playerId);
+    const original=entry?.purchase;
+    const conflicts=(p.auctionTeamCode!==undefined&&original?.auctionTeamCode!==undefined&&p.auctionTeamCode!==original.auctionTeamCode)||(p.auctionPriceLakh!==undefined&&original?.auctionPriceLakh!==undefined&&p.auctionPriceLakh!==original.auctionPriceLakh);
+    const buyer=conflicts?undefined:p.auctionTeamCode??original?.auctionTeamCode;
+    const amount=conflicts?undefined:p.auctionPriceLakh??original?.auctionPriceLakh;
     return ({
     id:p.playerId, name:p.playerName, role:p.role, currentTeam:t.code,
     originalTeam:buyer && s.teams.some(team=>team.code===buyer) ? buyer : null,
     auctionPriceLakh:knownMoney(amount) ? amount : null,
     basePriceLakh:knownMoney(p.basePriceLakh) && p.basePriceLakh>0 ? p.basePriceLakh : null,
     bidCount:knownMoney(p.bidCount) ? p.bidCount : null,
-    lot:knownMoney(p.playerIndex) ? p.playerIndex : null,
+    catalogueIndex:knownMoney(p.playerIndex) ? p.playerIndex : null,
+    saleSequence:duplicateLedger?null:entry?.sequence??null,
   });}));
-  const known = sales.filter(p=>p.auctionPriceLakh!==null && p.originalTeam!==null);
+  const ownerCounts=new Map<string,number>();for(const p of sales)ownerCounts.set(p.id,(ownerCounts.get(p.id)??0)+1);
+  const known = sales.filter(p=>ownerCounts.get(p.id)===1&&p.auctionPriceLakh!==null&&p.originalTeam!==null);
   const sorted = [...known].sort((a,b)=>b.auctionPriceLakh!-a.auctionPriceLakh! || a.id.localeCompare(b.id));
   const marked = known.filter(p=>p.basePriceLakh!==null);
   const markup = (p:typeof sales[number]) => p.auctionPriceLakh!/p.basePriceLakh!;
@@ -27,11 +34,18 @@ export function projectResultAnalytics(s: RoomState, telemetry?: ArchiveTelemetr
   const topPrice = sorted[0]?.auctionPriceLakh ?? null;
   const highest = topPrice===null ? [] : sorted.filter(p=>p.auctionPriceLakh===topPrice);
   const bargains = lowest===null ? [] : marked.filter(p=>markup(p)===lowest).sort((a,b)=>a.id.localeCompare(b.id));
+  const maxSaleBids=Math.max(0,...known.map(p=>p.bidCount??0));
+  const contested=maxSaleBids>0?known.filter(p=>p.bidCount===maxSaleBids).sort((a,b)=>a.id.localeCompare(b.id)):[];
+  const roles=(["wk","bat","ar","bowl"] as const).map(role=>{
+    const group=known.filter(p=>normalizeRole(p.role)===role);
+    return {role,count:group.length,spendLakh:sum(group.map(p=>p.auctionPriceLakh!))};
+  });
   const counts = s.auctionBidCounts;
+  const bidCountsComplete=counts && Object.values(counts).every(knownMoney) && Object.keys(counts).every(code=>s.teams.some(t=>t.code===code)) && knownMoney(telemetry?.totalBids) && sum(Object.values(counts))===telemetry.totalBids;
   const teams = s.teams.map(t=>{
     const originals=known.filter(p=>p.originalTeam===t.code);
     const budget=s.settings.startingPurseLakh+(t.purseAdjustmentLakh??0);
-    const bids=counts && Object.values(counts).every(knownMoney) && knownMoney(telemetry?.totalBids) && sum(Object.values(counts))===telemetry.totalBids && knownMoney(counts[t.code]??0) ? counts[t.code]??0 : null;
+    const bids=bidCountsComplete && counts && knownMoney(counts[t.code]??0) ? counts[t.code]??0 : null;
     return { code:t.code, name:t.name, knownAuctionSpendLakh:sum(originals.map(p=>p.auctionPriceLakh!)),
       knownAuctionBuys:originals.length, netSpentLakh:t.spentLakh, remainingLakh:t.purseLakh,
       adjustedBudgetLakh:budget, tradeNetLakh:t.tradeNetLakh??0,
@@ -47,7 +61,8 @@ export function projectResultAnalytics(s: RoomState, telemetry?: ArchiveTelemetr
   for(const t of trades){count(t.sellerTeamCode);count(t.soldToTeamCode);}
   for(const t of swaps){count(t.fromTeamCode);count(t.toTeamCode);}
   const maxTrades=Math.max(0,...tradeCounts.values());
-  const soldCount=telemetry?.purchases.length??null;
+  const soldCount=records&&!duplicateLedger?records.length:null;
+  const highestSpend=Math.max(0,...teams.map(t=>t.knownAuctionSpendLakh));
   // Completed snapshots deliberately discard unsoldIndices and the queue.
   const processed=s.result?.processedLots;
   const total=s.result?.totalLots;
@@ -56,8 +71,8 @@ export function projectResultAnalytics(s: RoomState, telemetry?: ArchiveTelemetr
   return { soldCount,unsoldCount, remainingCount:consistent?total!-processed!:null,
     totalBids:knownMoney(telemetry?.totalBids)?telemetry.totalBids:null,
     knownSales:known.length, missingSales:sales.length-known.length,
-    knownAuctionSpendLakh:sum(known.map(p=>p.auctionPriceLakh!)), sales:sorted, teams,
-    highlights:{ highest,bargains,lowestMarkup:lowest,
+    knownAuctionSpendLakh:sum(known.map(p=>p.auctionPriceLakh!)), sales:sorted, teams, roles,
+    highlights:{ highest,bargains,lowestMarkup:lowest,contested,maxSaleBids,highestSpend,topSpenders:highestSpend>0?teams.filter(t=>t.knownAuctionSpendLakh===highestSpend).map(t=>t.code).sort():[],
       mostActive:maxBids>0?teams.filter(t=>t.bids===maxBids).map(t=>t.code):[],maxBids,
       mostTrades:maxTrades>0?[...tradeCounts].filter(([,n])=>n===maxTrades).map(([code])=>code).sort():[],maxTrades },
     cashTrades:trades.length, swaps:swaps.length };
@@ -85,16 +100,16 @@ export function reportSheets(a:Archive):{name:string;rows:Cell[][]}[]{return [
  {name:"Finances",rows:[["Franchise","Manager","Net spent (Lakh)","Purse remaining (Lakh)","Net trade receipts (Lakh)","Purse adjustment (Lakh)"],...a.teams.map(t=>[t.code,t.manager,t.spentLakh,t.purseLakh,t.tradeNetLakh,t.purseAdjustmentLakh])]},
  {name:"Playing XI",rows:[["Franchise","Status","Position","Player","Role"],...a.teams.flatMap(t=>t.lineup.length?t.lineup.map((p,i)=>[t.code,t.lineupStatus,i+1,p.name,p.role]):[[t.code,t.lineupStatus,"","",""]])]},
  {name:"Trades",rows:[["Player / exchange","Cash sender","Cash recipient","Cash (Lakh)","Date","Transaction ID","Type","Player from","Player to"],...a.trades.map(t=>[t.player,t.cashPayer||"None",t.cashRecipient||"None",t.priceLakh,t.at,t.id,t.kind,t.from,t.to])]},
- ...(a.analytics?[{name:"Auction Analytics",rows:[["Known auction sales",a.analytics.knownSales],["Missing original sale provenance",a.analytics.missingSales],["Known original auction spend (Lakh)",a.analytics.knownAuctionSpendLakh],["Sold",a.analytics.soldCount??"Not recorded"],["Unsold",a.analytics.unsoldCount??"Not recorded"],["Not reached",a.analytics.remainingCount??"Not recorded"],["Bids",a.analytics.totalBids??"Not recorded"],["Cash trades",a.analytics.cashTrades],["Swaps",a.analytics.swaps],["Highest recorded sale",a.analytics.highlights.highest.map(p=>p.name).join(", "),a.analytics.highlights.highest[0]?.auctionPriceLakh??""],["Lowest recorded markup",a.analytics.highlights.bargains.map(p=>p.name).join(", "),a.analytics.highlights.lowestMarkup??""],["Most recorded bids",a.analytics.highlights.mostActive.join(", "),a.analytics.highlights.mostActive.length?a.analytics.highlights.maxBids:""],["Most recorded trade involvements",a.analytics.highlights.mostTrades.join(", "),a.analytics.highlights.mostTrades.length?a.analytics.highlights.maxTrades:""],["Franchise","Known original spend (Lakh)","Known buys","Adjusted budget (Lakh)","Net spend (Lakh)","Remaining (Lakh)","Bids"],...a.analytics.teams.map(t=>[t.code,t.knownAuctionSpendLakh,t.knownAuctionBuys,t.adjustedBudgetLakh,t.netSpentLakh,t.remainingLakh,t.bids??"Not recorded"])]},{name:"Auction Purchases",rows:[["Player","Original buyer","Final owner","Auction price (Lakh)","Base price (Lakh)","Bids","Catalogue index"],...a.analytics.sales.map(p=>[p.name,p.originalTeam??"",p.currentTeam,p.auctionPriceLakh??"",p.basePriceLakh??"",p.bidCount??"",p.lot??""])]}]:[]),
+ ...(a.analytics?[{name:"Auction Analytics",rows:[["Known auction sales",a.analytics.knownSales],["Missing original sale provenance",a.analytics.missingSales],["Known original auction spend (Lakh)",a.analytics.knownAuctionSpendLakh],["Sold",a.analytics.soldCount??"Not recorded"],["Unsold",a.analytics.unsoldCount??"Not recorded"],["Not reached",a.analytics.remainingCount??"Not recorded"],["Bids",a.analytics.totalBids??"Not recorded"],["Cash trades",a.analytics.cashTrades],["Swaps",a.analytics.swaps],["Highest recorded sale",a.analytics.highlights.highest.map(p=>p.name).join(", "),a.analytics.highlights.highest[0]?.auctionPriceLakh??""],["Lowest recorded markup",a.analytics.highlights.bargains.map(p=>p.name).join(", "),a.analytics.highlights.lowestMarkup??""],["Most contested recorded sale",a.analytics.highlights.contested.map(p=>p.name).join(", "),a.analytics.highlights.maxSaleBids||""],["Highest recorded original spend",a.analytics.highlights.topSpenders.join(", "),a.analytics.highlights.highestSpend||""],["Most recorded bids",a.analytics.highlights.mostActive.join(", "),a.analytics.highlights.mostActive.length?a.analytics.highlights.maxBids:""],["Most recorded trade involvements",a.analytics.highlights.mostTrades.join(", "),a.analytics.highlights.mostTrades.length?a.analytics.highlights.maxTrades:""],["Franchise","Known original spend (Lakh)","Known buys","Adjusted budget (Lakh)","Net spend (Lakh)","Remaining (Lakh)","Bids"],...a.analytics.teams.map(t=>[t.code,t.knownAuctionSpendLakh,t.knownAuctionBuys,t.adjustedBudgetLakh,t.netSpentLakh,t.remainingLakh,t.bids??"Not recorded"]),[],["Role","Recorded sales","Recorded auction spend (Lakh)"],...a.analytics.roles.map(r=>[r.role.toUpperCase(),r.count,r.spendLakh])]},{name:"Auction Purchases",rows:[["Player","Original buyer","Final owner","Auction price (Lakh)","Base price (Lakh)","Bids","Catalogue index","Sale sequence"],...a.analytics.sales.map(p=>[p.name,p.originalTeam??"",p.currentTeam,p.auctionPriceLakh??"",p.basePriceLakh??"",p.bidCount??"",p.catalogueIndex??"",p.saleSequence??""])]}]:[]),
  ...(a.result?[{name:"Scoring Lineup",rows:[["Franchise","Player","Role","Overseas"],...a.rankings.flatMap(r=>(r.scoringLineup??[]).map(p=>[r.code,p.name,p.role,p.overseas?"Yes":"No"]))]}]:[])
 ];}
 
-const CORE_SHEET_NAMES=new Set(["Summary","Rankings","Squads","Finances","Playing XI","Trades","Scoring Lineup","Auction Analytics","Auction Purchases"]);
+const CORE_SHEET_NAMES=new Set(["Summary","Rankings","Squads","Finances","Playing XI","Trades","Scoring Lineup","Auction Analytics","Auction Purchases"].map(n=>n.toLowerCase()));
 function safeSheetName(raw:string,used:Set<string>):string{
  const base=raw.replace(/[\\/?*[\]:]/g,"").trim().slice(0,28)||"Team";
  let name=base,n=2;
- while(used.has(name)||CORE_SHEET_NAMES.has(name)){name=`${base.slice(0,26)}_${n++}`;}
- used.add(name);
+ while(used.has(name.toLowerCase())||CORE_SHEET_NAMES.has(name.toLowerCase())){name=`${base.slice(0,26)}_${n++}`;}
+ used.add(name.toLowerCase());
  return name;
 }
 export function workbookSheets(a:Archive):{name:string;rows:Cell[][]}[]{

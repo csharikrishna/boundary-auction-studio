@@ -50,9 +50,9 @@ export function renderPdf(a:Archive){
  const overviewContent=()=>{
    const r=a.result!;
    const label=r.outcome==="champion"?"Auction champion":r.outcome==="shared_champion"?"Shared champions":r.outcome==="early_finish"?"Early finish - provisional leaders":"No contest";
-   const leaders=r.leaderCodes.join(", ")||"No championship winner";
+   const leaders=wrap(r.leaderCodes.join(", ")||"No championship winner",48);
    const text=(font:string,x:number,y:number,v:unknown)=>`BT /${font} Tf ${x} ${y} Td (${escapePdf(v)}) Tj ET\n`;
-   let out="0.94 0.96 0.99 rg 36 635 523 104 re f\n0.06 0.13 0.29 rg\n"+text("F2 24",50,705,label)+text("F2 15",50,675,leaders)+text("F1 10",50,650,`${r.processedLots}/${r.totalLots} lots processed | ${r.competingTeams} competing squads`);
+   let out="0.94 0.96 0.99 rg 36 635 523 104 re f\n0.06 0.13 0.29 rg\n"+text("F2 24",50,705,label)+leaders.slice(0,2).map((line,index)=>text("F2 12",50,680-index*14,line)).join("")+text("F1 10",50,650,`${r.processedLots}/${r.totalLots} lots processed | ${r.competingTeams} competing squads`);
    out+="0.06 0.13 0.29 rg\n"+text("F2 15",36,605,"Recorded standings / 100");
    const ranked=a.rankings.filter(x=>x.rank>0).slice(0,15);
    ranked.forEach((row,index)=>{const y=575-index*31;const width=Math.max(0,Math.min(100,row.score))*2.4;
