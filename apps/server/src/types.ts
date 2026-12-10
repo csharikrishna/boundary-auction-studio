@@ -415,6 +415,8 @@ export type RoomState = {
   status: "waiting" | "active" | "ready" | "complete";
   version?: number;
   poolVersion?: number;
+  /** Immutable historical-evidence version selected at room creation. */
+  evidenceVersion?: string;
   serverNow?: number;
   paused?: boolean;
   pausedRemainingMs?: number | null;

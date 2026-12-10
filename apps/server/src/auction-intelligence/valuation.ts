@@ -111,10 +111,12 @@ export function evaluateWillingness(
   let evidenceMultiplier = 1.0;
   if (o.evidenceProvider) {
     const ev = o.evidenceProvider.evaluate(o.lot.id);
-    if (ev.status === "verified" && Number.isFinite(ev.score) && ev.sampleSize > 0) {
+    if (ev.status === "verified" && Number.isFinite(ev.score) && ev.score >= 0 && ev.score <= 1 &&
+        Number.isFinite(ev.uncertainty) && ev.uncertainty >= 0 && ev.uncertainty <= 1 &&
+        Number.isSafeInteger(ev.sampleSize) && ev.sampleSize > 0) {
       // Conservative shrinkage on verified evidence score in [0, 1] centered around 0.5
       const shrinkage = ev.sampleSize / (ev.sampleSize + 8);
-      const centered = (ev.score - 0.5) * shrinkage * Math.max(0.2, 1 - ev.uncertainty);
+      const centered = (ev.score - 0.5) * shrinkage * (1 - ev.uncertainty);
       evidenceMultiplier = Math.max(0.7, Math.min(1.4, 1 + centered * 0.5));
     }
   }

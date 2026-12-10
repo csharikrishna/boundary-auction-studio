@@ -20,7 +20,7 @@ import { RoomAuditQueue } from "./infra/auditQueue.js";
 import { ResourceMonitor } from "./infra/resourceMonitor.js";
 import { RoomCoordinator } from "./infra/roomCoordinator.js";
 import { createSupabaseStore } from "./infra/supabaseStore.js";
-import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifest, computeManifestTotals, type CompactPlayerImage } from "./media/imageManifest.js";
+import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifestIfChanged, type CompactPlayerImage } from "./media/imageManifest.js";
 
 import { registerSocketGateway } from "./ws/socketGateway.js";
 import { registerVoiceGateway } from "./voice/gateway.js";
@@ -65,9 +65,9 @@ if (supabase.enabled) {
     }
     manifest.players[record.playerId] = record;
   }
-  manifest.totals = computeManifestTotals(manifest.players);
-  await saveImageManifest(playerImageManifestPath, manifest);
-  latestImageMap = await getCompactImageMap(playerImageManifestPath);
+  if (await saveImageManifestIfChanged(playerImageManifestPath, storedManifest, manifest)) {
+    latestImageMap = await getCompactImageMap(playerImageManifestPath);
+  }
 }
 const engine = new AuctionEngine(snapshot, resolvePrimary);
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
 import sharp from "sharp";
 import { isSafeWebhookUrl } from "../auction/rules.js";
@@ -393,6 +394,14 @@ export async function saveImageManifest(manifestPath: string, manifest: PlayerIm
   cachedCompactMap = maps.byId;
   cachedCompactNameMap = maps.byName;
   cachedMtimeMs = (await stat(manifestPath).catch(() => ({ mtimeMs: Date.now() }))).mtimeMs;
+}
+
+/** Persist changed startup overrides, without rewriting timestamps on every boot. */
+export async function saveImageManifestIfChanged(manifestPath: string, previous: PlayerImageManifest, next: PlayerImageManifest): Promise<boolean> {
+  const totals = computeManifestTotals(next.players);
+  if (isDeepStrictEqual(previous.players, next.players) && isDeepStrictEqual(previous.totals, totals)) return false;
+  await saveImageManifest(manifestPath, next);
+  return true;
 }
 
 /** Deletes a rejected local cached file only if no other player references it and path is confined. */

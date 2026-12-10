@@ -37,11 +37,13 @@ export function selectBestPlayingXI(squad: Purchase[], maxOverseas = 4, evidence
   const states = new Map<string, Candidate>([[key(initial), initial]]);
   for (const player of unique) {
     const role = roles.indexOf(normalizeRole(player.role));
+    // The player score is independent of the candidate XI. Evaluate once per player.
+    const impact = playerImpactScore(player, evidenceProvider);
     for (const candidate of [...states.values()]) {
       if (candidate.players.length >= 11 || (player.isOverseas && candidate.overseas >= cap)) continue;
       const counts = [...candidate.counts];
       counts[role] = Math.min(quotas[role], counts[role] + 1);
-      const next: Candidate = { players: [...candidate.players, player], overseas: candidate.overseas + Number(Boolean(player.isOverseas)), counts, score: candidate.score + playerImpactScore(player, evidenceProvider) };
+      const next: Candidate = { players: [...candidate.players, player], overseas: candidate.overseas + Number(Boolean(player.isOverseas)), counts, score: candidate.score + impact };
       const old = states.get(key(next));
       if (!old || next.score > old.score) states.set(key(next), next);
     }
@@ -84,10 +86,9 @@ function scoreStarXI(bestXI: Purchase[], squad: Purchase[], evidenceProvider?: P
 
 function scoreEfficiency(spentLakh: number, startingPurseLakh: number, playersCount: number): number {
   if (!playersCount || startingPurseLakh <= 0) return 0;
-  const spentRatio = Math.max(0, spentLakh / startingPurseLakh);
-  const utilization = spentRatio >= 0.72 && spentRatio <= 0.99 ? 10 : spentRatio >= 0.45 ? 7 : spentRatio * 10;
-  const squadFactor = Math.min(1, playersCount / 15) * 5;
-  return Math.round((utilization + squadFactor) * 10) / 10;
+  const remainingRatio = Math.max(0, Math.min(1, 1 - spentLakh / startingPurseLakh));
+  const squadFactor = Math.min(1, playersCount / 15);
+  return Math.round(squadFactor * (5 + remainingRatio * 10) * 10) / 10;
 }
 
 function gradeForScore(score: number): LeaderboardEntry["grade"] {

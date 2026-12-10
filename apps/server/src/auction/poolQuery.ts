@@ -60,6 +60,23 @@ function getPlayerMeta(player: Player): { search: string; mask: number } {
   return cached;
 }
 
+// Rank names once per queue and retain the original stable order for equal
+// collation keys. Check the names themselves: admin edits replace entries in
+// place, so array identity or length alone is not a safe invalidation key.
+const nameRankCache = new WeakMap<readonly Player[], { names: string[]; ranks: number[] }>();
+function getNameRanks(queue: readonly Player[]): readonly number[] {
+  const cached = nameRankCache.get(queue);
+  if (cached && cached.names.length === queue.length && queue.every((p, i) => p.name === cached.names[i])) {
+    return cached.ranks;
+  }
+  const names = queue.map(p => p.name);
+  const ordered = names.map((_, i) => i).sort((a, b) => names[a].localeCompare(names[b]) || a - b);
+  const ranks = new Array<number>(names.length);
+  ordered.forEach((idx, rank) => { ranks[idx] = rank; });
+  nameRankCache.set(queue, { names, ranks });
+  return ranks;
+}
+
 /** Auction-order queries scan once and retain only the requested page; other sorts retain matches. */
 export function queryRoomPool(
   state: RoomState,
@@ -99,7 +116,8 @@ export function queryRoomPool(
   let spin = 0;
   let pace = 0;
 
-  const matched: Array<{ player: Player; poolStatus: RoomPoolItem["poolStatus"]; bought?: Purchase }> = [];
+  const nameRanks = sortBy === "name" ? getNameRanks(queue) : null;
+  const matched: Array<{ player: Player; poolStatus: RoomPoolItem["poolStatus"]; bought?: Purchase; queueIndex: number }> = [];
 
   for (let idx = 0; idx < queue.length; idx += 1) {
     const player = queue[idx];
@@ -139,7 +157,7 @@ export function queryRoomPool(
     const mask = meta.mask;
     if(mask&1)batsmen++;if(mask&2)bowlers++;if(mask&4)allRounders++;if(mask&8)wicketkeepers++;if(mask&16)spin++;if(mask&32)pace++;
     if (categoryIndex<0 || (mask&(1<<categoryIndex))) {
-      if(sorted||(total>=offset&&total<offset+limit))matched.push({player,poolStatus,bought});
+      if(sorted||(total>=offset&&total<offset+limit))matched.push({player,poolStatus,bought,queueIndex:idx});
       total++;
     }
   }
@@ -149,7 +167,7 @@ export function queryRoomPool(
   } else if (sortBy === "base-asc") {
     matched.sort((a, b) => a.player.basePrice - b.player.basePrice || a.player.auctionIndex - b.player.auctionIndex);
   } else if (sortBy === "name") {
-    matched.sort((a, b) => a.player.name.localeCompare(b.player.name));
+    matched.sort((a, b) => nameRanks![a.queueIndex] - nameRanks![b.queueIndex]);
   } else if (sortBy === "matches") {
     matched.sort((a, b) => (b.player.stats?.matches ?? 0) - (a.player.stats?.matches ?? 0) || a.player.auctionIndex - b.player.auctionIndex);
   }

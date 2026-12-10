@@ -17,7 +17,7 @@ import {
   MAX_TEAMS_PER_ROOM,
 } from "./rules.js";
 import { rankFranchises } from "./ranking.js";
-import { getDefaultEvidenceProvider } from "./ai/playerEvidence.js";
+import { getDefaultEvidenceProvider, resolveRoomEvidenceProvider } from "./ai/playerEvidence.js";
 import type { PerformanceEvidenceProvider } from "../auction-intelligence/decision.js";
 
 /** Normalizes incoming room configuration within enforced bounds. */
@@ -290,6 +290,7 @@ export function buildInitialRoomState(
     status: "waiting",
     version: 1,
     poolVersion: 1,
+    evidenceVersion: getDefaultEvidenceProvider().sourceVersion,
     paused: false,
     pausedRemainingMs: null,
     pausedReason: null,
@@ -319,10 +320,11 @@ export function buildInitialRoomState(
 }
 
 /** Marks a room complete, closes open trades, and computes final franchise rankings. */
-export function completeAuctionState(state: RoomState, evidenceProvider: PerformanceEvidenceProvider = getDefaultEvidenceProvider()) {
+export function completeAuctionState(state: RoomState, evidenceProvider?: PerformanceEvidenceProvider) {
   const existingLeaderboard = state.status === "complete" && Array.isArray(state.leaderboard) && state.leaderboard.length > 0
     ? state.leaderboard
     : null;
+  const provider = existingLeaderboard ? undefined : evidenceProvider ?? resolveRoomEvidenceProvider(state.evidenceVersion);
   state.status = "complete";
   state.paused = false;
   state.pausedRemainingMs = null;
@@ -337,7 +339,7 @@ export function completeAuctionState(state: RoomState, evidenceProvider: Perform
   state.currentAuction = null;
   cancelOpenTradesOnComplete(state);
   if (existingLeaderboard) return existingLeaderboard;
-  const leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh, evidenceProvider);
+  const leaderboard = rankFranchises(state.teams, state.settings.startingPurseLakh, provider);
   state.leaderboard = leaderboard;
   return leaderboard;
 }

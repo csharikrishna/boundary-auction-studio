@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-09T19:33:10.601Z",
+  "generatedAt": "2026-12-10T13:32:35.978Z",
   "provenance": {
     "catalogSource": "PlayAuctionGame room R6Y88C — user-provided HAR WebSocket snapshot",
     "catalogSha256": "5400d87bc861820b7b4b18f539dc2a38c2908bf0c33272cac3c0d517106fd83b",
-    "evidenceLicense": "Cricsheet Open Data (CC BY 4.0)",
-    "cutoffMaxSeason": null,
+    "evidenceLicense": "Cricsheet Open Data (ODC-By 1.0)",
+    "cutoffMaxSeason": 2026,
     "seasonsCovered": [
       2008,
       2009,
@@ -30,15 +30,16 @@
     "skippedFutureMatches": 0,
     "skippedNonIplMatches": 0,
     "skippedDuplicateMatches": 0,
-    "peopleCsvSha256": "87dba94f98bff6f18202a79f95b1558ac2e1d25b22e78c5b062db0731a0820b6"
+    "peopleCsvSha256": "87dba94f98bff6f18202a79f95b1558ac2e1d25b22e78c5b062db0731a0820b6",
+    "namesCsvSha256": "a9be57fafd5299f511ccb5b4bb2555341ecbc6c49ea8cecd9b3d7bf9ff175a8d"
   },
   "coverage": {
     "totalCatalogPlayers": 466,
-    "registryMatchedCount": 148,
-    "verifiedEvidenceCount": 83,
-    "ambiguousMatches": 8,
-    "unmatchedOrUnknownCount": 383,
-    "coverageRatio": 0.1781
+    "registryMatchedCount": 257,
+    "verifiedEvidenceCount": 181,
+    "ambiguousMatches": 10,
+    "unmatchedOrUnknownCount": 285,
+    "coverageRatio": 0.3884
   },
   "ambiguous": [
     {
@@ -57,7 +58,16 @@
       "name": "Rohit Sharma",
       "candidateIds": [
         "94ed3e4b",
-        "a1cbdeeb"
+        "a1cbdeeb",
+        "740742ef"
+      ]
+    },
+    {
+      "playerId": "jack-edwards",
+      "name": "Jack Edwards",
+      "candidateIds": [
+        "f787e0eb",
+        "e15aefd6"
       ]
     },
     {
@@ -90,7 +100,8 @@
       "name": "Mohsin Khan",
       "candidateIds": [
         "2669d6b7",
-        "c33d8116"
+        "c33d8116",
+        "742373a0"
       ]
     },
     {
@@ -98,7 +109,16 @@
       "name": "Amit Kumar",
       "candidateIds": [
         "e3e9f70a",
-        "d0487eb9"
+        "d0487eb9",
+        "d1f63ad5"
+      ]
+    },
+    {
+      "playerId": "lalit-yadav",
+      "name": "Lalit Yadav",
+      "candidateIds": [
+        "ad427b5c",
+        "e0c30d35"
       ]
     },
     {
@@ -112,48 +132,8 @@
   ],
   "unmatchedSample": [
     {
-      "playerId": "pat-cummins",
-      "name": "Pat Cummins",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "marcus-stoinis",
-      "name": "Marcus Stoinis",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "jofra-archer",
-      "name": "Jofra Archer",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "will-jacks",
-      "name": "Will Jacks",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "tim-david",
-      "name": "Tim David",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "kyle-jamieson",
-      "name": "Kyle Jamieson",
-      "reason": "no_exact_registry_match"
-    },
-    {
       "playerId": "jacob-duffy",
       "name": "Jacob Duffy",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "jason-holder",
-      "name": "Jason Holder",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "rinku-singh",
-      "name": "Rinku Singh",
       "reason": "no_exact_registry_match"
     },
     {
@@ -162,78 +142,118 @@
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "josh-inglis",
-      "name": "Josh Inglis",
-      "reason": "no_exact_registry_match"
-    },
-    {
-      "playerId": "liam-livingstone",
-      "name": "Liam Livingstone",
-      "reason": "no_exact_registry_match"
-    },
-    {
       "playerId": "suryakumar-yadav",
       "name": "Suryakumar Yadav",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "shreyas-iyer",
-      "name": "Shreyas Iyer",
+      "playerId": "phil-salt",
+      "name": "Phil Salt",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "heinrich-klaasen",
-      "name": "Heinrich Klaasen",
+      "playerId": "yashasvi-jaiswal",
+      "name": "Yashasvi Jaiswal",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "bhuvneshwar-kumar",
-      "name": "Bhuvneshwar Kumar",
+      "playerId": "cooper-connolly",
+      "name": "Cooper Connolly",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "lungisani-ngidi",
-      "name": "Lungi Ngidi",
+      "playerId": "finn-allen",
+      "name": "Finn Allen",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "venkatesh-iyer",
-      "name": "Venkatesh Iyer",
+      "playerId": "ruturaj-gaikwad",
+      "name": "Ruturaj Gaikwad",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "ravindra-jadeja",
-      "name": "Ravindra Jadeja",
+      "playerId": "tim-seifert",
+      "name": "Tim Seifert",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "nicholas-pooran",
-      "name": "Nicholas Pooran",
+      "playerId": "khaleel-ahmed",
+      "name": "Khaleel Ahmed",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "david-miller",
-      "name": "David Miller",
+      "playerId": "harshal-patel",
+      "name": "Harshal Patel",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "jasprit-bumrah",
-      "name": "Jasprit Bumrah",
+      "playerId": "rovman-powell",
+      "name": "Rovman Powell",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "jos-buttler",
-      "name": "Jos Buttler",
+      "playerId": "romario-shepherd",
+      "name": "Romario Shepherd",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "hardik-pandya",
-      "name": "Hardik Pandya",
+      "playerId": "prasidh-krishna",
+      "name": "Prasidh Krishna",
       "reason": "no_exact_registry_match"
     },
     {
-      "playerId": "shivam-dube",
-      "name": "Shivam Dube",
+      "playerId": "rahul-chahar",
+      "name": "Rahul Chahar",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "krunal-pandya",
+      "name": "Krunal Pandya",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "sai-sudharsan",
+      "name": "Sai Sudharsan",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "mayank-yadav",
+      "name": "Mayank Yadav",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "brydon-carse",
+      "name": "Brydon Carse",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "jamie-overton",
+      "name": "Jamie Overton",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "nuwan-thushara",
+      "name": "Nuwan Thushara",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "jordan-cox",
+      "name": "Jordan Cox",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "rahul-tewatia",
+      "name": "Rahul Tewatia",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "nandre-burger",
+      "name": "Nandre Burger",
+      "reason": "no_exact_registry_match"
+    },
+    {
+      "playerId": "sarfaraz-khan",
+      "name": "Sarfaraz Khan",
       "reason": "no_exact_registry_match"
     }
   ],
@@ -243,48 +263,464 @@
       "name": "Pat Cummins",
       "role": "Bowler",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "ded9240e",
+      "matchMethod": "exact_unique_name",
+      "matches": 80,
+      "seasons": [
+        2014,
+        2015,
+        2017,
+        2020,
+        2021,
+        2022,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2230,
+      "uncertainty": 0.1619,
+      "batting": {
+        "runs": 642,
+        "legalBalls": 421,
+        "dismissals": 33,
+        "fours": 40,
+        "sixes": 44,
+        "strikeRate": 152.49,
+        "average": 19.45,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 1
+          },
+          "middle": {
+            "runs": 181,
+            "balls": 141
+          },
+          "death": {
+            "runs": 461,
+            "balls": 279
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1809,
+        "runsConceded": 2680,
+        "wickets": 87,
+        "economy": 8.89,
+        "strikeRate": 20.79,
+        "phases": {
+          "powerplay": {
+            "runs": 1159,
+            "balls": 786,
+            "wickets": 31
+          },
+          "middle": {
+            "runs": 690,
+            "balls": 534,
+            "wickets": 29
+          },
+          "death": {
+            "runs": 831,
+            "balls": 489,
+            "wickets": 27
+          }
+        }
+      },
+      "fielding": {
+        "catches": 22,
+        "stumpings": 0,
+        "runOuts": 2
+      },
+      "valuation": {
+        "score": 0.4827,
+        "confidence": 0.8381,
+        "role": "bowl"
+      }
     },
     "marcus-stoinis": {
       "playerId": "marcus-stoinis",
       "name": "Marcus Stoinis",
       "role": "All-Rounder",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "d9273ee7",
+      "matchMethod": "exact_unique_name",
+      "matches": 119,
+      "seasons": [
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2455,
+      "uncertainty": 0.1545,
+      "batting": {
+        "runs": 2242,
+        "legalBalls": 1520,
+        "dismissals": 78,
+        "fours": 181,
+        "sixes": 117,
+        "strikeRate": 147.5,
+        "average": 28.74,
+        "phases": {
+          "powerplay": {
+            "runs": 318,
+            "balls": 250
+          },
+          "middle": {
+            "runs": 944,
+            "balls": 728
+          },
+          "death": {
+            "runs": 980,
+            "balls": 542
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 935,
+        "runsConceded": 1547,
+        "wickets": 46,
+        "economy": 9.93,
+        "strikeRate": 20.33,
+        "phases": {
+          "powerplay": {
+            "runs": 250,
+            "balls": 159,
+            "wickets": 9
+          },
+          "middle": {
+            "runs": 910,
+            "balls": 601,
+            "wickets": 22
+          },
+          "death": {
+            "runs": 387,
+            "balls": 175,
+            "wickets": 15
+          }
+        }
+      },
+      "fielding": {
+        "catches": 26,
+        "stumpings": 0,
+        "runOuts": 4
+      },
+      "valuation": {
+        "score": 0.4451,
+        "confidence": 0.8455,
+        "role": "ar"
+      }
     },
     "jofra-archer": {
       "playerId": "jofra-archer",
       "name": "Jofra Archer",
       "role": "Bowler",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "5574750c",
+      "matchMethod": "exact_unique_name",
+      "matches": 68,
+      "seasons": [
+        2018,
+        2019,
+        2020,
+        2023,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1803,
+      "uncertainty": 0.1795,
+      "batting": {
+        "runs": 326,
+        "legalBalls": 225,
+        "dismissals": 25,
+        "fours": 18,
+        "sixes": 22,
+        "strikeRate": 144.89,
+        "average": 13.04,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 4
+          },
+          "middle": {
+            "runs": 60,
+            "balls": 53
+          },
+          "death": {
+            "runs": 266,
+            "balls": 168
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1578,
+        "runsConceded": 2161,
+        "wickets": 84,
+        "economy": 8.22,
+        "strikeRate": 18.79,
+        "phases": {
+          "powerplay": {
+            "runs": 922,
+            "balls": 750,
+            "wickets": 37
+          },
+          "middle": {
+            "runs": 322,
+            "balls": 270,
+            "wickets": 15
+          },
+          "death": {
+            "runs": 917,
+            "balls": 558,
+            "wickets": 32
+          }
+        }
+      },
+      "fielding": {
+        "catches": 19,
+        "stumpings": 0,
+        "runOuts": 2
+      },
+      "valuation": {
+        "score": 0.579,
+        "confidence": 0.8205,
+        "role": "bowl"
+      }
     },
     "will-jacks": {
       "playerId": "will-jacks",
       "name": "Will Jacks",
       "role": "All-Rounder",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "9caf69a1",
+      "matchMethod": "exact_unique_name",
+      "matches": 28,
+      "seasons": [
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 570,
+      "uncertainty": 0.3086,
+      "batting": {
+        "runs": 602,
+        "legalBalls": 379,
+        "dismissals": 22,
+        "fours": 50,
+        "sixes": 38,
+        "strikeRate": 158.84,
+        "average": 27.36,
+        "phases": {
+          "powerplay": {
+            "runs": 238,
+            "balls": 155
+          },
+          "middle": {
+            "runs": 291,
+            "balls": 199
+          },
+          "death": {
+            "runs": 73,
+            "balls": 25
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 191,
+        "runsConceded": 314,
+        "wickets": 10,
+        "economy": 9.86,
+        "strikeRate": 19.1,
+        "phases": {
+          "powerplay": {
+            "runs": 111,
+            "balls": 60,
+            "wickets": 3
+          },
+          "middle": {
+            "runs": 185,
+            "balls": 120,
+            "wickets": 7
+          },
+          "death": {
+            "runs": 18,
+            "balls": 11,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 11,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.4815,
+        "confidence": 0.6914,
+        "role": "ar"
+      }
     },
     "tim-david": {
       "playerId": "tim-david",
       "name": "Tim David",
       "role": "Batsman",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "f1f99156",
+      "matchMethod": "exact_unique_name",
+      "matches": 61,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 656,
+      "uncertainty": 0.2895,
+      "batting": {
+        "runs": 1151,
+        "legalBalls": 650,
+        "dismissals": 35,
+        "fours": 76,
+        "sixes": 83,
+        "strikeRate": 177.08,
+        "average": 32.89,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 308,
+            "balls": 218
+          },
+          "death": {
+            "runs": 843,
+            "balls": 432
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 6,
+        "runsConceded": 18,
+        "wickets": 0,
+        "economy": 18,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 18,
+            "balls": 6,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 32,
+        "stumpings": 0,
+        "runOuts": 4
+      },
+      "valuation": {
+        "score": 0.6769,
+        "confidence": 0.7105,
+        "role": "bat"
+      }
     },
     "kyle-jamieson": {
       "playerId": "kyle-jamieson",
       "name": "Kyle Jamieson",
       "role": "Bowler",
       "country": "NZ",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "68c56d09",
+      "matchMethod": "exact_unique_name",
+      "matches": 15,
+      "seasons": [
+        2021,
+        2025,
+        2026
+      ],
+      "sampleEvents": 373,
+      "uncertainty": 0.3722,
+      "batting": {
+        "runs": 77,
+        "legalBalls": 73,
+        "dismissals": 5,
+        "fours": 6,
+        "sixes": 4,
+        "strikeRate": 105.48,
+        "average": 15.4,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 24,
+            "balls": 35
+          },
+          "death": {
+            "runs": 53,
+            "balls": 38
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 300,
+        "runsConceded": 506,
+        "wickets": 16,
+        "economy": 10.12,
+        "strikeRate": 18.75,
+        "phases": {
+          "powerplay": {
+            "runs": 296,
+            "balls": 186,
+            "wickets": 8
+          },
+          "middle": {
+            "runs": 72,
+            "balls": 54,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 138,
+            "balls": 60,
+            "wickets": 3
+          }
+        }
+      },
+      "fielding": {
+        "catches": 2,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4288,
+        "confidence": 0.6278,
+        "role": "bowl"
+      }
     },
     "mohammad-siraj": {
       "playerId": "mohammad-siraj",
@@ -380,16 +816,158 @@
       "name": "Jason Holder",
       "role": "All-Rounder",
       "country": "WI",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "0f721006",
+      "matchMethod": "exact_unique_name",
+      "matches": 57,
+      "seasons": [
+        2013,
+        2014,
+        2016,
+        2020,
+        2021,
+        2022,
+        2023,
+        2026
+      ],
+      "sampleEvents": 1488,
+      "uncertainty": 0.1969,
+      "batting": {
+        "runs": 324,
+        "legalBalls": 263,
+        "dismissals": 26,
+        "fours": 16,
+        "sixes": 21,
+        "strikeRate": 123.19,
+        "average": 12.46,
+        "phases": {
+          "powerplay": {
+            "runs": 12,
+            "balls": 21
+          },
+          "middle": {
+            "runs": 85,
+            "balls": 69
+          },
+          "death": {
+            "runs": 227,
+            "balls": 173
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1225,
+        "runsConceded": 1751,
+        "wickets": 70,
+        "economy": 8.58,
+        "strikeRate": 17.5,
+        "phases": {
+          "powerplay": {
+            "runs": 528,
+            "balls": 360,
+            "wickets": 9
+          },
+          "middle": {
+            "runs": 691,
+            "balls": 531,
+            "wickets": 28
+          },
+          "death": {
+            "runs": 532,
+            "balls": 334,
+            "wickets": 33
+          }
+        }
+      },
+      "fielding": {
+        "catches": 22,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.4093,
+        "confidence": 0.8031,
+        "role": "ar"
+      }
     },
     "rinku-singh": {
       "playerId": "rinku-singh",
       "name": "Rinku Singh",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "0a509d6b",
+      "matchMethod": "exact_unique_name",
+      "matches": 66,
+      "seasons": [
+        2018,
+        2019,
+        2020,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 955,
+      "uncertainty": 0.2431,
+      "batting": {
+        "runs": 1394,
+        "legalBalls": 955,
+        "dismissals": 41,
+        "fours": 114,
+        "sixes": 67,
+        "strikeRate": 145.97,
+        "average": 34,
+        "phases": {
+          "powerplay": {
+            "runs": 36,
+            "balls": 27
+          },
+          "middle": {
+            "runs": 567,
+            "balls": 511
+          },
+          "death": {
+            "runs": 791,
+            "balls": 417
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 51,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.6289,
+        "confidence": 0.7569,
+        "role": "bat"
+      }
     },
     "varun-chakravarthy": {
       "playerId": "varun-chakravarthy",
@@ -404,16 +982,151 @@
       "name": "Josh Inglis",
       "role": "Wicket-Keeper",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "989889ff",
+      "matchMethod": "exact_unique_name",
+      "matches": 16,
+      "seasons": [
+        2025,
+        2026
+      ],
+      "sampleEvents": 314,
+      "uncertainty": 0.4005,
+      "batting": {
+        "runs": 544,
+        "legalBalls": 314,
+        "dismissals": 14,
+        "fours": 58,
+        "sixes": 28,
+        "strikeRate": 173.25,
+        "average": 38.86,
+        "phases": {
+          "powerplay": {
+            "runs": 307,
+            "balls": 155
+          },
+          "middle": {
+            "runs": 206,
+            "balls": 137
+          },
+          "death": {
+            "runs": 31,
+            "balls": 22
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 10,
+        "stumpings": 1,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.6871,
+        "confidence": 0.5995,
+        "role": "wk"
+      }
     },
     "liam-livingstone": {
       "playerId": "liam-livingstone",
       "name": "Liam Livingstone",
       "role": "All-Rounder",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "50c6bc2b",
+      "matchMethod": "exact_unique_name",
+      "matches": 51,
+      "seasons": [
+        2019,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 999,
+      "uncertainty": 0.238,
+      "batting": {
+        "runs": 1066,
+        "legalBalls": 687,
+        "dismissals": 42,
+        "fours": 70,
+        "sixes": 76,
+        "strikeRate": 155.17,
+        "average": 25.38,
+        "phases": {
+          "powerplay": {
+            "runs": 179,
+            "balls": 135
+          },
+          "middle": {
+            "runs": 542,
+            "balls": 393
+          },
+          "death": {
+            "runs": 345,
+            "balls": 159
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 312,
+        "runsConceded": 469,
+        "wickets": 13,
+        "economy": 9.02,
+        "strikeRate": 24,
+        "phases": {
+          "powerplay": {
+            "runs": 17,
+            "balls": 18,
+            "wickets": 1
+          },
+          "middle": {
+            "runs": 424,
+            "balls": 270,
+            "wickets": 11
+          },
+          "death": {
+            "runs": 28,
+            "balls": 24,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 27,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4597,
+        "confidence": 0.762,
+        "role": "ar"
+      }
     },
     "suryakumar-yadav": {
       "playerId": "suryakumar-yadav",
@@ -428,32 +1141,322 @@
       "name": "Shreyas Iyer",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "85ec8e33",
+      "matchMethod": "exact_unique_name",
+      "matches": 144,
+      "seasons": [
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 3099,
+      "uncertainty": 0.1378,
+      "batting": {
+        "runs": 4229,
+        "legalBalls": 3093,
+        "dismissals": 118,
+        "fours": 353,
+        "sixes": 182,
+        "strikeRate": 136.73,
+        "average": 35.84,
+        "phases": {
+          "powerplay": {
+            "runs": 1032,
+            "balls": 910
+          },
+          "middle": {
+            "runs": 2377,
+            "balls": 1740
+          },
+          "death": {
+            "runs": 820,
+            "balls": 443
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 6,
+        "runsConceded": 7,
+        "wickets": 0,
+        "economy": 7,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 7,
+            "balls": 6,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 64,
+        "stumpings": 0,
+        "runOuts": 9
+      },
+      "valuation": {
+        "score": 0.6582,
+        "confidence": 0.8622,
+        "role": "bat"
+      }
     },
     "heinrich-klaasen": {
       "playerId": "heinrich-klaasen",
       "name": "Heinrich Klaasen",
       "role": "Wicket-Keeper",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "235c2bb6",
+      "matchMethod": "exact_unique_name",
+      "matches": 61,
+      "seasons": [
+        2018,
+        2019,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1262,
+      "uncertainty": 0.213,
+      "batting": {
+        "runs": 2104,
+        "legalBalls": 1262,
+        "dismissals": 50,
+        "fours": 146,
+        "sixes": 120,
+        "strikeRate": 166.72,
+        "average": 42.08,
+        "phases": {
+          "powerplay": {
+            "runs": 110,
+            "balls": 84
+          },
+          "middle": {
+            "runs": 1256,
+            "balls": 795
+          },
+          "death": {
+            "runs": 738,
+            "balls": 383
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 35,
+        "stumpings": 7,
+        "runOuts": 8
+      },
+      "valuation": {
+        "score": 0.7904,
+        "confidence": 0.787,
+        "role": "wk"
+      }
     },
     "bhuvneshwar-kumar": {
       "playerId": "bhuvneshwar-kumar",
       "name": "Bhuvneshwar Kumar",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "2e81a32d",
+      "matchMethod": "exact_unique_name",
+      "matches": 206,
+      "seasons": [
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 4977,
+      "uncertainty": 0.1091,
+      "batting": {
+        "runs": 354,
+        "legalBalls": 377,
+        "dismissals": 38,
+        "fours": 34,
+        "sixes": 4,
+        "strikeRate": 93.9,
+        "average": 9.32,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 38,
+            "balls": 51
+          },
+          "death": {
+            "runs": 316,
+            "balls": 326
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 4600,
+        "runsConceded": 5913,
+        "wickets": 226,
+        "economy": 7.71,
+        "strikeRate": 20.35,
+        "phases": {
+          "powerplay": {
+            "runs": 2778,
+            "balls": 2543,
+            "wickets": 97
+          },
+          "middle": {
+            "runs": 646,
+            "balls": 452,
+            "wickets": 11
+          },
+          "death": {
+            "runs": 2489,
+            "balls": 1605,
+            "wickets": 118
+          }
+        }
+      },
+      "fielding": {
+        "catches": 39,
+        "stumpings": 0,
+        "runOuts": 9
+      },
+      "valuation": {
+        "score": 0.5864,
+        "confidence": 0.8909,
+        "role": "bowl"
+      }
     },
     "lungisani-ngidi": {
       "playerId": "lungisani-ngidi",
       "name": "Lungi Ngidi",
       "role": "Bowler",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "f834dcfc",
+      "matchMethod": "exact_unique_name",
+      "matches": 27,
+      "seasons": [
+        2018,
+        2020,
+        2021,
+        2025,
+        2026
+      ],
+      "sampleEvents": 629,
+      "uncertainty": 0.2951,
+      "batting": {
+        "runs": 4,
+        "legalBalls": 9,
+        "dismissals": 2,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": 44.44,
+        "average": 2,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 4,
+            "balls": 9
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 620,
+        "runsConceded": 869,
+        "wickets": 42,
+        "economy": 8.41,
+        "strikeRate": 14.76,
+        "phases": {
+          "powerplay": {
+            "runs": 321,
+            "balls": 246,
+            "wickets": 13
+          },
+          "middle": {
+            "runs": 169,
+            "balls": 126,
+            "wickets": 7
+          },
+          "death": {
+            "runs": 379,
+            "balls": 248,
+            "wickets": 22
+          }
+        }
+      },
+      "fielding": {
+        "catches": 2,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.6355,
+        "confidence": 0.7049,
+        "role": "bowl"
+      }
     },
     "rashid-khan": {
       "playerId": "rashid-khan",
@@ -547,96 +1550,962 @@
       "name": "Venkatesh Iyer",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "a24be938",
+      "matchMethod": "exact_unique_name",
+      "matches": 63,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1262,
+      "uncertainty": 0.213,
+      "batting": {
+        "runs": 1677,
+        "legalBalls": 1181,
+        "dismissals": 53,
+        "fours": 157,
+        "sixes": 78,
+        "strikeRate": 142,
+        "average": 31.64,
+        "phases": {
+          "powerplay": {
+            "runs": 691,
+            "balls": 499
+          },
+          "middle": {
+            "runs": 769,
+            "balls": 547
+          },
+          "death": {
+            "runs": 217,
+            "balls": 135
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 81,
+        "runsConceded": 143,
+        "wickets": 3,
+        "economy": 10.59,
+        "strikeRate": 27,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 88,
+            "balls": 48,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 55,
+            "balls": 33,
+            "wickets": 2
+          }
+        }
+      },
+      "fielding": {
+        "catches": 23,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.3896,
+        "confidence": 0.787,
+        "role": "ar"
+      }
     },
     "ravindra-jadeja": {
       "playerId": "ravindra-jadeja",
       "name": "Ravindra Jadeja",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "fe93fd9d",
+      "matchMethod": "exact_unique_name",
+      "matches": 264,
+      "seasons": [
+        2008,
+        2009,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 6953,
+      "uncertainty": 0.0925,
+      "batting": {
+        "runs": 3526,
+        "legalBalls": 2699,
+        "dismissals": 121,
+        "fours": 264,
+        "sixes": 122,
+        "strikeRate": 130.64,
+        "average": 29.14,
+        "phases": {
+          "powerplay": {
+            "runs": 157,
+            "balls": 109
+          },
+          "middle": {
+            "runs": 1447,
+            "balls": 1310
+          },
+          "death": {
+            "runs": 1922,
+            "balls": 1280
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 4254,
+        "runsConceded": 5465,
+        "wickets": 180,
+        "economy": 7.71,
+        "strikeRate": 23.63,
+        "phases": {
+          "powerplay": {
+            "runs": 198,
+            "balls": 144,
+            "wickets": 6
+          },
+          "middle": {
+            "runs": 4495,
+            "balls": 3582,
+            "wickets": 144
+          },
+          "death": {
+            "runs": 772,
+            "balls": 528,
+            "wickets": 30
+          }
+        }
+      },
+      "fielding": {
+        "catches": 111,
+        "stumpings": 0,
+        "runOuts": 25
+      },
+      "valuation": {
+        "score": 0.4841,
+        "confidence": 0.9075,
+        "role": "ar"
+      }
     },
     "nicholas-pooran": {
       "playerId": "nicholas-pooran",
       "name": "Nicholas Pooran",
       "role": "Wicket-Keeper",
       "country": "WI",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "3241e3fd",
+      "matchMethod": "exact_unique_name",
+      "matches": 103,
+      "seasons": [
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1540,
+      "uncertainty": 0.1936,
+      "batting": {
+        "runs": 2527,
+        "legalBalls": 1540,
+        "dismissals": 80,
+        "fours": 168,
+        "sixes": 186,
+        "strikeRate": 164.09,
+        "average": 31.59,
+        "phases": {
+          "powerplay": {
+            "runs": 228,
+            "balls": 150
+          },
+          "middle": {
+            "runs": 1420,
+            "balls": 895
+          },
+          "death": {
+            "runs": 879,
+            "balls": 495
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 45,
+        "stumpings": 4,
+        "runOuts": 6
+      },
+      "valuation": {
+        "score": 0.643,
+        "confidence": 0.8064,
+        "role": "wk"
+      }
     },
     "david-miller": {
       "playerId": "david-miller",
       "name": "David Miller",
       "role": "Batsman",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "d67d5f00",
+      "matchMethod": "exact_unique_name",
+      "matches": 152,
+      "seasons": [
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2357,
+      "uncertainty": 0.1576,
+      "batting": {
+        "runs": 3288,
+        "legalBalls": 2357,
+        "dismissals": 92,
+        "fours": 235,
+        "sixes": 152,
+        "strikeRate": 139.5,
+        "average": 35.74,
+        "phases": {
+          "powerplay": {
+            "runs": 102,
+            "balls": 117
+          },
+          "middle": {
+            "runs": 1677,
+            "balls": 1374
+          },
+          "death": {
+            "runs": 1509,
+            "balls": 866
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 92,
+        "stumpings": 0,
+        "runOuts": 8
+      },
+      "valuation": {
+        "score": 0.6336,
+        "confidence": 0.8424,
+        "role": "bat"
+      }
     },
     "jasprit-bumrah": {
       "playerId": "jasprit-bumrah",
       "name": "Jasprit Bumrah",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "462411b3",
+      "matchMethod": "exact_unique_name",
+      "matches": 158,
+      "seasons": [
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 3717,
+      "uncertainty": 0.126,
+      "batting": {
+        "runs": 75,
+        "legalBalls": 86,
+        "dismissals": 8,
+        "fours": 6,
+        "sixes": 1,
+        "strikeRate": 87.21,
+        "average": 9.38,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 10,
+            "balls": 7
+          },
+          "death": {
+            "runs": 65,
+            "balls": 79
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 3631,
+        "runsConceded": 4441,
+        "wickets": 187,
+        "economy": 7.34,
+        "strikeRate": 19.42,
+        "phases": {
+          "powerplay": {
+            "runs": 1465,
+            "balls": 1266,
+            "wickets": 40
+          },
+          "middle": {
+            "runs": 1033,
+            "balls": 942,
+            "wickets": 45
+          },
+          "death": {
+            "runs": 1943,
+            "balls": 1423,
+            "wickets": 102
+          }
+        }
+      },
+      "fielding": {
+        "catches": 19,
+        "stumpings": 0,
+        "runOuts": 4
+      },
+      "valuation": {
+        "score": 0.6401,
+        "confidence": 0.874,
+        "role": "bowl"
+      }
     },
     "jos-buttler": {
       "playerId": "jos-buttler",
       "name": "Jos Buttler",
       "role": "Wicket-Keeper",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "99b75528",
+      "matchMethod": "exact_unique_name",
+      "matches": 137,
+      "seasons": [
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 3103,
+      "uncertainty": 0.1377,
+      "batting": {
+        "runs": 4646,
+        "legalBalls": 3103,
+        "dismissals": 117,
+        "fours": 458,
+        "sixes": 211,
+        "strikeRate": 149.73,
+        "average": 39.71,
+        "phases": {
+          "powerplay": {
+            "runs": 1854,
+            "balls": 1306
+          },
+          "middle": {
+            "runs": 1988,
+            "balls": 1380
+          },
+          "death": {
+            "runs": 804,
+            "balls": 417
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 88,
+        "stumpings": 4,
+        "runOuts": 8
+      },
+      "valuation": {
+        "score": 0.7234,
+        "confidence": 0.8623,
+        "role": "wk"
+      }
     },
     "hardik-pandya": {
       "playerId": "hardik-pandya",
       "name": "Hardik Pandya",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "dbe50b21",
+      "matchMethod": "exact_unique_name",
+      "matches": 160,
+      "seasons": [
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 3784,
+      "uncertainty": 0.1249,
+      "batting": {
+        "runs": 2955,
+        "legalBalls": 2020,
+        "dismissals": 106,
+        "fours": 228,
+        "sixes": 155,
+        "strikeRate": 146.29,
+        "average": 27.88,
+        "phases": {
+          "powerplay": {
+            "runs": 174,
+            "balls": 177
+          },
+          "middle": {
+            "runs": 1271,
+            "balls": 948
+          },
+          "death": {
+            "runs": 1510,
+            "balls": 895
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1764,
+        "runsConceded": 2751,
+        "wickets": 82,
+        "economy": 9.36,
+        "strikeRate": 21.51,
+        "phases": {
+          "powerplay": {
+            "runs": 694,
+            "balls": 432,
+            "wickets": 13
+          },
+          "middle": {
+            "runs": 1417,
+            "balls": 1012,
+            "wickets": 37
+          },
+          "death": {
+            "runs": 640,
+            "balls": 320,
+            "wickets": 32
+          }
+        }
+      },
+      "fielding": {
+        "catches": 75,
+        "stumpings": 0,
+        "runOuts": 7
+      },
+      "valuation": {
+        "score": 0.4609,
+        "confidence": 0.8751,
+        "role": "ar"
+      }
     },
     "shivam-dube": {
       "playerId": "shivam-dube",
       "name": "Shivam Dube",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "a4e37e47",
+      "matchMethod": "exact_unique_name",
+      "matches": 88,
+      "seasons": [
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1618,
+      "uncertainty": 0.1891,
+      "batting": {
+        "runs": 2129,
+        "legalBalls": 1464,
+        "dismissals": 68,
+        "fours": 132,
+        "sixes": 137,
+        "strikeRate": 145.42,
+        "average": 31.31,
+        "phases": {
+          "powerplay": {
+            "runs": 37,
+            "balls": 46
+          },
+          "middle": {
+            "runs": 1328,
+            "balls": 963
+          },
+          "death": {
+            "runs": 764,
+            "balls": 455
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 154,
+        "runsConceded": 277,
+        "wickets": 6,
+        "economy": 10.79,
+        "strikeRate": 25.67,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 201,
+            "balls": 114,
+            "wickets": 3
+          },
+          "death": {
+            "runs": 76,
+            "balls": 40,
+            "wickets": 3
+          }
+        }
+      },
+      "fielding": {
+        "catches": 27,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3955,
+        "confidence": 0.8109,
+        "role": "ar"
+      }
     },
     "akeal-hosein": {
       "playerId": "akeal-hosein",
       "name": "Akeal Hosein",
       "role": "Bowler",
       "country": "WI",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "4d7f517e",
+      "matchMethod": "exact_unique_name",
+      "matches": 8,
+      "seasons": [
+        2023,
+        2026
+      ],
+      "sampleEvents": 185,
+      "uncertainty": 0.4949,
+      "batting": {
+        "runs": 21,
+        "legalBalls": 13,
+        "dismissals": 0,
+        "fours": 1,
+        "sixes": 1,
+        "strikeRate": 161.54,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 21,
+            "balls": 13
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 172,
+        "runsConceded": 238,
+        "wickets": 9,
+        "economy": 8.3,
+        "strikeRate": 19.11,
+        "phases": {
+          "powerplay": {
+            "runs": 123,
+            "balls": 84,
+            "wickets": 3
+          },
+          "middle": {
+            "runs": 101,
+            "balls": 78,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 14,
+            "balls": 10,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 2,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5319,
+        "confidence": 0.5051,
+        "role": "bowl"
+      }
     },
     "aiden-markram": {
       "playerId": "aiden-markram",
       "name": "Aiden Markram",
       "role": "Batsman",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "6a26221c",
+      "matchMethod": "exact_unique_name",
+      "matches": 69,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1456,
+      "uncertainty": 0.1989,
+      "batting": {
+        "runs": 1671,
+        "legalBalls": 1233,
+        "dismissals": 55,
+        "fours": 131,
+        "sixes": 68,
+        "strikeRate": 135.52,
+        "average": 30.38,
+        "phases": {
+          "powerplay": {
+            "runs": 486,
+            "balls": 374
+          },
+          "middle": {
+            "runs": 889,
+            "balls": 695
+          },
+          "death": {
+            "runs": 296,
+            "balls": 164
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 223,
+        "runsConceded": 357,
+        "wickets": 6,
+        "economy": 9.61,
+        "strikeRate": 37.17,
+        "phases": {
+          "powerplay": {
+            "runs": 59,
+            "balls": 42,
+            "wickets": 1
+          },
+          "middle": {
+            "runs": 268,
+            "balls": 168,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 30,
+            "balls": 13,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 40,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5686,
+        "confidence": 0.8011,
+        "role": "bat"
+      }
     },
     "tom-banton": {
       "playerId": "tom-banton",
       "name": "Tom Banton",
       "role": "Wicket-Keeper",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "25f7b7d6",
+      "matchMethod": "exact_unique_name",
+      "matches": 2,
+      "seasons": [
+        2020
+      ],
+      "sampleEvents": 20,
+      "uncertainty": 0.866,
+      "batting": {
+        "runs": 18,
+        "legalBalls": 20,
+        "dismissals": 2,
+        "fours": 1,
+        "sixes": 1,
+        "strikeRate": 90,
+        "average": 9,
+        "phases": {
+          "powerplay": {
+            "runs": 18,
+            "balls": 20
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 0,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4377,
+        "confidence": 0.134,
+        "role": "wk"
+      }
     },
     "mitchell-marsh": {
       "playerId": "mitchell-marsh",
       "name": "Mitchell Marsh",
       "role": "All-Rounder",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "3d8feaf8",
+      "matchMethod": "exact_unique_name",
+      "matches": 68,
+      "seasons": [
+        2010,
+        2011,
+        2013,
+        2016,
+        2020,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1809,
+      "uncertainty": 0.1792,
+      "batting": {
+        "runs": 1855,
+        "legalBalls": 1249,
+        "dismissals": 60,
+        "fours": 155,
+        "sixes": 111,
+        "strikeRate": 148.52,
+        "average": 30.92,
+        "phases": {
+          "powerplay": {
+            "runs": 839,
+            "balls": 537
+          },
+          "middle": {
+            "runs": 776,
+            "balls": 555
+          },
+          "death": {
+            "runs": 240,
+            "balls": 157
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 560,
+        "runsConceded": 795,
+        "wickets": 37,
+        "economy": 8.52,
+        "strikeRate": 15.14,
+        "phases": {
+          "powerplay": {
+            "runs": 153,
+            "balls": 106,
+            "wickets": 6
+          },
+          "middle": {
+            "runs": 421,
+            "balls": 333,
+            "wickets": 19
+          },
+          "death": {
+            "runs": 221,
+            "balls": 121,
+            "wickets": 12
+          }
+        }
+      },
+      "fielding": {
+        "catches": 15,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.5683,
+        "confidence": 0.8208,
+        "role": "ar"
+      }
     },
     "shubman-gill": {
       "playerId": "shubman-gill",
@@ -1076,16 +2945,159 @@
       "name": "Cameron Green",
       "role": "Batsman",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "eaa76d3c",
+      "matchMethod": "exact_unique_name",
+      "matches": 43,
+      "seasons": [
+        2023,
+        2024,
+        2026
+      ],
+      "sampleEvents": 1252,
+      "uncertainty": 0.2138,
+      "batting": {
+        "runs": 1029,
+        "legalBalls": 681,
+        "dismissals": 27,
+        "fours": 84,
+        "sixes": 49,
+        "strikeRate": 151.1,
+        "average": 38.11,
+        "phases": {
+          "powerplay": {
+            "runs": 257,
+            "balls": 171
+          },
+          "middle": {
+            "runs": 507,
+            "balls": 365
+          },
+          "death": {
+            "runs": 265,
+            "balls": 145
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 571,
+        "runsConceded": 898,
+        "wickets": 23,
+        "economy": 9.44,
+        "strikeRate": 24.83,
+        "phases": {
+          "powerplay": {
+            "runs": 257,
+            "balls": 156,
+            "wickets": 5
+          },
+          "middle": {
+            "runs": 426,
+            "balls": 306,
+            "wickets": 13
+          },
+          "death": {
+            "runs": 215,
+            "balls": 109,
+            "wickets": 5
+          }
+        }
+      },
+      "fielding": {
+        "catches": 18,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.7056,
+        "confidence": 0.7862,
+        "role": "bat"
+      }
     },
     "yuzvendra-chahal": {
       "playerId": "yuzvendra-chahal",
       "name": "Yuzvendra Chahal",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "57ee1fde",
+      "matchMethod": "exact_unique_name",
+      "matches": 185,
+      "seasons": [
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 4123,
+      "uncertainty": 0.1198,
+      "batting": {
+        "runs": 37,
+        "legalBalls": 86,
+        "dismissals": 7,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": 43.02,
+        "average": 5.29,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 4,
+            "balls": 23
+          },
+          "death": {
+            "runs": 33,
+            "balls": 63
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 4037,
+        "runsConceded": 5417,
+        "wickets": 233,
+        "economy": 8.05,
+        "strikeRate": 17.33,
+        "phases": {
+          "powerplay": {
+            "runs": 530,
+            "balls": 404,
+            "wickets": 18
+          },
+          "middle": {
+            "runs": 3823,
+            "balls": 2960,
+            "wickets": 149
+          },
+          "death": {
+            "runs": 1064,
+            "balls": 673,
+            "wickets": 66
+          }
+        }
+      },
+      "fielding": {
+        "catches": 35,
+        "stumpings": 0,
+        "runOuts": 5
+      },
+      "valuation": {
+        "score": 0.6192,
+        "confidence": 0.8802,
+        "role": "bowl"
+      }
     },
     "finn-allen": {
       "playerId": "finn-allen",
@@ -1100,8 +3112,77 @@
       "name": "Josh Hazlewood",
       "role": "Bowler",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "03806cf8",
+      "matchMethod": "exact_unique_name",
+      "matches": 52,
+      "seasons": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1206,
+      "uncertainty": 0.2177,
+      "batting": {
+        "runs": 19,
+        "legalBalls": 30,
+        "dismissals": 1,
+        "fours": 1,
+        "sixes": 0,
+        "strikeRate": 63.33,
+        "average": 19,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 2,
+            "balls": 11
+          },
+          "death": {
+            "runs": 17,
+            "balls": 19
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1176,
+        "runsConceded": 1690,
+        "wickets": 72,
+        "economy": 8.62,
+        "strikeRate": 16.33,
+        "phases": {
+          "powerplay": {
+            "runs": 857,
+            "balls": 642,
+            "wickets": 31
+          },
+          "middle": {
+            "runs": 277,
+            "balls": 205,
+            "wickets": 14
+          },
+          "death": {
+            "runs": 556,
+            "balls": 329,
+            "wickets": 27
+          }
+        }
+      },
+      "fielding": {
+        "catches": 11,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5934,
+        "confidence": 0.7823,
+        "role": "bowl"
+      }
     },
     "ravi-bishnoi": {
       "playerId": "ravi-bishnoi",
@@ -1186,56 +3267,580 @@
       "name": "Sanju Samson",
       "role": "Wicket-Keeper",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "a4cc73aa",
+      "matchMethod": "exact_unique_name",
+      "matches": 190,
+      "seasons": [
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 3671,
+      "uncertainty": 0.1268,
+      "batting": {
+        "runs": 5181,
+        "legalBalls": 3671,
+        "dismissals": 163,
+        "fours": 432,
+        "sixes": 243,
+        "strikeRate": 141.13,
+        "average": 31.79,
+        "phases": {
+          "powerplay": {
+            "runs": 1619,
+            "balls": 1271
+          },
+          "middle": {
+            "runs": 2710,
+            "balls": 1954
+          },
+          "death": {
+            "runs": 852,
+            "balls": 446
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 90,
+        "stumpings": 19,
+        "runOuts": 26
+      },
+      "valuation": {
+        "score": 0.6093,
+        "confidence": 0.8732,
+        "role": "wk"
+      }
     },
     "sam-curran": {
       "playerId": "sam-curran",
       "name": "Sam Curran",
       "role": "All-Rounder",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e94915e6",
+      "matchMethod": "exact_unique_name",
+      "matches": 64,
+      "seasons": [
+        2019,
+        2020,
+        2021,
+        2023,
+        2024,
+        2025
+      ],
+      "sampleEvents": 1984,
+      "uncertainty": 0.1713,
+      "batting": {
+        "runs": 997,
+        "legalBalls": 731,
+        "dismissals": 40,
+        "fours": 85,
+        "sixes": 41,
+        "strikeRate": 136.39,
+        "average": 24.93,
+        "phases": {
+          "powerplay": {
+            "runs": 147,
+            "balls": 130
+          },
+          "middle": {
+            "runs": 394,
+            "balls": 350
+          },
+          "death": {
+            "runs": 456,
+            "balls": 251
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1253,
+        "runsConceded": 2033,
+        "wickets": 59,
+        "economy": 9.74,
+        "strikeRate": 21.24,
+        "phases": {
+          "powerplay": {
+            "runs": 782,
+            "balls": 570,
+            "wickets": 11
+          },
+          "middle": {
+            "runs": 514,
+            "balls": 294,
+            "wickets": 14
+          },
+          "death": {
+            "runs": 737,
+            "balls": 389,
+            "wickets": 34
+          }
+        }
+      },
+      "fielding": {
+        "catches": 25,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.4373,
+        "confidence": 0.8287,
+        "role": "ar"
+      }
     },
     "sunil-narine": {
       "playerId": "sunil-narine",
       "name": "Sunil Narine",
       "role": "All-Rounder",
       "country": "WI",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "9d430b40",
+      "matchMethod": "exact_unique_name",
+      "matches": 201,
+      "seasons": [
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 5752,
+      "uncertainty": 0.1016,
+      "batting": {
+        "runs": 1820,
+        "legalBalls": 1101,
+        "dismissals": 104,
+        "fours": 191,
+        "sixes": 120,
+        "strikeRate": 165.3,
+        "average": 17.5,
+        "phases": {
+          "powerplay": {
+            "runs": 1174,
+            "balls": 690
+          },
+          "middle": {
+            "runs": 486,
+            "balls": 279
+          },
+          "death": {
+            "runs": 160,
+            "balls": 132
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 4651,
+        "runsConceded": 5261,
+        "wickets": 207,
+        "economy": 6.79,
+        "strikeRate": 22.47,
+        "phases": {
+          "powerplay": {
+            "runs": 1144,
+            "balls": 990,
+            "wickets": 29
+          },
+          "middle": {
+            "runs": 2781,
+            "balls": 2556,
+            "wickets": 94
+          },
+          "death": {
+            "runs": 1336,
+            "balls": 1105,
+            "wickets": 84
+          }
+        }
+      },
+      "fielding": {
+        "catches": 39,
+        "stumpings": 0,
+        "runOuts": 6
+      },
+      "valuation": {
+        "score": 0.5687,
+        "confidence": 0.8984,
+        "role": "ar"
+      }
     },
     "axar-patel": {
       "playerId": "axar-patel",
       "name": "Axar Patel",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "2e171977",
+      "matchMethod": "exact_unique_name",
+      "matches": 179,
+      "seasons": [
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 5141,
+      "uncertainty": 0.1074,
+      "batting": {
+        "runs": 2089,
+        "legalBalls": 1562,
+        "dismissals": 96,
+        "fours": 146,
+        "sixes": 100,
+        "strikeRate": 133.74,
+        "average": 21.76,
+        "phases": {
+          "powerplay": {
+            "runs": 79,
+            "balls": 72
+          },
+          "middle": {
+            "runs": 998,
+            "balls": 834
+          },
+          "death": {
+            "runs": 1012,
+            "balls": 656
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 3579,
+        "runsConceded": 4431,
+        "wickets": 139,
+        "economy": 7.43,
+        "strikeRate": 25.75,
+        "phases": {
+          "powerplay": {
+            "runs": 908,
+            "balls": 690,
+            "wickets": 21
+          },
+          "middle": {
+            "runs": 2979,
+            "balls": 2507,
+            "wickets": 96
+          },
+          "death": {
+            "runs": 544,
+            "balls": 382,
+            "wickets": 22
+          }
+        }
+      },
+      "fielding": {
+        "catches": 85,
+        "stumpings": 0,
+        "runOuts": 5
+      },
+      "valuation": {
+        "score": 0.4546,
+        "confidence": 0.8926,
+        "role": "ar"
+      }
     },
     "kagiso-rabada": {
       "playerId": "kagiso-rabada",
       "name": "Kagiso Rabada",
       "role": "Bowler",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e62dd25d",
+      "matchMethod": "exact_unique_name",
+      "matches": 101,
+      "seasons": [
+        2017,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2529,
+      "uncertainty": 0.1522,
+      "batting": {
+        "runs": 262,
+        "legalBalls": 239,
+        "dismissals": 20,
+        "fours": 21,
+        "sixes": 11,
+        "strikeRate": 109.62,
+        "average": 13.1,
+        "phases": {
+          "powerplay": {
+            "runs": 1,
+            "balls": 3
+          },
+          "middle": {
+            "runs": 74,
+            "balls": 80
+          },
+          "death": {
+            "runs": 187,
+            "balls": 156
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 2290,
+        "runsConceded": 3358,
+        "wickets": 148,
+        "economy": 8.8,
+        "strikeRate": 15.47,
+        "phases": {
+          "powerplay": {
+            "runs": 1569,
+            "balls": 1080,
+            "wickets": 51
+          },
+          "middle": {
+            "runs": 670,
+            "balls": 526,
+            "wickets": 28
+          },
+          "death": {
+            "runs": 1119,
+            "balls": 684,
+            "wickets": 69
+          }
+        }
+      },
+      "fielding": {
+        "catches": 37,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.6096,
+        "confidence": 0.8478,
+        "role": "bowl"
+      }
     },
     "virat-kohli": {
       "playerId": "virat-kohli",
       "name": "Virat Kohli",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "ba607b88",
+      "matchMethod": "exact_unique_name",
+      "matches": 278,
+      "seasons": [
+        2008,
+        2009,
+        2010,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 7177,
+      "uncertainty": 0.0911,
+      "batting": {
+        "runs": 9336,
+        "legalBalls": 6926,
+        "dismissals": 231,
+        "fours": 844,
+        "sixes": 316,
+        "strikeRate": 134.8,
+        "average": 40.42,
+        "phases": {
+          "powerplay": {
+            "runs": 3477,
+            "balls": 2684
+          },
+          "middle": {
+            "runs": 4286,
+            "balls": 3407
+          },
+          "death": {
+            "runs": 1573,
+            "balls": 835
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 251,
+        "runsConceded": 368,
+        "wickets": 4,
+        "economy": 8.8,
+        "strikeRate": 62.75,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 312,
+            "balls": 225,
+            "wickets": 3
+          },
+          "death": {
+            "runs": 56,
+            "balls": 26,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 126,
+        "stumpings": 0,
+        "runOuts": 20
+      },
+      "valuation": {
+        "score": 0.7263,
+        "confidence": 0.9089,
+        "role": "bat"
+      }
     },
     "marco-jansen": {
       "playerId": "marco-jansen",
       "name": "Marco Jansen",
       "role": "All-Rounder",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "81c36ee9",
+      "matchMethod": "exact_unique_name",
+      "matches": 47,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1191,
+      "uncertainty": 0.219,
+      "batting": {
+        "runs": 192,
+        "legalBalls": 174,
+        "dismissals": 15,
+        "fours": 9,
+        "sixes": 9,
+        "strikeRate": 110.34,
+        "average": 12.8,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 36,
+            "balls": 38
+          },
+          "death": {
+            "runs": 156,
+            "balls": 136
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1017,
+        "runsConceded": 1632,
+        "wickets": 45,
+        "economy": 9.63,
+        "strikeRate": 22.6,
+        "phases": {
+          "powerplay": {
+            "runs": 766,
+            "balls": 510,
+            "wickets": 19
+          },
+          "middle": {
+            "runs": 537,
+            "balls": 336,
+            "wickets": 13
+          },
+          "death": {
+            "runs": 329,
+            "balls": 171,
+            "wickets": 13
+          }
+        }
+      },
+      "fielding": {
+        "catches": 28,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3009,
+        "confidence": 0.781,
+        "role": "ar"
+      }
     },
     "ruturaj-gaikwad": {
       "playerId": "ruturaj-gaikwad",
@@ -1334,8 +3939,81 @@
       "name": "Rishabh Pant",
       "role": "Wicket-Keeper",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "919a3be2",
+      "matchMethod": "exact_unique_name",
+      "matches": 138,
+      "seasons": [
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2633,
+      "uncertainty": 0.1493,
+      "batting": {
+        "runs": 3865,
+        "legalBalls": 2633,
+        "dismissals": 115,
+        "fours": 349,
+        "sixes": 181,
+        "strikeRate": 146.79,
+        "average": 33.61,
+        "phases": {
+          "powerplay": {
+            "runs": 476,
+            "balls": 403
+          },
+          "middle": {
+            "runs": 2294,
+            "balls": 1690
+          },
+          "death": {
+            "runs": 1095,
+            "balls": 540
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 90,
+        "stumpings": 24,
+        "runOuts": 7
+      },
+      "valuation": {
+        "score": 0.671,
+        "confidence": 0.8507,
+        "role": "wk"
+      }
     },
     "tim-seifert": {
       "playerId": "tim-seifert",
@@ -1358,8 +4036,82 @@
       "name": "Shardul Thakur",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "1abb78f8",
+      "matchMethod": "exact_unique_name",
+      "matches": 111,
+      "seasons": [
+        2015,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2465,
+      "uncertainty": 0.1542,
+      "batting": {
+        "runs": 349,
+        "legalBalls": 263,
+        "dismissals": 30,
+        "fours": 32,
+        "sixes": 13,
+        "strikeRate": 132.7,
+        "average": 11.63,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 4
+          },
+          "middle": {
+            "runs": 116,
+            "balls": 90
+          },
+          "death": {
+            "runs": 233,
+            "balls": 169
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 2202,
+        "runsConceded": 3514,
+        "wickets": 119,
+        "economy": 9.57,
+        "strikeRate": 18.5,
+        "phases": {
+          "powerplay": {
+            "runs": 1142,
+            "balls": 724,
+            "wickets": 29
+          },
+          "middle": {
+            "runs": 1033,
+            "balls": 729,
+            "wickets": 35
+          },
+          "death": {
+            "runs": 1339,
+            "balls": 749,
+            "wickets": 55
+          }
+        }
+      },
+      "fielding": {
+        "catches": 36,
+        "stumpings": 0,
+        "runOuts": 4
+      },
+      "valuation": {
+        "score": 0.3622,
+        "confidence": 0.8458,
+        "role": "ar"
+      }
     },
     "harshal-patel": {
       "playerId": "harshal-patel",
@@ -1454,8 +4206,72 @@
       "name": "Ben Dwarshuis",
       "role": "All-Rounder",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e1b9f3a9",
+      "matchMethod": "exact_unique_name",
+      "matches": 1,
+      "seasons": [
+        2026
+      ],
+      "sampleEvents": 24,
+      "uncertainty": 0.8452,
+      "batting": {
+        "runs": 0,
+        "legalBalls": 0,
+        "dismissals": 0,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": null,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 24,
+        "runsConceded": 51,
+        "wickets": 1,
+        "economy": 12.75,
+        "strikeRate": 24,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 34,
+            "balls": 18,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 17,
+            "balls": 6,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 1,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4653,
+        "confidence": 0.1548,
+        "role": "ar"
+      }
     },
     "rovman-powell": {
       "playerId": "rovman-powell",
@@ -1569,8 +4385,75 @@
       "name": "Sherfane Rutherford",
       "role": "Batsman",
       "country": "WI",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "d014d5ac",
+      "matchMethod": "exact_unique_name",
+      "matches": 28,
+      "seasons": [
+        2019,
+        2022,
+        2025,
+        2026
+      ],
+      "sampleEvents": 405,
+      "uncertainty": 0.3592,
+      "batting": {
+        "runs": 520,
+        "legalBalls": 364,
+        "dismissals": 21,
+        "fours": 30,
+        "sixes": 38,
+        "strikeRate": 142.86,
+        "average": 24.76,
+        "phases": {
+          "powerplay": {
+            "runs": 4,
+            "balls": 16
+          },
+          "middle": {
+            "runs": 250,
+            "balls": 183
+          },
+          "death": {
+            "runs": 266,
+            "balls": 165
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 41,
+        "runsConceded": 59,
+        "wickets": 1,
+        "economy": 8.63,
+        "strikeRate": 41,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 57,
+            "balls": 36,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 2,
+            "balls": 5,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 7,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5191,
+        "confidence": 0.6408,
+        "role": "bat"
+      }
     },
     "tilak-varma": {
       "playerId": "tilak-varma",
@@ -1653,32 +4536,318 @@
       "name": "Mitchell Santner",
       "role": "All-Rounder",
       "country": "NZ",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e4a0deae",
+      "matchMethod": "exact_unique_name",
+      "matches": 36,
+      "seasons": [
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 810,
+      "uncertainty": 0.2626,
+      "batting": {
+        "runs": 136,
+        "legalBalls": 123,
+        "dismissals": 8,
+        "fours": 9,
+        "sixes": 6,
+        "strikeRate": 110.57,
+        "average": 17,
+        "phases": {
+          "powerplay": {
+            "runs": 20,
+            "balls": 24
+          },
+          "middle": {
+            "runs": 22,
+            "balls": 30
+          },
+          "death": {
+            "runs": 94,
+            "balls": 69
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 687,
+        "runsConceded": 860,
+        "wickets": 30,
+        "economy": 7.51,
+        "strikeRate": 22.9,
+        "phases": {
+          "powerplay": {
+            "runs": 223,
+            "balls": 156,
+            "wickets": 3
+          },
+          "middle": {
+            "runs": 556,
+            "balls": 480,
+            "wickets": 22
+          },
+          "death": {
+            "runs": 81,
+            "balls": 51,
+            "wickets": 5
+          }
+        }
+      },
+      "fielding": {
+        "catches": 17,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.3914,
+        "confidence": 0.7374,
+        "role": "ar"
+      }
     },
     "rajat-patidar": {
       "playerId": "rajat-patidar",
       "name": "Rajat Patidar",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "c740ea83",
+      "matchMethod": "exact_unique_name",
+      "matches": 52,
+      "seasons": [
+        2021,
+        2022,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 980,
+      "uncertainty": 0.2402,
+      "batting": {
+        "runs": 1612,
+        "legalBalls": 980,
+        "dismissals": 48,
+        "fours": 106,
+        "sixes": 110,
+        "strikeRate": 164.49,
+        "average": 33.58,
+        "phases": {
+          "powerplay": {
+            "runs": 243,
+            "balls": 215
+          },
+          "middle": {
+            "runs": 1102,
+            "balls": 641
+          },
+          "death": {
+            "runs": 267,
+            "balls": 124
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 20,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.7395,
+        "confidence": 0.7598,
+        "role": "bat"
+      }
     },
     "riyan-parag": {
       "playerId": "riyan-parag",
       "name": "Riyan Parag",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "04a418e8",
+      "matchMethod": "exact_unique_name",
+      "matches": 92,
+      "seasons": [
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1619,
+      "uncertainty": 0.189,
+      "batting": {
+        "runs": 1875,
+        "legalBalls": 1300,
+        "dismissals": 73,
+        "fours": 135,
+        "sixes": 108,
+        "strikeRate": 144.23,
+        "average": 25.68,
+        "phases": {
+          "powerplay": {
+            "runs": 187,
+            "balls": 136
+          },
+          "middle": {
+            "runs": 1117,
+            "balls": 808
+          },
+          "death": {
+            "runs": 571,
+            "balls": 356
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 319,
+        "runsConceded": 515,
+        "wickets": 9,
+        "economy": 9.69,
+        "strikeRate": 35.44,
+        "phases": {
+          "powerplay": {
+            "runs": 16,
+            "balls": 12,
+            "wickets": 1
+          },
+          "middle": {
+            "runs": 468,
+            "balls": 294,
+            "wickets": 8
+          },
+          "death": {
+            "runs": 31,
+            "balls": 13,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 49,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.3664,
+        "confidence": 0.811,
+        "role": "ar"
+      }
     },
     "quinton-de-kock": {
       "playerId": "quinton-de-kock",
       "name": "Quinton de Kock",
       "role": "Wicket-Keeper",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "372455c4",
+      "matchMethod": "exact_unique_name",
+      "matches": 118,
+      "seasons": [
+        2013,
+        2014,
+        2015,
+        2016,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2550,
+      "uncertainty": 0.1516,
+      "batting": {
+        "runs": 3441,
+        "legalBalls": 2550,
+        "dismissals": 110,
+        "fours": 334,
+        "sixes": 143,
+        "strikeRate": 134.94,
+        "average": 31.28,
+        "phases": {
+          "powerplay": {
+            "runs": 1963,
+            "balls": 1509
+          },
+          "middle": {
+            "runs": 1238,
+            "balls": 924
+          },
+          "death": {
+            "runs": 240,
+            "balls": 117
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 75,
+        "stumpings": 17,
+        "runOuts": 12
+      },
+      "valuation": {
+        "score": 0.6119,
+        "confidence": 0.8484,
+        "role": "wk"
+      }
     },
     "azmatullah-omarzai": {
       "playerId": "azmatullah-omarzai",
@@ -1759,8 +4928,76 @@
       "name": "Tristan Stubbs",
       "role": "Batsman",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "85b3fab2",
+      "matchMethod": "exact_unique_name",
+      "matches": 45,
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 684,
+      "uncertainty": 0.284,
+      "batting": {
+        "runs": 980,
+        "legalBalls": 648,
+        "dismissals": 25,
+        "fours": 69,
+        "sixes": 46,
+        "strikeRate": 151.23,
+        "average": 39.2,
+        "phases": {
+          "powerplay": {
+            "runs": 40,
+            "balls": 40
+          },
+          "middle": {
+            "runs": 394,
+            "balls": 333
+          },
+          "death": {
+            "runs": 546,
+            "balls": 275
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 36,
+        "runsConceded": 69,
+        "wickets": 4,
+        "economy": 11.5,
+        "strikeRate": 9,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 64,
+            "balls": 30,
+            "wickets": 4
+          },
+          "death": {
+            "runs": 5,
+            "balls": 6,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 24,
+        "stumpings": 1,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.6894,
+        "confidence": 0.716,
+        "role": "bat"
+      }
     },
     "krunal-pandya": {
       "playerId": "krunal-pandya",
@@ -1775,8 +5012,74 @@
       "name": "Glenn Phillips",
       "role": "Batsman",
       "country": "NZ",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "9a46c4e5",
+      "matchMethod": "exact_unique_name",
+      "matches": 15,
+      "seasons": [
+        2021,
+        2023,
+        2026
+      ],
+      "sampleEvents": 139,
+      "uncertainty": 0.5491,
+      "batting": {
+        "runs": 132,
+        "legalBalls": 109,
+        "dismissals": 11,
+        "fours": 7,
+        "sixes": 8,
+        "strikeRate": 121.1,
+        "average": 12,
+        "phases": {
+          "powerplay": {
+            "runs": 4,
+            "balls": 12
+          },
+          "middle": {
+            "runs": 52,
+            "balls": 51
+          },
+          "death": {
+            "runs": 76,
+            "balls": 46
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 30,
+        "runsConceded": 40,
+        "wickets": 2,
+        "economy": 8,
+        "strikeRate": 15,
+        "phases": {
+          "powerplay": {
+            "runs": 4,
+            "balls": 6,
+            "wickets": 1
+          },
+          "middle": {
+            "runs": 36,
+            "balls": 24,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 11,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3691,
+        "confidence": 0.4509,
+        "role": "bat"
+      }
     },
     "washington-sundar": {
       "playerId": "washington-sundar",
@@ -1975,16 +5278,149 @@
       "name": "Corbin Bosch",
       "role": "All-Rounder",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "172dff15",
+      "matchMethod": "exact_unique_name",
+      "matches": 10,
+      "seasons": [
+        2025,
+        2026
+      ],
+      "sampleEvents": 226,
+      "uncertainty": 0.458,
+      "batting": {
+        "runs": 97,
+        "legalBalls": 63,
+        "dismissals": 3,
+        "fours": 8,
+        "sixes": 5,
+        "strikeRate": 153.97,
+        "average": 32.33,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 2,
+            "balls": 5
+          },
+          "death": {
+            "runs": 95,
+            "balls": 58
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 163,
+        "runsConceded": 250,
+        "wickets": 13,
+        "economy": 9.2,
+        "strikeRate": 12.54,
+        "phases": {
+          "powerplay": {
+            "runs": 30,
+            "balls": 18,
+            "wickets": 2
+          },
+          "middle": {
+            "runs": 137,
+            "balls": 96,
+            "wickets": 6
+          },
+          "death": {
+            "runs": 83,
+            "balls": 49,
+            "wickets": 5
+          }
+        }
+      },
+      "fielding": {
+        "catches": 6,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.5638,
+        "confidence": 0.542,
+        "role": "ar"
+      }
     },
     "nathan-ellis": {
       "playerId": "nathan-ellis",
       "name": "Nathan Ellis",
       "role": "Bowler",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "9eb1455b",
+      "matchMethod": "exact_unique_name",
+      "matches": 18,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2024,
+        2025
+      ],
+      "sampleEvents": 403,
+      "uncertainty": 0.36,
+      "batting": {
+        "runs": 19,
+        "legalBalls": 25,
+        "dismissals": 4,
+        "fours": 0,
+        "sixes": 1,
+        "strikeRate": 76,
+        "average": 4.75,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 7
+          },
+          "death": {
+            "runs": 19,
+            "balls": 18
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 378,
+        "runsConceded": 546,
+        "wickets": 19,
+        "economy": 8.67,
+        "strikeRate": 19.89,
+        "phases": {
+          "powerplay": {
+            "runs": 120,
+            "balls": 102,
+            "wickets": 4
+          },
+          "middle": {
+            "runs": 181,
+            "balls": 138,
+            "wickets": 6
+          },
+          "death": {
+            "runs": 245,
+            "balls": 138,
+            "wickets": 9
+          }
+        }
+      },
+      "fielding": {
+        "catches": 3,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5033,
+        "confidence": 0.64,
+        "role": "bowl"
+      }
     },
     "nuwan-thushara": {
       "playerId": "nuwan-thushara",
@@ -2023,24 +5459,224 @@
       "name": "Prithvi Shaw",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "8b3e9c7c",
+      "matchMethod": "exact_unique_name",
+      "matches": 79,
+      "seasons": [
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024
+      ],
+      "sampleEvents": 1283,
+      "uncertainty": 0.2114,
+      "batting": {
+        "runs": 1892,
+        "legalBalls": 1283,
+        "dismissals": 79,
+        "fours": 238,
+        "sixes": 61,
+        "strikeRate": 147.47,
+        "average": 23.95,
+        "phases": {
+          "powerplay": {
+            "runs": 1347,
+            "balls": 919
+          },
+          "middle": {
+            "runs": 515,
+            "balls": 343
+          },
+          "death": {
+            "runs": 30,
+            "balls": 21
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 18,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5568,
+        "confidence": 0.7886,
+        "role": "bat"
+      }
     },
     "xavier-bartlett": {
       "playerId": "xavier-bartlett",
       "name": "Xavier Bartlett",
       "role": "Bowler",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "3b53243a",
+      "matchMethod": "exact_unique_name",
+      "matches": 13,
+      "seasons": [
+        2025,
+        2026
+      ],
+      "sampleEvents": 289,
+      "uncertainty": 0.4146,
+      "batting": {
+        "runs": 40,
+        "legalBalls": 28,
+        "dismissals": 2,
+        "fours": 3,
+        "sixes": 2,
+        "strikeRate": 142.86,
+        "average": 20,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 10,
+            "balls": 14
+          },
+          "death": {
+            "runs": 30,
+            "balls": 14
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 261,
+        "runsConceded": 484,
+        "wickets": 7,
+        "economy": 11.13,
+        "strikeRate": 37.29,
+        "phases": {
+          "powerplay": {
+            "runs": 253,
+            "balls": 136,
+            "wickets": 5
+          },
+          "middle": {
+            "runs": 105,
+            "balls": 54,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 126,
+            "balls": 71,
+            "wickets": 2
+          }
+        }
+      },
+      "fielding": {
+        "catches": 15,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.2686,
+        "confidence": 0.5854,
+        "role": "bowl"
+      }
     },
     "dasun-shanaka": {
       "playerId": "dasun-shanaka",
       "name": "Dasun Shanaka",
       "role": "All-Rounder",
       "country": "SL",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "3ff033bb",
+      "matchMethod": "exact_unique_name",
+      "matches": 9,
+      "seasons": [
+        2023,
+        2026
+      ],
+      "sampleEvents": 108,
+      "uncertainty": 0.5976,
+      "batting": {
+        "runs": 89,
+        "legalBalls": 72,
+        "dismissals": 7,
+        "fours": 5,
+        "sixes": 5,
+        "strikeRate": 123.61,
+        "average": 12.71,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 1
+          },
+          "middle": {
+            "runs": 57,
+            "balls": 45
+          },
+          "death": {
+            "runs": 32,
+            "balls": 26
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 36,
+        "runsConceded": 60,
+        "wickets": 1,
+        "economy": 10,
+        "strikeRate": 36,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 54,
+            "balls": 30,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 6,
+            "balls": 6,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 4,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3616,
+        "confidence": 0.4024,
+        "role": "ar"
+      }
     },
     "mukesh-kumar": {
       "playerId": "mukesh-kumar",
@@ -2130,16 +5766,148 @@
       "name": "Dewald Brevis",
       "role": "Batsman",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "844e79d1",
+      "matchMethod": "exact_unique_name",
+      "matches": 28,
+      "seasons": [
+        2022,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 418,
+      "uncertainty": 0.3543,
+      "batting": {
+        "runs": 606,
+        "legalBalls": 415,
+        "dismissals": 24,
+        "fours": 38,
+        "sixes": 43,
+        "strikeRate": 146.02,
+        "average": 25.25,
+        "phases": {
+          "powerplay": {
+            "runs": 87,
+            "balls": 76
+          },
+          "middle": {
+            "runs": 431,
+            "balls": 298
+          },
+          "death": {
+            "runs": 88,
+            "balls": 41
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 3,
+        "runsConceded": 8,
+        "wickets": 1,
+        "economy": 16,
+        "strikeRate": 3,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 8,
+            "balls": 3,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 22,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.544,
+        "confidence": 0.6457,
+        "role": "bat"
+      }
     },
     "ryan-rickelton": {
       "playerId": "ryan-rickelton",
       "name": "Ryan Rickelton",
       "role": "Wicket-Keeper",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e66732f8",
+      "matchMethod": "exact_unique_name",
+      "matches": 26,
+      "seasons": [
+        2025,
+        2026
+      ],
+      "sampleEvents": 497,
+      "uncertainty": 0.3282,
+      "batting": {
+        "runs": 836,
+        "legalBalls": 497,
+        "dismissals": 24,
+        "fours": 78,
+        "sixes": 55,
+        "strikeRate": 168.21,
+        "average": 34.83,
+        "phases": {
+          "powerplay": {
+            "runs": 554,
+            "balls": 343
+          },
+          "middle": {
+            "runs": 258,
+            "balls": 141
+          },
+          "death": {
+            "runs": 24,
+            "balls": 13
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 20,
+        "stumpings": 5,
+        "runOuts": 4
+      },
+      "valuation": {
+        "score": 0.7315,
+        "confidence": 0.6718,
+        "role": "wk"
+      }
     },
     "yash-dayal": {
       "playerId": "yash-dayal",
@@ -2304,8 +6072,78 @@
       "name": "Devdutt Padikkal",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "2c25d4f5",
+      "matchMethod": "exact_unique_name",
+      "matches": 90,
+      "seasons": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1705,
+      "uncertainty": 0.1844,
+      "batting": {
+        "runs": 2270,
+        "legalBalls": 1705,
+        "dismissals": 85,
+        "fours": 239,
+        "sixes": 80,
+        "strikeRate": 133.14,
+        "average": 26.71,
+        "phases": {
+          "powerplay": {
+            "runs": 1074,
+            "balls": 804
+          },
+          "middle": {
+            "runs": 1058,
+            "balls": 804
+          },
+          "death": {
+            "runs": 138,
+            "balls": 97
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 42,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.5275,
+        "confidence": 0.8156,
+        "role": "bat"
+      }
     },
     "harshit-rana": {
       "playerId": "harshit-rana",
@@ -2473,16 +6311,168 @@
       "name": "Jayant Yadav",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "81049310",
+      "matchMethod": "exact_unique_name",
+      "matches": 22,
+      "seasons": [
+        2015,
+        2016,
+        2017,
+        2019,
+        2020,
+        2021,
+        2023
+      ],
+      "sampleEvents": 426,
+      "uncertainty": 0.3514,
+      "batting": {
+        "runs": 40,
+        "legalBalls": 36,
+        "dismissals": 4,
+        "fours": 2,
+        "sixes": 1,
+        "strikeRate": 111.11,
+        "average": 10,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 9,
+            "balls": 9
+          },
+          "death": {
+            "runs": 31,
+            "balls": 27
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 390,
+        "runsConceded": 445,
+        "wickets": 8,
+        "economy": 6.85,
+        "strikeRate": 48.75,
+        "phases": {
+          "powerplay": {
+            "runs": 205,
+            "balls": 162,
+            "wickets": 3
+          },
+          "middle": {
+            "runs": 218,
+            "balls": 210,
+            "wickets": 4
+          },
+          "death": {
+            "runs": 22,
+            "balls": 18,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 9,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3363,
+        "confidence": 0.6486,
+        "role": "ar"
+      }
     },
     "manish-pandey": {
       "playerId": "manish-pandey",
       "name": "Manish Pandey",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "93b4fc78",
+      "matchMethod": "exact_unique_name",
+      "matches": 170,
+      "seasons": [
+        2008,
+        2009,
+        2010,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 3293,
+      "uncertainty": 0.1338,
+      "batting": {
+        "runs": 4012,
+        "legalBalls": 3293,
+        "dismissals": 136,
+        "fours": 348,
+        "sixes": 117,
+        "strikeRate": 121.83,
+        "average": 29.5,
+        "phases": {
+          "powerplay": {
+            "runs": 1153,
+            "balls": 1008
+          },
+          "middle": {
+            "runs": 2146,
+            "balls": 1814
+          },
+          "death": {
+            "runs": 713,
+            "balls": 471
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 89,
+        "stumpings": 0,
+        "runOuts": 13
+      },
+      "valuation": {
+        "score": 0.498,
+        "confidence": 0.8662,
+        "role": "bat"
+      }
     },
     "sandeep-sharma": {
       "playerId": "sandeep-sharma",
@@ -2860,8 +6850,74 @@
       "name": "Shubham Dubey",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "6b2ff18f",
+      "matchMethod": "exact_unique_name",
+      "matches": 17,
+      "seasons": [
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 143,
+      "uncertainty": 0.5437,
+      "batting": {
+        "runs": 220,
+        "legalBalls": 143,
+        "dismissals": 10,
+        "fours": 17,
+        "sixes": 13,
+        "strikeRate": 153.85,
+        "average": 22,
+        "phases": {
+          "powerplay": {
+            "runs": 14,
+            "balls": 6
+          },
+          "middle": {
+            "runs": 55,
+            "balls": 49
+          },
+          "death": {
+            "runs": 151,
+            "balls": 88
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 1,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.5129,
+        "confidence": 0.4563,
+        "role": "bat"
+      }
     },
     "tripurana-vijay": {
       "playerId": "tripurana-vijay",
@@ -3106,8 +7162,80 @@
       "name": "Shreyas Gopal",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "7a8bd078",
+      "matchMethod": "exact_unique_name",
+      "matches": 51,
+      "seasons": [
+        2014,
+        2015,
+        2016,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2024
+      ],
+      "sampleEvents": 1160,
+      "uncertainty": 0.2218,
+      "batting": {
+        "runs": 180,
+        "legalBalls": 169,
+        "dismissals": 14,
+        "fours": 19,
+        "sixes": 2,
+        "strikeRate": 106.51,
+        "average": 12.86,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 4
+          },
+          "middle": {
+            "runs": 45,
+            "balls": 61
+          },
+          "death": {
+            "runs": 135,
+            "balls": 104
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 991,
+        "runsConceded": 1349,
+        "wickets": 52,
+        "economy": 8.17,
+        "strikeRate": 19.06,
+        "phases": {
+          "powerplay": {
+            "runs": 150,
+            "balls": 114,
+            "wickets": 8
+          },
+          "middle": {
+            "runs": 1137,
+            "balls": 822,
+            "wickets": 38
+          },
+          "death": {
+            "runs": 62,
+            "balls": 55,
+            "wickets": 6
+          }
+        }
+      },
+      "fielding": {
+        "catches": 12,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5432,
+        "confidence": 0.7782,
+        "role": "bowl"
+      }
     },
     "musheer-khan": {
       "playerId": "musheer-khan",
@@ -3340,8 +7468,72 @@
       "name": "Lhuan-dre Pretorius",
       "role": "All-Rounder",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "60aa2db3",
+      "matchMethod": "exact_unique_name",
+      "matches": 2,
+      "seasons": [
+        2026
+      ],
+      "sampleEvents": 8,
+      "uncertainty": 0.9393,
+      "batting": {
+        "runs": 7,
+        "legalBalls": 8,
+        "dismissals": 2,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": 87.5,
+        "average": 3.5,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 2
+          },
+          "middle": {
+            "runs": 2,
+            "balls": 2
+          },
+          "death": {
+            "runs": 5,
+            "balls": 4
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 0,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4779,
+        "confidence": 0.0607,
+        "role": "ar"
+      }
     },
     "zeeshan-ansari": {
       "playerId": "zeeshan-ansari",
@@ -3728,8 +7920,75 @@
       "name": "Donovan Ferreira",
       "role": "All-Rounder",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "f0af99a7",
+      "matchMethod": "exact_unique_name",
+      "matches": 19,
+      "seasons": [
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 209,
+      "uncertainty": 0.4723,
+      "batting": {
+        "runs": 326,
+        "legalBalls": 191,
+        "dismissals": 12,
+        "fours": 25,
+        "sixes": 23,
+        "strikeRate": 170.68,
+        "average": 27.17,
+        "phases": {
+          "powerplay": {
+            "runs": 14,
+            "balls": 11
+          },
+          "middle": {
+            "runs": 120,
+            "balls": 86
+          },
+          "death": {
+            "runs": 192,
+            "balls": 94
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 18,
+        "runsConceded": 41,
+        "wickets": 1,
+        "economy": 13.67,
+        "strikeRate": 18,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 25,
+            "balls": 12,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 16,
+            "balls": 6,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 16,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4619,
+        "confidence": 0.5277,
+        "role": "ar"
+      }
     },
     "aman-rao-perala": {
       "playerId": "aman-rao-perala",
@@ -3752,8 +8011,76 @@
       "name": "Ayush Badoni",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "872b03f7",
+      "matchMethod": "exact_unique_name",
+      "matches": 60,
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 877,
+      "uncertainty": 0.253,
+      "batting": {
+        "runs": 1178,
+        "legalBalls": 836,
+        "dismissals": 46,
+        "fours": 96,
+        "sixes": 47,
+        "strikeRate": 140.91,
+        "average": 25.61,
+        "phases": {
+          "powerplay": {
+            "runs": 124,
+            "balls": 99
+          },
+          "middle": {
+            "runs": 516,
+            "balls": 410
+          },
+          "death": {
+            "runs": 538,
+            "balls": 327
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 41,
+        "runsConceded": 63,
+        "wickets": 4,
+        "economy": 9.22,
+        "strikeRate": 10.25,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 1,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 44,
+            "balls": 24,
+            "wickets": 2
+          },
+          "death": {
+            "runs": 19,
+            "balls": 16,
+            "wickets": 2
+          }
+        }
+      },
+      "fielding": {
+        "catches": 19,
+        "stumpings": 0,
+        "runOuts": 2
+      },
+      "valuation": {
+        "score": 0.5259,
+        "confidence": 0.747,
+        "role": "bat"
+      }
     },
     "abhinandan-singh": {
       "playerId": "abhinandan-singh",
@@ -4699,8 +9026,79 @@
       "name": "Anukul Roy",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e4cdf230",
+      "matchMethod": "exact_unique_name",
+      "matches": 30,
+      "seasons": [
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 387,
+      "uncertainty": 0.3664,
+      "batting": {
+        "runs": 78,
+        "legalBalls": 64,
+        "dismissals": 8,
+        "fours": 6,
+        "sixes": 2,
+        "strikeRate": 121.88,
+        "average": 9.75,
+        "phases": {
+          "powerplay": {
+            "runs": 4,
+            "balls": 5
+          },
+          "middle": {
+            "runs": 15,
+            "balls": 20
+          },
+          "death": {
+            "runs": 59,
+            "balls": 39
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 323,
+        "runsConceded": 479,
+        "wickets": 15,
+        "economy": 8.9,
+        "strikeRate": 21.53,
+        "phases": {
+          "powerplay": {
+            "runs": 183,
+            "balls": 114,
+            "wickets": 2
+          },
+          "middle": {
+            "runs": 241,
+            "balls": 174,
+            "wickets": 10
+          },
+          "death": {
+            "runs": 55,
+            "balls": 35,
+            "wickets": 3
+          }
+        }
+      },
+      "fielding": {
+        "catches": 18,
+        "stumpings": 0,
+        "runOuts": 2
+      },
+      "valuation": {
+        "score": 0.3435,
+        "confidence": 0.6336,
+        "role": "ar"
+      }
     },
     "ashwani-kumar": {
       "playerId": "ashwani-kumar",
@@ -5177,8 +9575,79 @@
       "name": "Prabhsimran Singh",
       "role": "Wicket-Keeper",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "9418198b",
+      "matchMethod": "exact_unique_name",
+      "matches": 66,
+      "seasons": [
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1189,
+      "uncertainty": 0.2192,
+      "batting": {
+        "runs": 1865,
+        "legalBalls": 1189,
+        "dismissals": 63,
+        "fours": 196,
+        "sixes": 94,
+        "strikeRate": 156.85,
+        "average": 29.6,
+        "phases": {
+          "powerplay": {
+            "runs": 1152,
+            "balls": 753
+          },
+          "middle": {
+            "runs": 634,
+            "balls": 392
+          },
+          "death": {
+            "runs": 79,
+            "balls": 44
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 13,
+        "stumpings": 2,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.575,
+        "confidence": 0.7808,
+        "role": "wk"
+      }
     },
     "nishant-sindhu": {
       "playerId": "nishant-sindhu",
@@ -5757,24 +10226,228 @@
       "name": "Pathum Nissanka",
       "role": "Batsman",
       "country": "SL",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "8ee36b18",
+      "matchMethod": "exact_unique_name",
+      "matches": 10,
+      "seasons": [
+        2026
+      ],
+      "sampleEvents": 175,
+      "uncertainty": 0.5053,
+      "batting": {
+        "runs": 278,
+        "legalBalls": 175,
+        "dismissals": 10,
+        "fours": 33,
+        "sixes": 12,
+        "strikeRate": 158.86,
+        "average": 27.8,
+        "phases": {
+          "powerplay": {
+            "runs": 235,
+            "balls": 139
+          },
+          "middle": {
+            "runs": 43,
+            "balls": 36
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 2,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5986,
+        "confidence": 0.4947,
+        "role": "bat"
+      }
     },
     "karun-nair": {
       "playerId": "karun-nair",
       "name": "Karun Nair",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "944533a5",
+      "matchMethod": "exact_unique_name",
+      "matches": 87,
+      "seasons": [
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1304,
+      "uncertainty": 0.2097,
+      "batting": {
+        "runs": 1712,
+        "legalBalls": 1304,
+        "dismissals": 73,
+        "fours": 188,
+        "sixes": 49,
+        "strikeRate": 131.29,
+        "average": 23.45,
+        "phases": {
+          "powerplay": {
+            "runs": 619,
+            "balls": 484
+          },
+          "middle": {
+            "runs": 818,
+            "balls": 665
+          },
+          "death": {
+            "runs": 275,
+            "balls": 155
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 29,
+        "stumpings": 0,
+        "runOuts": 8
+      },
+      "valuation": {
+        "score": 0.4659,
+        "confidence": 0.7903,
+        "role": "bat"
+      }
     },
     "jake-fraser-mcgurk": {
       "playerId": "jake-fraser-mcgurk",
       "name": "Jake Fraser-McGurk",
       "role": "Batsman",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "9b6e1b3f",
+      "matchMethod": "exact_unique_name",
+      "matches": 16,
+      "seasons": [
+        2024,
+        2025
+      ],
+      "sampleEvents": 193,
+      "uncertainty": 0.487,
+      "batting": {
+        "runs": 385,
+        "legalBalls": 193,
+        "dismissals": 15,
+        "fours": 39,
+        "sixes": 30,
+        "strikeRate": 199.48,
+        "average": 25.67,
+        "phases": {
+          "powerplay": {
+            "runs": 298,
+            "balls": 144
+          },
+          "middle": {
+            "runs": 87,
+            "balls": 49
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 8,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.5966,
+        "confidence": 0.513,
+        "role": "bat"
+      }
     },
     "shimron-hetmyer": {
       "playerId": "shimron-hetmyer",
@@ -5797,16 +10470,148 @@
       "name": "Daryl Mitchell",
       "role": "Batsman",
       "country": "NZ",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "eade4650",
+      "matchMethod": "exact_unique_name",
+      "matches": 15,
+      "seasons": [
+        2022,
+        2024
+      ],
+      "sampleEvents": 315,
+      "uncertainty": 0.4,
+      "batting": {
+        "runs": 351,
+        "legalBalls": 267,
+        "dismissals": 13,
+        "fours": 28,
+        "sixes": 10,
+        "strikeRate": 131.46,
+        "average": 27,
+        "phases": {
+          "powerplay": {
+            "runs": 97,
+            "balls": 78
+          },
+          "middle": {
+            "runs": 208,
+            "balls": 151
+          },
+          "death": {
+            "runs": 46,
+            "balls": 38
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 48,
+        "runsConceded": 97,
+        "wickets": 1,
+        "economy": 12.13,
+        "strikeRate": 48,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 97,
+            "balls": 48,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 11,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5114,
+        "confidence": 0.6,
+        "role": "bat"
+      }
     },
     "wanindu-hasaranga": {
       "playerId": "wanindu-hasaranga",
       "name": "Wanindu Hasaranga",
       "role": "All-Rounder",
       "country": "SL",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "a97c8ec2",
+      "matchMethod": "exact_unique_name",
+      "matches": 37,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2025
+      ],
+      "sampleEvents": 886,
+      "uncertainty": 0.2518,
+      "batting": {
+        "runs": 81,
+        "legalBalls": 88,
+        "dismissals": 15,
+        "fours": 7,
+        "sixes": 1,
+        "strikeRate": 92.05,
+        "average": 5.4,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 25,
+            "balls": 35
+          },
+          "death": {
+            "runs": 56,
+            "balls": 53
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 798,
+        "runsConceded": 1119,
+        "wickets": 46,
+        "economy": 8.41,
+        "strikeRate": 17.35,
+        "phases": {
+          "powerplay": {
+            "runs": 99,
+            "balls": 60,
+            "wickets": 4
+          },
+          "middle": {
+            "runs": 855,
+            "balls": 618,
+            "wickets": 30
+          },
+          "death": {
+            "runs": 165,
+            "balls": 120,
+            "wickets": 12
+          }
+        }
+      },
+      "fielding": {
+        "catches": 5,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.3451,
+        "confidence": 0.7482,
+        "role": "ar"
+      }
     },
     "dian-forrester": {
       "playerId": "dian-forrester",
@@ -5837,8 +10642,77 @@
       "name": "Ben Stokes",
       "role": "All-Rounder",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e087956b",
+      "matchMethod": "exact_unique_name",
+      "matches": 45,
+      "seasons": [
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2023
+      ],
+      "sampleEvents": 1387,
+      "uncertainty": 0.2036,
+      "batting": {
+        "runs": 935,
+        "legalBalls": 698,
+        "dismissals": 38,
+        "fours": 81,
+        "sixes": 32,
+        "strikeRate": 133.95,
+        "average": 24.61,
+        "phases": {
+          "powerplay": {
+            "runs": 240,
+            "balls": 181
+          },
+          "middle": {
+            "runs": 488,
+            "balls": 389
+          },
+          "death": {
+            "runs": 207,
+            "balls": 128
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 689,
+        "runsConceded": 992,
+        "wickets": 28,
+        "economy": 8.64,
+        "strikeRate": 24.61,
+        "phases": {
+          "powerplay": {
+            "runs": 285,
+            "balls": 186,
+            "wickets": 8
+          },
+          "middle": {
+            "runs": 379,
+            "balls": 299,
+            "wickets": 6
+          },
+          "death": {
+            "runs": 328,
+            "balls": 204,
+            "wickets": 14
+          }
+        }
+      },
+      "fielding": {
+        "catches": 23,
+        "stumpings": 0,
+        "runOuts": 2
+      },
+      "valuation": {
+        "score": 0.4439,
+        "confidence": 0.7964,
+        "role": "ar"
+      }
     },
     "duan-jansen": {
       "playerId": "duan-jansen",
@@ -5925,8 +10799,73 @@
       "name": "Rachin Ravindra",
       "role": "All-Rounder",
       "country": "NZ",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "ba5e1069",
+      "matchMethod": "exact_unique_name",
+      "matches": 18,
+      "seasons": [
+        2024,
+        2025
+      ],
+      "sampleEvents": 299,
+      "uncertainty": 0.4088,
+      "batting": {
+        "runs": 413,
+        "legalBalls": 287,
+        "dismissals": 17,
+        "fours": 40,
+        "sixes": 16,
+        "strikeRate": 143.9,
+        "average": 24.29,
+        "phases": {
+          "powerplay": {
+            "runs": 275,
+            "balls": 200
+          },
+          "middle": {
+            "runs": 114,
+            "balls": 78
+          },
+          "death": {
+            "runs": 24,
+            "balls": 9
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 12,
+        "runsConceded": 7,
+        "wickets": 0,
+        "economy": 3.5,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 7,
+            "balls": 12,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 10,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.5149,
+        "confidence": 0.5912,
+        "role": "ar"
+      }
     },
     "rahul-tripathi": {
       "playerId": "rahul-tripathi",
@@ -5941,8 +10880,72 @@
       "name": "Shai Hope",
       "role": "Wicket-Keeper",
       "country": "WI",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "1fc6ef83",
+      "matchMethod": "exact_unique_name",
+      "matches": 9,
+      "seasons": [
+        2024
+      ],
+      "sampleEvents": 122,
+      "uncertainty": 0.5742,
+      "batting": {
+        "runs": 183,
+        "legalBalls": 122,
+        "dismissals": 8,
+        "fours": 12,
+        "sixes": 12,
+        "strikeRate": 150,
+        "average": 22.88,
+        "phases": {
+          "powerplay": {
+            "runs": 78,
+            "balls": 60
+          },
+          "middle": {
+            "runs": 94,
+            "balls": 52
+          },
+          "death": {
+            "runs": 11,
+            "balls": 10
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 6,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.5234,
+        "confidence": 0.4258,
+        "role": "wk"
+      }
     },
     "connor-esterhuizen": {
       "playerId": "connor-esterhuizen",
@@ -5950,15 +10953,79 @@
       "role": "Wicket-Keeper",
       "country": "SA",
       "status": "unknown",
-      "registryId": null
+      "registryId": "ef9acbcc"
     },
     "kusal-mendis": {
       "playerId": "kusal-mendis",
       "name": "Kusal Mendis",
       "role": "Wicket-Keeper",
       "country": "SL",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "5d1e7582",
+      "matchMethod": "exact_unique_name",
+      "matches": 1,
+      "seasons": [
+        2025
+      ],
+      "sampleEvents": 10,
+      "uncertainty": 0.9258,
+      "batting": {
+        "runs": 20,
+        "legalBalls": 10,
+        "dismissals": 1,
+        "fours": 1,
+        "sixes": 2,
+        "strikeRate": 200,
+        "average": 20,
+        "phases": {
+          "powerplay": {
+            "runs": 20,
+            "balls": 9
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 1
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 1,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5093,
+        "confidence": 0.0742,
+        "role": "wk"
+      }
     },
     "avesh-khan": {
       "playerId": "avesh-khan",
@@ -6054,8 +11121,88 @@
       "name": "Jaydev Unadkat",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "1e66c162",
+      "matchMethod": "exact_unique_name",
+      "matches": 115,
+      "seasons": [
+        2010,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2520,
+      "uncertainty": 0.1525,
+      "batting": {
+        "runs": 201,
+        "legalBalls": 169,
+        "dismissals": 16,
+        "fours": 16,
+        "sixes": 7,
+        "strikeRate": 118.93,
+        "average": 12.56,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 23,
+            "balls": 28
+          },
+          "death": {
+            "runs": 178,
+            "balls": 141
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 2351,
+        "runsConceded": 3504,
+        "wickets": 114,
+        "economy": 8.94,
+        "strikeRate": 20.62,
+        "phases": {
+          "powerplay": {
+            "runs": 1119,
+            "balls": 852,
+            "wickets": 28
+          },
+          "middle": {
+            "runs": 1171,
+            "balls": 834,
+            "wickets": 30
+          },
+          "death": {
+            "runs": 1214,
+            "balls": 665,
+            "wickets": 56
+          }
+        }
+      },
+      "fielding": {
+        "catches": 30,
+        "stumpings": 0,
+        "runOuts": 7
+      },
+      "valuation": {
+        "score": 0.4646,
+        "confidence": 0.8475,
+        "role": "bowl"
+      }
     },
     "tushar-deshpande": {
       "playerId": "tushar-deshpande",
@@ -6153,16 +11300,161 @@
       "name": "Anrich Nortje",
       "role": "Bowler",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "acdc62f5",
+      "matchMethod": "exact_unique_name",
+      "matches": 49,
+      "seasons": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 1170,
+      "uncertainty": 0.2209,
+      "batting": {
+        "runs": 49,
+        "legalBalls": 50,
+        "dismissals": 7,
+        "fours": 6,
+        "sixes": 0,
+        "strikeRate": 98,
+        "average": 7,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 49,
+            "balls": 50
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 1120,
+        "runsConceded": 1696,
+        "wickets": 61,
+        "economy": 9.09,
+        "strikeRate": 18.36,
+        "phases": {
+          "powerplay": {
+            "runs": 610,
+            "balls": 444,
+            "wickets": 22
+          },
+          "middle": {
+            "runs": 342,
+            "balls": 236,
+            "wickets": 12
+          },
+          "death": {
+            "runs": 744,
+            "balls": 440,
+            "wickets": 27
+          }
+        }
+      },
+      "fielding": {
+        "catches": 11,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.5174,
+        "confidence": 0.7791,
+        "role": "bowl"
+      }
     },
     "trent-boult": {
       "playerId": "trent-boult",
       "name": "Trent Boult",
       "role": "Bowler",
       "country": "NZ",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "a818c1be",
+      "matchMethod": "exact_unique_name",
+      "matches": 124,
+      "seasons": [
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2865,
+      "uncertainty": 0.1432,
+      "batting": {
+        "runs": 93,
+        "legalBalls": 85,
+        "dismissals": 10,
+        "fours": 5,
+        "sixes": 4,
+        "strikeRate": 109.41,
+        "average": 9.3,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 8,
+            "balls": 9
+          },
+          "death": {
+            "runs": 85,
+            "balls": 76
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 2780,
+        "runsConceded": 3935,
+        "wickets": 145,
+        "economy": 8.49,
+        "strikeRate": 19.17,
+        "phases": {
+          "powerplay": {
+            "runs": 2045,
+            "balls": 1656,
+            "wickets": 72
+          },
+          "middle": {
+            "runs": 572,
+            "balls": 378,
+            "wickets": 16
+          },
+          "death": {
+            "runs": 1318,
+            "balls": 746,
+            "wickets": 57
+          }
+        }
+      },
+      "fielding": {
+        "catches": 36,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.5457,
+        "confidence": 0.8568,
+        "role": "bowl"
+      }
     },
     "allah-ghazanfar": {
       "playerId": "allah-ghazanfar",
@@ -6269,8 +11561,82 @@
       "name": "Nitish Rana",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "fb2d1dda",
+      "matchMethod": "exact_unique_name",
+      "matches": 126,
+      "seasons": [
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 2451,
+      "uncertainty": 0.1546,
+      "batting": {
+        "runs": 3078,
+        "legalBalls": 2235,
+        "dismissals": 111,
+        "fours": 288,
+        "sixes": 151,
+        "strikeRate": 137.72,
+        "average": 27.73,
+        "phases": {
+          "powerplay": {
+            "runs": 805,
+            "balls": 664
+          },
+          "middle": {
+            "runs": 1827,
+            "balls": 1328
+          },
+          "death": {
+            "runs": 446,
+            "balls": 243
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 216,
+        "runsConceded": 325,
+        "wickets": 10,
+        "economy": 9.03,
+        "strikeRate": 21.6,
+        "phases": {
+          "powerplay": {
+            "runs": 63,
+            "balls": 37,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 235,
+            "balls": 156,
+            "wickets": 8
+          },
+          "death": {
+            "runs": 27,
+            "balls": 23,
+            "wickets": 2
+          }
+        }
+      },
+      "fielding": {
+        "catches": 29,
+        "stumpings": 0,
+        "runOuts": 2
+      },
+      "valuation": {
+        "score": 0.5565,
+        "confidence": 0.8454,
+        "role": "bat"
+      }
     },
     "mahipal-lomror": {
       "playerId": "mahipal-lomror",
@@ -6285,8 +11651,77 @@
       "name": "Shahrukh Khan",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "7dcb9bc9",
+      "matchMethod": "exact_unique_name",
+      "matches": 56,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 542,
+      "uncertainty": 0.3157,
+      "batting": {
+        "runs": 775,
+        "legalBalls": 524,
+        "dismissals": 38,
+        "fours": 49,
+        "sixes": 52,
+        "strikeRate": 147.9,
+        "average": 20.39,
+        "phases": {
+          "powerplay": {
+            "runs": 23,
+            "balls": 21
+          },
+          "middle": {
+            "runs": 354,
+            "balls": 263
+          },
+          "death": {
+            "runs": 398,
+            "balls": 240
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 18,
+        "runsConceded": 28,
+        "wickets": 1,
+        "economy": 9.33,
+        "strikeRate": 18,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 21,
+            "balls": 12,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 7,
+            "balls": 6,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 28,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.487,
+        "confidence": 0.6843,
+        "role": "bat"
+      }
     },
     "uday-saharan": {
       "playerId": "uday-saharan",
@@ -6833,8 +12268,78 @@
       "name": "Mayank Markande",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "a9fd84fb",
+      "matchMethod": "exact_unique_name",
+      "matches": 40,
+      "seasons": [
+        2018,
+        2019,
+        2021,
+        2022,
+        2023,
+        2024,
+        2026
+      ],
+      "sampleEvents": 792,
+      "uncertainty": 0.2654,
+      "batting": {
+        "runs": 48,
+        "legalBalls": 42,
+        "dismissals": 3,
+        "fours": 5,
+        "sixes": 1,
+        "strikeRate": 114.29,
+        "average": 16,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 1
+          },
+          "death": {
+            "runs": 48,
+            "balls": 41
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 750,
+        "runsConceded": 1145,
+        "wickets": 37,
+        "economy": 9.16,
+        "strikeRate": 20.27,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 968,
+            "balls": 654,
+            "wickets": 34
+          },
+          "death": {
+            "runs": 177,
+            "balls": 96,
+            "wickets": 3
+          }
+        }
+      },
+      "fielding": {
+        "catches": 9,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.448,
+        "confidence": 0.7346,
+        "role": "bowl"
+      }
     },
     "gurdeep-singh-sodhi": {
       "playerId": "gurdeep-singh-sodhi",
@@ -6858,15 +12363,80 @@
       "role": "All-Rounder",
       "country": "AUS",
       "status": "unknown",
-      "registryId": null
+      "registryId": "bc2d4f2e"
     },
     "keemo-paul": {
       "playerId": "keemo-paul",
       "name": "Keemo Paul",
       "role": "All-Rounder",
       "country": "WI",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "75224f22",
+      "matchMethod": "exact_unique_name",
+      "matches": 9,
+      "seasons": [
+        2019,
+        2020
+      ],
+      "sampleEvents": 187,
+      "uncertainty": 0.4929,
+      "batting": {
+        "runs": 18,
+        "legalBalls": 24,
+        "dismissals": 5,
+        "fours": 1,
+        "sixes": 1,
+        "strikeRate": 75,
+        "average": 3.6,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 18,
+            "balls": 24
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 163,
+        "runsConceded": 237,
+        "wickets": 9,
+        "economy": 8.72,
+        "strikeRate": 18.11,
+        "phases": {
+          "powerplay": {
+            "runs": 16,
+            "balls": 6,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 144,
+            "balls": 108,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 77,
+            "balls": 49,
+            "wickets": 4
+          }
+        }
+      },
+      "fielding": {
+        "catches": 6,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3738,
+        "confidence": 0.5071,
+        "role": "ar"
+      }
     },
     "daniel-lawrence": {
       "playerId": "daniel-lawrence",
@@ -6874,7 +12444,7 @@
       "role": "All-Rounder",
       "country": "ENG",
       "status": "unknown",
-      "registryId": null
+      "registryId": "4b685e2d"
     },
     "nikhil-chaudhary": {
       "playerId": "nikhil-chaudhary",
@@ -6897,24 +12467,220 @@
       "name": "Tom Curran",
       "role": "All-Rounder",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "e86754b2",
+      "matchMethod": "exact_unique_name",
+      "matches": 13,
+      "seasons": [
+        2018,
+        2020,
+        2021
+      ],
+      "sampleEvents": 345,
+      "uncertainty": 0.3849,
+      "batting": {
+        "runs": 127,
+        "legalBalls": 107,
+        "dismissals": 5,
+        "fours": 10,
+        "sixes": 3,
+        "strikeRate": 118.69,
+        "average": 25.4,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 58,
+            "balls": 57
+          },
+          "death": {
+            "runs": 69,
+            "balls": 50
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 238,
+        "runsConceded": 430,
+        "wickets": 13,
+        "economy": 10.84,
+        "strikeRate": 18.31,
+        "phases": {
+          "powerplay": {
+            "runs": 65,
+            "balls": 42,
+            "wickets": 1
+          },
+          "middle": {
+            "runs": 132,
+            "balls": 85,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 233,
+            "balls": 111,
+            "wickets": 7
+          }
+        }
+      },
+      "fielding": {
+        "catches": 2,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4098,
+        "confidence": 0.6151,
+        "role": "ar"
+      }
     },
     "wiaan-mulder": {
       "playerId": "wiaan-mulder",
       "name": "Wiaan Mulder",
       "role": "All-Rounder",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "c96f6ac5",
+      "matchMethod": "exact_unique_name",
+      "matches": 1,
+      "seasons": [
+        2025
+      ],
+      "sampleEvents": 17,
+      "uncertainty": 0.8827,
+      "batting": {
+        "runs": 9,
+        "legalBalls": 11,
+        "dismissals": 1,
+        "fours": 1,
+        "sixes": 0,
+        "strikeRate": 81.82,
+        "average": 9,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 2
+          },
+          "death": {
+            "runs": 9,
+            "balls": 9
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 6,
+        "runsConceded": 16,
+        "wickets": 0,
+        "economy": 16,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 16,
+            "balls": 6,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 1,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4484,
+        "confidence": 0.1173,
+        "role": "ar"
+      }
     },
     "riley-meredith": {
       "playerId": "riley-meredith",
       "name": "Riley Meredith",
       "role": "Bowler",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "64775749",
+      "matchMethod": "exact_unique_name",
+      "matches": 18,
+      "seasons": [
+        2021,
+        2022,
+        2023
+      ],
+      "sampleEvents": 391,
+      "uncertainty": 0.3647,
+      "batting": {
+        "runs": 0,
+        "legalBalls": 3,
+        "dismissals": 0,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": 0,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 3
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 388,
+        "runsConceded": 612,
+        "wickets": 19,
+        "economy": 9.46,
+        "strikeRate": 20.42,
+        "phases": {
+          "powerplay": {
+            "runs": 157,
+            "balls": 108,
+            "wickets": 2
+          },
+          "middle": {
+            "runs": 214,
+            "balls": 150,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 241,
+            "balls": 130,
+            "wickets": 12
+          }
+        }
+      },
+      "fielding": {
+        "catches": 2,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4522,
+        "confidence": 0.6353,
+        "role": "bowl"
+      }
     },
     "mahli-beardman": {
       "playerId": "mahli-beardman",
@@ -7096,8 +12862,74 @@
       "name": "Kuldeep Sen",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "2e78f685",
+      "matchMethod": "exact_unique_name",
+      "matches": 12,
+      "seasons": [
+        2022,
+        2023,
+        2024
+      ],
+      "sampleEvents": 244,
+      "uncertainty": 0.4443,
+      "batting": {
+        "runs": 0,
+        "legalBalls": 3,
+        "dismissals": 0,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": 0,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 3
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 241,
+        "runsConceded": 387,
+        "wickets": 14,
+        "economy": 9.63,
+        "strikeRate": 17.21,
+        "phases": {
+          "powerplay": {
+            "runs": 61,
+            "balls": 42,
+            "wickets": 2
+          },
+          "middle": {
+            "runs": 190,
+            "balls": 138,
+            "wickets": 8
+          },
+          "death": {
+            "runs": 136,
+            "balls": 61,
+            "wickets": 4
+          }
+        }
+      },
+      "fielding": {
+        "catches": 4,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4842,
+        "confidence": 0.5557,
+        "role": "bowl"
+      }
     },
     "shamar-joseph": {
       "playerId": "shamar-joseph",
@@ -7144,8 +12976,75 @@
       "name": "Abhinav Manohar",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "0890552f",
+      "matchMethod": "exact_unique_name",
+      "matches": 24,
+      "seasons": [
+        2022,
+        2023,
+        2024,
+        2025
+      ],
+      "sampleEvents": 235,
+      "uncertainty": 0.451,
+      "batting": {
+        "runs": 292,
+        "legalBalls": 235,
+        "dismissals": 19,
+        "fours": 23,
+        "sixes": 14,
+        "strikeRate": 124.26,
+        "average": 15.37,
+        "phases": {
+          "powerplay": {
+            "runs": 12,
+            "balls": 18
+          },
+          "middle": {
+            "runs": 132,
+            "balls": 123
+          },
+          "death": {
+            "runs": 148,
+            "balls": 94
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 17,
+        "stumpings": 0,
+        "runOuts": 2
+      },
+      "valuation": {
+        "score": 0.3815,
+        "confidence": 0.549,
+        "role": "bat"
+      }
     },
     "vihaan-malhotra": {
       "playerId": "vihaan-malhotra",
@@ -7430,7 +13329,7 @@
       "role": "All-Rounder",
       "country": "IND",
       "status": "unknown",
-      "registryId": null
+      "registryId": "5f06c5a8"
     },
     "harvik-desai": {
       "playerId": "harvik-desai",
@@ -7517,16 +13416,161 @@
       "name": "Chetan Sakariya",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "2cdce1be",
+      "matchMethod": "exact_unique_name",
+      "matches": 20,
+      "seasons": [
+        2021,
+        2022,
+        2023,
+        2025
+      ],
+      "sampleEvents": 475,
+      "uncertainty": 0.3349,
+      "batting": {
+        "runs": 20,
+        "legalBalls": 31,
+        "dismissals": 6,
+        "fours": 3,
+        "sixes": 0,
+        "strikeRate": 64.52,
+        "average": 3.33,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 1,
+            "balls": 4
+          },
+          "death": {
+            "runs": 19,
+            "balls": 27
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 444,
+        "runsConceded": 638,
+        "wickets": 20,
+        "economy": 8.62,
+        "strikeRate": 22.2,
+        "phases": {
+          "powerplay": {
+            "runs": 224,
+            "balls": 198,
+            "wickets": 6
+          },
+          "middle": {
+            "runs": 179,
+            "balls": 120,
+            "wickets": 6
+          },
+          "death": {
+            "runs": 235,
+            "balls": 126,
+            "wickets": 8
+          }
+        }
+      },
+      "fielding": {
+        "catches": 6,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4798,
+        "confidence": 0.6651,
+        "role": "bowl"
+      }
     },
     "ishant-sharma": {
       "playerId": "ishant-sharma",
       "name": "Ishant Sharma",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "5bb1a1c4",
+      "matchMethod": "exact_unique_name",
+      "matches": 117,
+      "seasons": [
+        2008,
+        2009,
+        2010,
+        2011,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2019,
+        2020,
+        2021,
+        2023,
+        2024,
+        2025
+      ],
+      "sampleEvents": 2488,
+      "uncertainty": 0.1535,
+      "batting": {
+        "runs": 57,
+        "legalBalls": 69,
+        "dismissals": 6,
+        "fours": 4,
+        "sixes": 2,
+        "strikeRate": 82.61,
+        "average": 9.5,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 12,
+            "balls": 14
+          },
+          "death": {
+            "runs": 45,
+            "balls": 55
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 2419,
+        "runsConceded": 3377,
+        "wickets": 96,
+        "economy": 8.38,
+        "strikeRate": 25.2,
+        "phases": {
+          "powerplay": {
+            "runs": 1885,
+            "balls": 1521,
+            "wickets": 57
+          },
+          "middle": {
+            "runs": 643,
+            "balls": 432,
+            "wickets": 17
+          },
+          "death": {
+            "runs": 849,
+            "balls": 466,
+            "wickets": 22
+          }
+        }
+      },
+      "fielding": {
+        "catches": 20,
+        "stumpings": 0,
+        "runOuts": 3
+      },
+      "valuation": {
+        "score": 0.4312,
+        "confidence": 0.8465,
+        "role": "bowl"
+      }
     },
     "vivek-shelar": {
       "playerId": "vivek-shelar",
@@ -7768,15 +13812,82 @@
       "role": "All-Rounder",
       "country": "SA",
       "status": "unknown",
-      "registryId": null
+      "registryId": "201facae"
     },
     "daniel-sams": {
       "playerId": "daniel-sams",
       "name": "Daniel Sams",
       "role": "All-Rounder",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "caf69bf7",
+      "matchMethod": "exact_unique_name",
+      "matches": 17,
+      "seasons": [
+        2020,
+        2021,
+        2022,
+        2023
+      ],
+      "sampleEvents": 404,
+      "uncertainty": 0.3596,
+      "batting": {
+        "runs": 44,
+        "legalBalls": 44,
+        "dismissals": 9,
+        "fours": 1,
+        "sixes": 3,
+        "strikeRate": 100,
+        "average": 4.89,
+        "phases": {
+          "powerplay": {
+            "runs": 1,
+            "balls": 6
+          },
+          "middle": {
+            "runs": 16,
+            "balls": 14
+          },
+          "death": {
+            "runs": 27,
+            "balls": 24
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 360,
+        "runsConceded": 523,
+        "wickets": 14,
+        "economy": 8.72,
+        "strikeRate": 25.71,
+        "phases": {
+          "powerplay": {
+            "runs": 209,
+            "balls": 180,
+            "wickets": 8
+          },
+          "middle": {
+            "runs": 163,
+            "balls": 114,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 151,
+            "balls": 66,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 11,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3103,
+        "confidence": 0.6404,
+        "role": "ar"
+      }
     },
     "roston-chase": {
       "playerId": "roston-chase",
@@ -7784,15 +13895,81 @@
       "role": "All-Rounder",
       "country": "WI",
       "status": "unknown",
-      "registryId": null
+      "registryId": "3feda4fa"
     },
     "david-wiese": {
       "playerId": "david-wiese",
       "name": "David Wiese",
       "role": "All-Rounder",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "aa8d28ae",
+      "matchMethod": "exact_unique_name",
+      "matches": 19,
+      "seasons": [
+        2015,
+        2016,
+        2023
+      ],
+      "sampleEvents": 397,
+      "uncertainty": 0.3623,
+      "batting": {
+        "runs": 148,
+        "legalBalls": 101,
+        "dismissals": 5,
+        "fours": 12,
+        "sixes": 7,
+        "strikeRate": 146.53,
+        "average": 29.6,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 23,
+            "balls": 24
+          },
+          "death": {
+            "runs": 125,
+            "balls": 77
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 296,
+        "runsConceded": 440,
+        "wickets": 16,
+        "economy": 8.92,
+        "strikeRate": 18.5,
+        "phases": {
+          "powerplay": {
+            "runs": 85,
+            "balls": 72,
+            "wickets": 6
+          },
+          "middle": {
+            "runs": 250,
+            "balls": 162,
+            "wickets": 3
+          },
+          "death": {
+            "runs": 105,
+            "balls": 62,
+            "wickets": 7
+          }
+        }
+      },
+      "fielding": {
+        "catches": 9,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5051,
+        "confidence": 0.6377,
+        "role": "ar"
+      }
     },
     "mohammad-nabi": {
       "playerId": "mohammad-nabi",
@@ -7884,8 +14061,72 @@
       "name": "Blessing Muzarabani",
       "role": "Bowler",
       "country": "ZIM",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "449f4e3c",
+      "matchMethod": "exact_unique_name",
+      "matches": 2,
+      "seasons": [
+        2026
+      ],
+      "sampleEvents": 42,
+      "uncertainty": 0.767,
+      "batting": {
+        "runs": 0,
+        "legalBalls": 0,
+        "dismissals": 0,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": null,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 42,
+        "runsConceded": 75,
+        "wickets": 4,
+        "economy": 10.71,
+        "strikeRate": 10.5,
+        "phases": {
+          "powerplay": {
+            "runs": 40,
+            "balls": 18,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 10,
+            "balls": 12,
+            "wickets": 2
+          },
+          "death": {
+            "runs": 25,
+            "balls": 12,
+            "wickets": 2
+          }
+        }
+      },
+      "fielding": {
+        "catches": 0,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.5186,
+        "confidence": 0.233,
+        "role": "bowl"
+      }
     },
     "william-orourke": {
       "playerId": "william-orourke",
@@ -7900,16 +14141,158 @@
       "name": "Gerald Coetzee",
       "role": "Bowler",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "3204c99f",
+      "matchMethod": "exact_unique_name",
+      "matches": 14,
+      "seasons": [
+        2024,
+        2025
+      ],
+      "sampleEvents": 306,
+      "uncertainty": 0.4049,
+      "batting": {
+        "runs": 31,
+        "legalBalls": 33,
+        "dismissals": 6,
+        "fours": 2,
+        "sixes": 2,
+        "strikeRate": 93.94,
+        "average": 5.17,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 8,
+            "balls": 9
+          },
+          "death": {
+            "runs": 23,
+            "balls": 24
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 273,
+        "runsConceded": 472,
+        "wickets": 15,
+        "economy": 10.37,
+        "strikeRate": 18.2,
+        "phases": {
+          "powerplay": {
+            "runs": 119,
+            "balls": 66,
+            "wickets": 3
+          },
+          "middle": {
+            "runs": 177,
+            "balls": 108,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 176,
+            "balls": 99,
+            "wickets": 7
+          }
+        }
+      },
+      "fielding": {
+        "catches": 4,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4234,
+        "confidence": 0.5951,
+        "role": "bowl"
+      }
     },
     "umesh-yadav": {
       "playerId": "umesh-yadav",
       "name": "Umesh Yadav",
       "role": "Bowler",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "cc1e8c68",
+      "matchMethod": "exact_unique_name",
+      "matches": 147,
+      "seasons": [
+        2010,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2019,
+        2020,
+        2022,
+        2023,
+        2024
+      ],
+      "sampleEvents": 3251,
+      "uncertainty": 0.1346,
+      "batting": {
+        "runs": 208,
+        "legalBalls": 201,
+        "dismissals": 21,
+        "fours": 16,
+        "sixes": 9,
+        "strikeRate": 103.48,
+        "average": 9.9,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 3,
+            "balls": 13
+          },
+          "death": {
+            "runs": 205,
+            "balls": 188
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 3050,
+        "runsConceded": 4317,
+        "wickets": 144,
+        "economy": 8.49,
+        "strikeRate": 21.18,
+        "phases": {
+          "powerplay": {
+            "runs": 1854,
+            "balls": 1446,
+            "wickets": 58
+          },
+          "middle": {
+            "runs": 1178,
+            "balls": 872,
+            "wickets": 34
+          },
+          "death": {
+            "runs": 1285,
+            "balls": 732,
+            "wickets": 52
+          }
+        }
+      },
+      "fielding": {
+        "catches": 38,
+        "stumpings": 0,
+        "runOuts": 4
+      },
+      "valuation": {
+        "score": 0.492,
+        "confidence": 0.8654,
+        "role": "bowl"
+      }
     },
     "fazalhaq-farooqi": {
       "playerId": "fazalhaq-farooqi",
@@ -7998,16 +14381,156 @@
       "name": "Adam Milne",
       "role": "Bowler",
       "country": "NZ",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "350bb1b1",
+      "matchMethod": "exact_unique_name",
+      "matches": 11,
+      "seasons": [
+        2016,
+        2017,
+        2021,
+        2022,
+        2026
+      ],
+      "sampleEvents": 258,
+      "uncertainty": 0.4344,
+      "batting": {
+        "runs": 25,
+        "legalBalls": 31,
+        "dismissals": 4,
+        "fours": 0,
+        "sixes": 1,
+        "strikeRate": 80.65,
+        "average": 6.25,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 6,
+            "balls": 9
+          },
+          "death": {
+            "runs": 19,
+            "balls": 22
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 227,
+        "runsConceded": 368,
+        "wickets": 7,
+        "economy": 9.73,
+        "strikeRate": 32.43,
+        "phases": {
+          "powerplay": {
+            "runs": 175,
+            "balls": 108,
+            "wickets": 2
+          },
+          "middle": {
+            "runs": 85,
+            "balls": 54,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 108,
+            "balls": 65,
+            "wickets": 4
+          }
+        }
+      },
+      "fielding": {
+        "catches": 7,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3278,
+        "confidence": 0.5656,
+        "role": "bowl"
+      }
     },
     "manan-vohra": {
       "playerId": "manan-vohra",
       "name": "Manan Vohra",
       "role": "Batsman",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "c03e2850",
+      "matchMethod": "exact_unique_name",
+      "matches": 53,
+      "seasons": [
+        2013,
+        2014,
+        2015,
+        2016,
+        2017,
+        2018,
+        2021,
+        2022,
+        2023
+      ],
+      "sampleEvents": 829,
+      "uncertainty": 0.2598,
+      "batting": {
+        "runs": 1083,
+        "legalBalls": 829,
+        "dismissals": 49,
+        "fours": 104,
+        "sixes": 43,
+        "strikeRate": 130.64,
+        "average": 22.1,
+        "phases": {
+          "powerplay": {
+            "runs": 691,
+            "balls": 540
+          },
+          "middle": {
+            "runs": 330,
+            "balls": 261
+          },
+          "death": {
+            "runs": 62,
+            "balls": 28
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 0,
+        "runsConceded": 0,
+        "wickets": 0,
+        "economy": null,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 13,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.4562,
+        "confidence": 0.7402,
+        "role": "bat"
+      }
     },
     "paul-walter": {
       "playerId": "paul-walter",
@@ -8460,8 +14983,72 @@
       "name": "Chris Green",
       "role": "All-Rounder",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "19b9f399",
+      "matchMethod": "exact_unique_name",
+      "matches": 2,
+      "seasons": [
+        2020
+      ],
+      "sampleEvents": 17,
+      "uncertainty": 0.8827,
+      "batting": {
+        "runs": 0,
+        "legalBalls": 0,
+        "dismissals": 0,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": null,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 17,
+        "runsConceded": 24,
+        "wickets": 0,
+        "economy": 8.47,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 16,
+            "balls": 12,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 8,
+            "balls": 5,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 1,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4734,
+        "confidence": 0.1173,
+        "role": "ar"
+      }
     },
     "zak-foulkes": {
       "playerId": "zak-foulkes",
@@ -8477,7 +15064,7 @@
       "role": "All-Rounder",
       "country": "SA",
       "status": "unknown",
-      "registryId": null
+      "registryId": "91cd48e0"
     },
     "dunith-wellalage": {
       "playerId": "dunith-wellalage",
@@ -8493,15 +15080,80 @@
       "role": "All-Rounder",
       "country": "SA",
       "status": "unknown",
-      "registryId": null
+      "registryId": "28d6c44d"
     },
     "billy-stanlake": {
       "playerId": "billy-stanlake",
       "name": "Billy Stanlake",
       "role": "Bowler",
       "country": "AUS",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "6834d1f2",
+      "matchMethod": "exact_unique_name",
+      "matches": 6,
+      "seasons": [
+        2017,
+        2018
+      ],
+      "sampleEvents": 146,
+      "uncertainty": 0.5397,
+      "batting": {
+        "runs": 5,
+        "legalBalls": 2,
+        "dismissals": 0,
+        "fours": 1,
+        "sixes": 0,
+        "strikeRate": 250,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 5,
+            "balls": 2
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 144,
+        "runsConceded": 200,
+        "wickets": 7,
+        "economy": 8.33,
+        "strikeRate": 20.57,
+        "phases": {
+          "powerplay": {
+            "runs": 111,
+            "balls": 84,
+            "wickets": 2
+          },
+          "middle": {
+            "runs": 78,
+            "balls": 54,
+            "wickets": 5
+          },
+          "death": {
+            "runs": 11,
+            "balls": 6,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 1,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.523,
+        "confidence": 0.4603,
+        "role": "bowl"
+      }
     },
     "lizaad-williams": {
       "playerId": "lizaad-williams",
@@ -8516,16 +15168,148 @@
       "name": "Dushmantha Chameera",
       "role": "Bowler",
       "country": "SL",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "327b58d3",
+      "matchMethod": "exact_unique_name",
+      "matches": 20,
+      "seasons": [
+        2022,
+        2024,
+        2025,
+        2026
+      ],
+      "sampleEvents": 441,
+      "uncertainty": 0.3461,
+      "batting": {
+        "runs": 53,
+        "legalBalls": 45,
+        "dismissals": 4,
+        "fours": 3,
+        "sixes": 3,
+        "strikeRate": 117.78,
+        "average": 13.25,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 1,
+            "balls": 1
+          },
+          "death": {
+            "runs": 52,
+            "balls": 44
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 396,
+        "runsConceded": 648,
+        "wickets": 13,
+        "economy": 9.82,
+        "strikeRate": 30.46,
+        "phases": {
+          "powerplay": {
+            "runs": 324,
+            "balls": 204,
+            "wickets": 7
+          },
+          "middle": {
+            "runs": 127,
+            "balls": 90,
+            "wickets": 1
+          },
+          "death": {
+            "runs": 197,
+            "balls": 102,
+            "wickets": 5
+          }
+        }
+      },
+      "fielding": {
+        "catches": 3,
+        "stumpings": 0,
+        "runOuts": 1
+      },
+      "valuation": {
+        "score": 0.2972,
+        "confidence": 0.6539,
+        "role": "bowl"
+      }
     },
     "kwena-maphaka": {
       "playerId": "kwena-maphaka",
       "name": "Kwena Maphaka",
       "role": "Bowler",
       "country": "SA",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "107c26fb",
+      "matchMethod": "exact_unique_name",
+      "matches": 4,
+      "seasons": [
+        2024,
+        2025
+      ],
+      "sampleEvents": 68,
+      "uncertainty": 0.6847,
+      "batting": {
+        "runs": 8,
+        "legalBalls": 2,
+        "dismissals": 0,
+        "fours": 2,
+        "sixes": 0,
+        "strikeRate": 400,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 8,
+            "balls": 2
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 66,
+        "runsConceded": 143,
+        "wickets": 2,
+        "economy": 13,
+        "strikeRate": 33,
+        "phases": {
+          "powerplay": {
+            "runs": 78,
+            "balls": 42,
+            "wickets": 2
+          },
+          "middle": {
+            "runs": 31,
+            "balls": 12,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 34,
+            "balls": 12,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 2,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.373,
+        "confidence": 0.3153,
+        "role": "bowl"
+      }
     },
     "matthew-fisher": {
       "playerId": "matthew-fisher",
@@ -8732,8 +15516,73 @@
       "name": "Richard Gleeson",
       "role": "Bowler",
       "country": "ENG",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "402f8494",
+      "matchMethod": "exact_unique_name",
+      "matches": 3,
+      "seasons": [
+        2024,
+        2025
+      ],
+      "sampleEvents": 70,
+      "uncertainty": 0.6794,
+      "batting": {
+        "runs": 2,
+        "legalBalls": 2,
+        "dismissals": 0,
+        "fours": 0,
+        "sixes": 0,
+        "strikeRate": 100,
+        "average": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0
+          },
+          "middle": {
+            "runs": 0,
+            "balls": 0
+          },
+          "death": {
+            "runs": 2,
+            "balls": 2
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 68,
+        "runsConceded": 110,
+        "wickets": 2,
+        "economy": 9.71,
+        "strikeRate": 34,
+        "phases": {
+          "powerplay": {
+            "runs": 40,
+            "balls": 24,
+            "wickets": 1
+          },
+          "middle": {
+            "runs": 21,
+            "balls": 18,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 49,
+            "balls": 26,
+            "wickets": 1
+          }
+        }
+      },
+      "fielding": {
+        "catches": 0,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.4049,
+        "confidence": 0.3206,
+        "role": "bowl"
+      }
     },
     "reece-topley": {
       "playerId": "reece-topley",
@@ -8765,7 +15614,7 @@
       "role": "Bowler",
       "country": "WI",
       "status": "unknown",
-      "registryId": null
+      "registryId": "ded9ff1e"
     },
     "anmol-sharma": {
       "playerId": "anmol-sharma",
@@ -9039,76 +15888,8 @@
       "name": "Lalit Yadav",
       "role": "Bowler",
       "country": "IND",
-      "status": "verified_raw_evidence",
-      "registryId": "ad427b5c",
-      "matchMethod": "exact_unique_name",
-      "matches": 28,
-      "seasons": [
-        2020,
-        2021,
-        2022,
-        2023,
-        2024
-      ],
-      "sampleEvents": 578,
-      "uncertainty": 0.3067,
-      "batting": {
-        "runs": 305,
-        "legalBalls": 290,
-        "dismissals": 16,
-        "fours": 27,
-        "sixes": 7,
-        "strikeRate": 105.17,
-        "average": 19.06,
-        "phases": {
-          "powerplay": {
-            "runs": 25,
-            "balls": 32
-          },
-          "middle": {
-            "runs": 186,
-            "balls": 178
-          },
-          "death": {
-            "runs": 94,
-            "balls": 80
-          }
-        }
-      },
-      "bowling": {
-        "legalBalls": 288,
-        "runsConceded": 425,
-        "wickets": 10,
-        "economy": 8.85,
-        "strikeRate": 28.8,
-        "phases": {
-          "powerplay": {
-            "runs": 153,
-            "balls": 96,
-            "wickets": 2
-          },
-          "middle": {
-            "runs": 226,
-            "balls": 168,
-            "wickets": 7
-          },
-          "death": {
-            "runs": 46,
-            "balls": 24,
-            "wickets": 1
-          }
-        }
-      },
-      "fielding": {
-        "catches": 19,
-        "stumpings": 0,
-        "runOuts": 2
-      },
-      "valuation": {
-        "score": 0.3189,
-        "confidence": 0.6933,
-        "role": "bowl"
-      }
+      "status": "unknown",
+      "registryId": null
     },
     "divansh-rawat": {
       "playerId": "divansh-rawat",
@@ -9132,7 +15913,7 @@
       "role": "Batsman",
       "country": "IND",
       "status": "unknown",
-      "registryId": null
+      "registryId": "62788a13"
     },
     "sumeir-zaveri": {
       "playerId": "sumeir-zaveri",
@@ -9259,8 +16040,73 @@
       "name": "Aman Khan",
       "role": "All-Rounder",
       "country": "IND",
-      "status": "unknown",
-      "registryId": null
+      "status": "verified_raw_evidence",
+      "registryId": "378daa89",
+      "matchMethod": "exact_unique_name",
+      "matches": 11,
+      "seasons": [
+        2022,
+        2023
+      ],
+      "sampleEvents": 110,
+      "uncertainty": 0.5941,
+      "batting": {
+        "runs": 115,
+        "legalBalls": 104,
+        "dismissals": 9,
+        "fours": 8,
+        "sixes": 6,
+        "strikeRate": 110.58,
+        "average": 12.78,
+        "phases": {
+          "powerplay": {
+            "runs": 4,
+            "balls": 5
+          },
+          "middle": {
+            "runs": 52,
+            "balls": 58
+          },
+          "death": {
+            "runs": 59,
+            "balls": 41
+          }
+        }
+      },
+      "bowling": {
+        "legalBalls": 6,
+        "runsConceded": 13,
+        "wickets": 0,
+        "economy": 13,
+        "strikeRate": null,
+        "phases": {
+          "powerplay": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          },
+          "middle": {
+            "runs": 13,
+            "balls": 6,
+            "wickets": 0
+          },
+          "death": {
+            "runs": 0,
+            "balls": 0,
+            "wickets": 0
+          }
+        }
+      },
+      "fielding": {
+        "catches": 9,
+        "stumpings": 0,
+        "runOuts": 0
+      },
+      "valuation": {
+        "score": 0.3479,
+        "confidence": 0.4059,
+        "role": "ar"
+      }
     },
     "yuvraj-chaudhary": {
       "playerId": "yuvraj-chaudhary",
@@ -9452,7 +16298,7 @@
       "role": "All-Rounder",
       "country": "IND",
       "status": "unknown",
-      "registryId": null
+      "registryId": "5e941faa"
     },
     "aryan-pandey": {
       "playerId": "aryan-pandey",

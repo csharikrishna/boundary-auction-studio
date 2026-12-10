@@ -37,7 +37,7 @@ function parseCsvLine(line) {
 }
 
 /** Parses Cricsheet people.csv rows into a conservative registry index. */
-export function parseCricsheetPeopleCsv(csvText) {
+export function parseCricsheetPeopleCsv(csvText, namesCsvText = "") {
   const lines = String(csvText || "")
     .split(/\r?\n/)
     .filter((l) => l.trim().length > 0);
@@ -68,6 +68,23 @@ export function parseCricsheetPeopleCsv(csvText) {
       const list = byExactName.get(key) || [];
       list.push(entry);
       byExactName.set(key, list);
+    }
+  }
+  // Official alternate names are not unique. Merge all candidate identifiers
+  // rather than letting an alternate spelling override a conflicting name.
+  if (namesCsvText.trim()) {
+    const variants = namesCsvText.split(/\r?\n/).filter(l => l.trim());
+    const fields = parseCsvLine(variants[0]).map(h => h.trim().toLowerCase());
+    const idColumn = fields.indexOf("identifier"), nameColumn = fields.indexOf("name");
+    if (idColumn < 0 || nameColumn < 0) throw new Error("Cricsheet names CSV missing identifier/name columns.");
+    for (const line of variants.slice(1)) {
+      const cols = parseCsvLine(line);
+      const entry = byId.get((cols[idColumn] || "").trim());
+      const key = normalizeName(cols[nameColumn]);
+      if (!entry || !key) continue;
+      const candidates = byExactName.get(key) || [];
+      if (!candidates.some(c => c.identifier === entry.identifier)) candidates.push(entry);
+      byExactName.set(key, candidates);
     }
   }
   return { byId, byExactName, rowCount: lines.length - 1 };
@@ -105,6 +122,21 @@ export function matchPlayersToRegistry(players, registry, reviewedAliases = {}) 
       });
     } else {
       unmatched.push({ playerId: player.id, name: player.name, reason: "no_exact_registry_match" });
+    }
+  }
+  // A stable identity may not supply independent evidence for two catalogue
+  // entries. Do not silently pick the first or duplicate statistics.
+  const owners = new Map();
+  for (const [playerId, record] of matched) {
+    const ids = owners.get(record.registryId) || [];
+    ids.push(playerId);
+    owners.set(record.registryId, ids);
+  }
+  for (const [registryId, ids] of owners) {
+    if (ids.length < 2) continue;
+    for (const playerId of ids) {
+      matched.delete(playerId);
+      ambiguous.push({playerId,name:players.find(p=>p.id===playerId)?.name,candidateIds:[registryId],reason:"registry_id_shared_by_catalogue_entries"});
     }
   }
   return { matched, ambiguous, unmatched };
@@ -375,6 +407,7 @@ export function computeRoleValuation(record) {
 
 /** Validates temporal holdout without future-data leakage (trains <= trainMaxSeason, evaluates on testSeason). */
 export function evaluateTemporalHoldout({ matches, registry, players, aliases = {}, trainMaxSeason, testSeason }) {
+  if (!Number.isInteger(trainMaxSeason) || !Number.isInteger(testSeason) || testSeason <= trainMaxSeason) throw new Error("Holdout season must follow training cutoff");
   const trainAgg = aggregateCricsheetMatches(matches, { maxSeason: trainMaxSeason });
   const testMatches = matches.filter((m) => extractSeasonYear(m) === testSeason);
   const testAgg = aggregateCricsheetMatches(testMatches, { maxSeason: testSeason });
@@ -434,7 +467,7 @@ export function buildEvidenceReport({ snapshot, snapshotRaw, registry, aliases =
   for (const player of players) {
     const m = resolved.matched.get(player.id);
     const agg = m && matchAggregation ? matchAggregation.statsByRegistryId.get(m.registryId) : null;
-    if (!m || !agg) {
+    if (!m || !agg || agg.batting.legalBalls + agg.bowling.legalBalls < 1) {
       records[player.id] = {
         playerId: player.id,
         name: player.name,
@@ -489,7 +522,7 @@ export function buildEvidenceReport({ snapshot, snapshotRaw, registry, aliases =
     provenance: {
       catalogSource: snapshot.source || "data/auction-snapshot.json",
       catalogSha256: sha256Text(snapshotRaw),
-      evidenceLicense: registry ? "Cricsheet Open Data (CC BY 4.0)" : "Score-free structural catalog only",
+      evidenceLicense: registry ? "Cricsheet Open Data (ODC-By 1.0)" : "Score-free structural catalog only",
       cutoffMaxSeason: maxSeason,
       seasonsCovered: matchAggregation?.seasonsProcessed ?? [],
       includedMatches: matchAggregation?.includedMatches ?? 0,

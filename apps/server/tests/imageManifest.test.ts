@@ -1,11 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import {
   applyCustomImageUrl,
   applyImageReviewAction,
   detectImageFormat,
   normalizePlayerLookupKey,
   resolveCompactPlayerImage,
+  computeManifestTotals,
+  saveImageManifestIfChanged,
   type PlayerImageManifest,
 } from "../src/media/imageManifest.js";
 
@@ -136,4 +141,21 @@ test("resolveCompactPlayerImage resolves by exact playerId and normalized displa
   assert.equal(bySlugAlias?.url, "/player-images/mohammad-siraj/custom-abc123.webp");
   const byNameOnly = resolveCompactPlayerImage(manifest, "unknown-id", "Pat Cummins");
   assert.equal(byNameOnly?.url, "/player-images/pat-cummins/01-aaa.jpg");
+});
+
+test("unchanged startup overrides do not rewrite the tracked image manifest",async()=>{
+  const dir=await mkdtemp(path.join(tmpdir(),"boundary-manifest-"));
+  try {
+    const file=path.join(dir,"index.json");
+    const original=sampleManifest();
+    original.totals=computeManifestTotals(original.players);
+    const raw=JSON.stringify(original);
+    await writeFile(file,raw);
+    assert.equal(await saveImageManifestIfChanged(file,original,structuredClone(original)),false);
+    assert.equal(await readFile(file,"utf8"),raw);
+    const next=structuredClone(original);
+    next.players["pat-cummins"].playerName="Patrick Cummins";
+    assert.equal(await saveImageManifestIfChanged(file,original,next),true);
+    assert.equal(JSON.parse(await readFile(file,"utf8")).players["pat-cummins"].playerName,"Patrick Cummins");
+  } finally {await rm(dir,{recursive:true,force:true});}
 });

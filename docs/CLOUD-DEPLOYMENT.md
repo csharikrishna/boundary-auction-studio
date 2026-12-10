@@ -75,3 +75,5 @@ trade persistence, physical-device or hosted capacity claims follow from this
 non-durable smoke. If a mutation response is lost, the tool stops without retry.
 Use a separate authorized staging exercise for durable transactions and restart
 recovery. No production smoke is run automatically by CI.
+
+PR #21 changes the evidence default and AI policy implementation. Before rolling out, stop admitting new rooms and drain existing active auctions; do not run mixed backend revisions while admitting rooms. The previous evidence artifact is retained for compatible snapshot recovery, not a guarantee that old policy implementations or old catalogue versions remain executable. Verify `npm run verify:evidence` and hosted artifact digest after deployment.

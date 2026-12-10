@@ -257,3 +257,15 @@ test("aggregation excludes non-IPL matches, duplicates, super overs, penalty run
   assert.equal(jb.bowling.wickets, 1);
   assert.equal(jb.fielding.catches, 1); // caught and bowled with empty fielders credits bowler
 });
+
+test("official name variants preserve ambiguity and prevent duplicate registry assignments",()=>{
+  const registry=parseCricsheetPeopleCsv("identifier,name,unique_name\nr1,A Player,A Player\nr2,B Player,B Player","identifier,name\nr1,Full Name\nr1,Full Name\nr2,Shared Name\nr1,Shared Name\nr3,Missing Registry\n");
+  const resolved=matchPlayersToRegistry([{id:"one",name:"Full Name"},{id:"two",name:"Shared Name"},{id:"three",name:"Missing Registry"}],registry);
+  assert.equal(resolved.matched.get("one")?.registryId,"r1");
+  assert.equal(resolved.ambiguous.length,1);
+  assert.equal(resolved.unmatched.length,1);
+  const duplicate=matchPlayersToRegistry([{id:"one",name:"Full Name"},{id:"two",name:"A Player"}],registry);
+  assert.equal(duplicate.matched.size,0);
+  assert.equal(duplicate.ambiguous.length,2);
+  assert.throws(()=>evaluateTemporalHoldout({trainMaxSeason:2025,testSeason:2025}),/must follow/);
+});

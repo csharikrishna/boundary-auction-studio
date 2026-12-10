@@ -14,6 +14,7 @@ function argVal(name) {
 
 const snapshotPath = path.resolve(argVal("--snapshot") || "data/auction-snapshot.json");
 const peoplePath = argVal("--people-csv");
+const namesPath = argVal("--names-csv");
 const aliasesPath = argVal("--aliases-json");
 const cricsheetDir = argVal("--cricsheet-dir");
 const outPath = argVal("--out");
@@ -23,7 +24,10 @@ const maxSeason = maxSeasonRaw ? Number(maxSeasonRaw) : null;
 const snapshotRaw = readFileSync(snapshotPath, "utf8");
 const snapshot = JSON.parse(snapshotRaw);
 const peopleRaw = peoplePath ? readFileSync(path.resolve(peoplePath), "utf8") : "";
-const registry = peoplePath ? parseCricsheetPeopleCsv(peopleRaw) : null;
+if (namesPath && !peoplePath) throw new Error("--names-csv requires --people-csv");
+if (maxSeasonRaw && (!Number.isInteger(maxSeason) || maxSeason < 1900)) throw new Error("Invalid --max-season");
+const namesRaw = namesPath ? readFileSync(path.resolve(namesPath), "utf8") : "";
+const registry = peoplePath ? parseCricsheetPeopleCsv(peopleRaw, namesRaw) : null;
 const aliasesRaw = aliasesPath ? readFileSync(path.resolve(aliasesPath), "utf8") : "";
 const aliases = aliasesPath ? JSON.parse(aliasesRaw) : {};
 
@@ -44,6 +48,7 @@ const report = buildEvidenceReport({
   maxSeason,
 });
 if (peoplePath) report.provenance.peopleCsvSha256 = sha256Text(peopleRaw);
+if (namesPath) report.provenance.namesCsvSha256 = sha256Text(namesRaw);
 if (aliasesPath) report.provenance.aliasesSha256 = sha256Text(aliasesRaw);
 
 if (outPath) {

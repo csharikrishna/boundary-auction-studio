@@ -1,7 +1,7 @@
 import type { Player, Purchase, RoomState } from "../../types.js";
 import { normalizeRole } from "../ranking.js";
 import { computeNextBidLakh } from "../rules.js";
-import { getDefaultEvidenceProvider } from "./playerEvidence.js";
+import { resolveRoomEvidenceProvider } from "./playerEvidence.js";
 import {
   CURRENT_POLICY_VERSION,
   createPolicy,
@@ -210,7 +210,7 @@ export function observeIpl(
     rivals,
     totalContenders: state.teams.length,
     poolSummary: summary,
-    evidenceProvider: opts?.evidenceProvider ?? getDefaultEvidenceProvider(),
+    evidenceProvider: opts?.evidenceProvider ?? resolveRoomEvidenceProvider(state.evidenceVersion),
   };
 }
 
