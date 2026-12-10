@@ -9,8 +9,9 @@ A real-time multiplayer IPL-style cricket franchise auction web application buil
 - **Next.js 16.5.0 + React 19** broadcast war room with IPL Royal Blue Light Theme (default) + Obsidian Dark Mode, Desktop 360° Orbital Franchise Ring (`>=1024px`), and Mobile Stage-First Arena (`<1024px`).
 - **Node.js 22+ / Express 5 / Socket.IO 4.8.4** with compact ~320-byte `room:bid_tick` delta sync, live host-editable bid timers (5s–60s), and adaptive AI franchise rivals.
 - **Open Player Trade Desk:** Franchises can list signed players mid-auction, edit asking prices live, negotiate offers/counters, and settle atomic cash flows. Direct player-for-player swaps may include cash.
-- **Adaptive AI Rivals:** Private seeded policies, difficulty tiers, budget and portfolio planning; local TypeScript inference with no external AI API. Verified player-performance rankings are still pending.
-- **Optional Voice:** Card-free P2P WebRTC with public STUN and explicit microphone consent; no audio relay through Render. Restricted networks may fail without TURN.
+- **Adaptive AI Rivals:** Private seeded policies, difficulty tiers, constrained portfolio planning, and offline-derived Cricsheet IPL historical evidence (`181/466` verified players across 2008–2026 under `ODC-By 1.0`) with zero external AI APIs.
+- **Public Matchmaking & Lifecycle (`/open-rooms`):** Opt-in open rooms with one-click `"Find me a room"` autojoin, atomic seat assignment, fair mid-auction purse rules, 120s empty-room auto-disband, inactivity pause, and durable tombstones.
+- **Optional Voice:** Card-free P2P WebRTC (default) with public STUN, independent mic/speaker/deafen lifecycles, channel isolation, and explicit microphone consent; optional SFU remains configurable. No audio is routed through Render. Restricted networks may fail without TURN.
 - **466-Player Pool & Player Gallery (`/images`):** Searchable 466-player pool with role breakdowns (WK, Batsmen, Bowlers, All-Rounders), 8 overseas-player cap enforcement, and a full **Player Gallery** to add new players, edit player data, and upload/manage portraits.
 - **On-Device Image Caching (< 50 MB):** 340 compressed WebP portraits (`3.45 MB` total) cached persistently on device via `public/sw.js` (`CacheFirst`) and optional Cloudflare CDN (`wrangler.jsonc`).
 - **Completed Archives, Playing XI & Exports (`/archive`):** Persistent Playing XI lineups with batting order, read-only finalized auction archives (14-day default retention, 7–30 days configurable), and authorized PDF/XLSX exports.
@@ -70,14 +71,23 @@ The web interface connects to the `STARTER` room automatically. Choose a franchi
 
 The web app defaults to the local API URL, so no extra frontend environment file is required for local development. To override it, create `apps/web/.env.local` using `apps/web/.env.example`. Never store secrets in `NEXT_PUBLIC_*` variables.
 
-### Build and type-check
+### Verification & release gates
 
 ```bash
+npm run verify:docs
+npm run verify:architecture
+npm run verify:routes
 npm run verify:data
-npm test
+npm run verify:evidence
+npm run verify:images
 npm run typecheck
+npm test
+npm run test:load
+npm run test:soak
 npm run build
 ```
+
+For production readiness checks, see [`docs/CLOUD-DEPLOYMENT.md`](docs/CLOUD-DEPLOYMENT.md) (`npm run verify:production -- --live` and `npm run test:production-smoke`).
 
 ### Player Gallery & image enrichment (`/images`)
 
@@ -132,7 +142,7 @@ See [`docs/PLAYER-IMAGES.md`](docs/PLAYER-IMAGES.md) for source/rights rules and
 
 - **Frontend:** Next.js `16.5.0`, React `19`, TypeScript, Service Worker (`public/sw.js`)
 - **Backend:** Node.js `>=22`, Express `5`, Socket.IO `4.8.4`, Sharp, `ioredis`
-- **Database / Cache:** Redis (`REDIS_URL`), Supabase PostgREST (`supabase/migrations/001_auction_studio.sql`)
+- **Database / Cache:** Redis (`REDIS_URL`, `noeviction`), Supabase PostgREST (`supabase/migrations/001`–`011`)
 - **Cloud / Edge:** Vercel (`vercel.json`), Render (`render.yaml`), Cloudflare Workers (`wrangler.jsonc`)
 
 <!-- boundary-docs:begin -->

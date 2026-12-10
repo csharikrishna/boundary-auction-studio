@@ -39,3 +39,13 @@ services:
         sync: false
       - key: CDN_BASE_URL
         sync: false
+      - key: ENABLE_COMPACT_BID_CHECKPOINTS
+        value: "false"
+      - key: RENDER_OUTBOUND_MONTHLY_GB
+        value: "5"
+      - key: ENABLE_BOUNDARY_VOICE
+        value: "false"
+      - key: VOICE_MODE
+        value: p2p
+      - key: VOICE_SINGLE_INSTANCE
+        value: "false"
