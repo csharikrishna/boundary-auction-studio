@@ -204,3 +204,34 @@ test("image fallback rejects unsafe Vary, oversized Content-Length, and invalida
   assert.equal((await worker.fetch(req, env, ctx)).status, 410);
   assert.equal(stored.size, 0);
 });
+
+test("image fallback enforces MAX_IMAGE_BYTES on chunked streams without Content-Length", async t => {
+  const stored = new Map(), pending = [];
+  const old = globalThis.caches;
+  globalThis.caches = {
+    default: {
+      async match(k) { return stored.get(k.url)?.clone(); },
+      async put(k, r) { stored.set(k.url, r.clone()); },
+      async delete(k) { return stored.delete(k.url); },
+    },
+  };
+  t.after(() => { if (old === undefined) delete globalThis.caches; else globalThis.caches = old; });
+  t.mock.method(globalThis, "fetch", async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+        controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=60" },
+    });
+  });
+  const env = { API_ORIGIN: "https://origin.invalid", ASSETS: { fetch: async () => new Response(null, { status: 404 }) } };
+  const ctx = { waitUntil(p) { pending.push(p); } };
+  const r = await worker.fetch(new Request("https://edge.invalid/player-images/player/custom-abcdef1234.webp"), env, ctx);
+  assert.equal(r.status, 502);
+  await Promise.all(pending);
+  assert.equal(stored.size, 0);
+});

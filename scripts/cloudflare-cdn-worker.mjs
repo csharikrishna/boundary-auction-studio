@@ -73,7 +73,7 @@ function cacheable(response) {
   );
 }
 
-async function readBounded(response) {
+async function readBounded(response, maxBytes = MAX_JSON_BYTES) {
   const reader = response.body?.getReader();
   if (!reader) return new Uint8Array();
   const parts = [];
@@ -83,7 +83,7 @@ async function readBounded(response) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_JSON_BYTES) {
+      if (size > maxBytes) {
         await reader.cancel();
         return null;
       }
@@ -285,7 +285,17 @@ async function imageRead(request, url, env, ctx, cache) {
     h.set("X-Content-Type-Options", "nosniff");
     h.set("X-Boundary-Fresh-Until", String(Date.now() + sharedTtl * 1000));
     h.set("X-Boundary-Browser-Fresh-Until", String(Date.now() + browserTtl * 1000));
-    const out = new Response(head ? null : r.body, { status: r.status, headers: h });
+    let body = head ? null : r.body;
+    if (!head && !range && r.status === 200) {
+      const bytes = await readBounded(r, MAX_IMAGE_BYTES);
+      if (!bytes) {
+        try { await cache?.delete(key); } catch {}
+        return fail("Image response too large", 502);
+      }
+      body = bytes;
+      h.set("Content-Length", String(bytes.byteLength));
+    }
+    const out = new Response(body, { status: r.status, headers: h });
     if (cache && !head && !range && r.status === 200 && sharedTtl > 0) {
       ctx.waitUntil(cache.put(key, out.clone()).catch(() => {}));
     }
