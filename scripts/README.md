@@ -23,6 +23,8 @@ npm run images:scrape -- --all
 
 Offline maintenance, verification, benchmarks, edge worker, and release checks.
 
+`npm run test:soak` runs 100 coordinated lifecycle cycles with local memory-only storage and post-GC resource samples. For a 30-minute local run use `npm run test:soak -- --cycles 900 --seconds 1800`. This verifies lifecycle cleanup and measures retained heap, not hosted network/storage capacity. Tombstones remain until their TTL by design.
+
 `npm run test:production-smoke` requires explicit execution and origin confirmation; creates only one private non-durable QA room. See [deployment](../docs/CLOUD-DEPLOYMENT.md).
 
 `npm run verify:production` checks operator-supplied production configuration without network access by default; `-- --live` explicitly enables read-only probes. See [deployment](../docs/CLOUD-DEPLOYMENT.md).
@@ -51,6 +53,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - deploy-all.ps1
 - enrich-player-profiles.mjs
 - lib/
+- lifecycle-soak.ts
 - load-test.mjs
 - optimize-player-images.mjs
 - prepare-player-evidence.mjs

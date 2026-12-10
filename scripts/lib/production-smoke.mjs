@@ -32,7 +32,7 @@ async function boundedBody(response, maxBytes) {
 export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomBytes(6).toString("hex").toUpperCase()}={}) {
   requireCheck(/^QA[A-F0-9]{12}$/.test(roomId),"Invalid generated smoke room ID");
   const steps=[], sockets=[];
-  let owned=false, completed=false, host="", access="", peer="";
+  let completed=false, host="", access="", peer="";
   const roomPath="/api/rooms/"+roomId;
   async function request(path, method="GET", body, credentials={}, expected=200, binary=false) {
     const response=await fetcher(origin+path,{method,redirect:"error",signal:AbortSignal.timeout(20000),
@@ -72,7 +72,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
       },{},201);
       requireCheck(state.roomId===roomId && state.settings?.isTestRoom===true && state.settings?.isPrivate===true,"Room isolation not confirmed");
       requireCheck(typeof state.participantCredential==="string" && typeof state.roomAccessToken==="string","Missing room credentials");
-      host=state.participantCredential;access=state.roomAccessToken;owned=true;
+      host=state.participantCredential;access=state.roomAccessToken;
     });
     await step("Anonymous private access denied",async()=>{await request(roomPath,"GET",undefined,{},403);});
     await step("Second participant",async()=>{
@@ -95,7 +95,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
       b.socket.disconnect();
       b=await joined(peer);
       const state=await request(roomPath,"GET",undefined,peerHeaders());
-      requireCheck(state.currentAuction?.highestTeamCode==="MI" && state.currentAuction.highestBidLakh===amount,"Bid state not authoritative");
+      requireCheck(state.currentAuction?.highestTeamCode==="MI" && state.currentAuction.currentBidLakh===amount,"Bid state not authoritative");
       const snapshot=b.snapshot();
       requireCheck(snapshot?.currentAuction?.highestTeamCode==="MI" && snapshot.version<=state.version,"Reconnect did not restore accepted bid");
     });
@@ -107,7 +107,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
     await step("Authorized exports and private archive",async()=>{
       await request(roomPath+"/archive","GET",undefined,{},403);
       const archive=await request(roomPath+"/archive","GET",undefined,headers());
-      requireCheck(archive.teams?.some(team=>team.code==="MI"&&team.squad?.some(p=>p.playerId===lot.player.id)),"Final archive missing purchased player");
+      requireCheck(archive.teams?.some(team=>team.code==="MI"&&team.squad?.some(p=>p.id===lot.player.id && p.priceLakh===lot.nextBidLakh)),"Final archive missing purchased player");
       const pdf=await request(roomPath+"/archive/exports/pdf","GET",undefined,headers(),200,true);
       requireCheck(pdf.subarray(0,5).toString()==="%PDF-","Invalid PDF signature");
       const xlsx=await request(roomPath+"/archive/exports/xlsx","GET",undefined,headers(),200,true);
@@ -117,12 +117,11 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
   } catch(error) {
     // No retries after ambiguous mutations; never finalize an unconfirmed room.
     // The isolated test room expires under existing cleanup policy.
-    const safe=new Error("Smoke failed after "+steps.length+" completed checks; room "+roomId+"; "+(error instanceof Error?error.message.replace(/https?:\/\/\S+/g,"[origin]"):"Unknown error"));
+    const safe=new Error("Smoke failed after "+steps.length+" completed checks; room "+roomId);
     throw safe;
   } finally {
     for(const socket of sockets)socket.disconnect();
     // On failed/ambiguous operations, do not perform another mutation.
     // Do not claim immediate deletion: no public delete route exists.
-    void owned;
   }
 }
