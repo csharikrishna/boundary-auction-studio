@@ -3,10 +3,9 @@ import {useEffect,useState} from "react";
 import Link from "next/link";
 import {Download,Share2} from "lucide-react";
 import {api,type ArchiveResult} from "../../lib/api";
-import {downloadSquadCardPng,renderSquadCardBlob} from "../../lib/squadCard";
+import {downloadSquadCardPng,renderSquadCardBlob,downloadResultCardPng,type SquadCardTeam} from "../../lib/squadCard";
 import {buildZipBlob} from "../../lib/zipClient";
 import {formatMoney} from "../../lib/teams";
-import type {Franchise} from "../../lib/types";
 import {PlayerAvatar} from "../auction/PlayerAvatar";
 import {TeamLogo} from "../auction/TeamLogo";
 import {ChampionshipSummary,ChampionshipBreakdown} from "../auction/ChampionshipSummary";
@@ -35,6 +34,8 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
   };
   const download=async(format:"pdf"|"xlsx")=>{setBusy(format);setError("");try{await api.exportArchive(roomId,format);}catch(e){setError(e instanceof Error?e.message:"Export failed");}finally{setBusy("");}};
 
+  const saveResultsCard=async()=>{if(!data)return;setBusy("png");setError("");try{await downloadResultCardPng(data);}catch(e){setError(e instanceof Error?e.message:"Image export failed");}finally{setBusy("");}};
+
   const downloadAllSquadsZip=async()=>{
     if(!data)return;
     setBusy("zip");setError("");
@@ -56,33 +57,24 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
     }
   };
 
-  const toFranchise=(team:ArchiveResult["teams"][number]):Franchise=>({
+  const toFranchise=(team:ArchiveResult["teams"][number]):SquadCardTeam=>({
     code:team.code,
     name:team.name,
     color:team.color,
     purseLakh:team.purseLakh,
     spentLakh:team.spentLakh,
-    maxSquadSize:team.maxSquadSize??25,
-    maxOverseasPlayers:team.maxOverseasPlayers??8,
+    maxSquadSize:team.maxSquadSize,
+    maxOverseasPlayers:team.maxOverseasPlayers,
     ownerName:team.manager||null,
     playingXI:team.lineup.map(p=>p.id),
-    squad:team.squad.map((p,idx)=>({
-      playerIndex:idx+1,
+    squad:team.squad.map(p=>({
       playerId:p.id,
       playerName:p.name,
-      teamName:team.name,
-      teamCode:team.code,
       role:p.role,
       priceLakh:p.priceLakh,
-      priceCrore:p.priceLakh/100,
-      basePriceLakh:p.priceLakh,
-      basePriceCrore:p.priceLakh/100,
-      bidCount:1,
       country:p.country,
       isOverseas:p.overseas,
-      isCapped:true,
-      auctionSet:"",
-      primaryImage:p.imageUrl?{url:p.imageUrl,sourceUrl:p.imageUrl,provider:"Boundary Archive",attribution:"Boundary Archive"}:null,
+      primaryImage:p.imageUrl?{url:p.imageUrl}:null,
     })),
   });
 
@@ -115,6 +107,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
           <Link href="/archive" className="secondary-button">My auctions</Link>
           {data&&<>
             <button type="button" className="primary-cta" onClick={()=>void shareResults()}><Share2 size={14}/> Share results</button>
+            <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void saveResultsCard()}>Download Result PNG</button>
             <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void download("pdf")}>Download PDF</button>
             <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void download("xlsx")}>Download Excel</button>
             <button type="button" className="secondary-button" disabled={!!busy} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>

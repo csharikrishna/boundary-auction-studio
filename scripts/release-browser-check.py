@@ -271,6 +271,11 @@ with sync_playwright() as p:
     outcome_title={"early_finish":"Early finish · provisional results","no_contest":"No contest"}[final_result["outcome"]]
     expect(page.get_by_role("heading",name=re.compile("Completed auction"))).to_be_visible(timeout=20000)
     expect(page.get_by_role("heading",name=outcome_title,exact=True)).to_be_visible(timeout=20000)
+    expect(page.get_by_role("heading",name="Market highlights")).to_be_visible(timeout=20000)
+    with page.expect_download(timeout=20000) as d:
+        page.get_by_role("button",name="Download Result PNG").click()
+    d.value.save_as(str(out/"auction-results.png"))
+    assert (out/"auction-results.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     expect(page.get_by_role("button",name="Download Excel")).to_be_visible(timeout=20000)
     with page.expect_download(timeout=20000) as d:
         page.get_by_role("button",name="Download Excel").click()

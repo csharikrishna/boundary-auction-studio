@@ -43,8 +43,12 @@ export function projectResultAnalytics(s: RoomState, telemetry?: ArchiveTelemetr
   for(const t of swaps){count(t.fromTeamCode);count(t.toTeamCode);}
   const maxTrades=Math.max(0,...tradeCounts.values());
   const soldCount=telemetry?.purchases.length??null;
-  const unsoldCount=telemetry?.unsoldIndices.length??null;
-  return { soldCount,unsoldCount, remainingCount:soldCount!==null&&unsoldCount!==null?Math.max(0,s.queueLength-soldCount-unsoldCount):null,
+  // Completed snapshots deliberately discard unsoldIndices and the queue.
+  const processed=s.result?.processedLots;
+  const total=s.result?.totalLots;
+  const consistent=knownMoney(processed)&&knownMoney(total)&&processed<=total&&soldCount!==null&&soldCount<=processed;
+  const unsoldCount=consistent?processed!-soldCount!:null;
+  return { soldCount,unsoldCount, remainingCount:consistent?total!-processed!:null,
     totalBids:knownMoney(telemetry?.totalBids)?telemetry.totalBids:null,
     knownSales:known.length, missingSales:sales.length-known.length,
     knownAuctionSpendLakh:sum(known.map(p=>p.auctionPriceLakh!)), sales:sorted, teams,
@@ -76,7 +80,7 @@ export function reportSheets(a:Archive):{name:string;rows:Cell[][]}[]{return [
  {name:"Finances",rows:[["Franchise","Manager","Net spent (Lakh)","Purse remaining (Lakh)","Net trade receipts (Lakh)","Purse adjustment (Lakh)"],...a.teams.map(t=>[t.code,t.manager,t.spentLakh,t.purseLakh,t.tradeNetLakh,t.purseAdjustmentLakh])]},
  {name:"Playing XI",rows:[["Franchise","Status","Position","Player","Role"],...a.teams.flatMap(t=>t.lineup.length?t.lineup.map((p,i)=>[t.code,t.lineupStatus,i+1,p.name,p.role]):[[t.code,t.lineupStatus,"","",""]])]},
  {name:"Trades",rows:[["Player / exchange","Cash sender","Cash recipient","Cash (Lakh)","Date","Transaction ID","Type","Player from","Player to"],...a.trades.map(t=>[t.player,t.cashPayer||"None",t.cashRecipient||"None",t.priceLakh,t.at,t.id,t.kind,t.from,t.to])]},
- ...(a.analytics?[{name:"Auction Analytics",rows:[["Known auction sales",a.analytics.knownSales],["Missing original sale provenance",a.analytics.missingSales],["Known original auction spend (Lakh)",a.analytics.knownAuctionSpendLakh],["Sold",a.analytics.soldCount??"Not recorded"],["Unsold",a.analytics.unsoldCount??"Not recorded"],["Not reached",a.analytics.remainingCount??"Not recorded"],["Bids",a.analytics.totalBids??"Not recorded"],["Cash trades",a.analytics.cashTrades],["Swaps",a.analytics.swaps],["Franchise","Known original spend (Lakh)","Known buys","Adjusted budget (Lakh)","Net spend (Lakh)","Remaining (Lakh)","Bids"],...a.analytics.teams.map(t=>[t.code,t.knownAuctionSpendLakh,t.knownAuctionBuys,t.adjustedBudgetLakh,t.netSpentLakh,t.remainingLakh,t.bids??"Not recorded"])]},{name:"Auction Purchases",rows:[["Player","Original buyer","Final owner","Auction price (Lakh)","Base price (Lakh)","Bids","Lot"],...a.analytics.sales.map(p=>[p.name,p.originalTeam??"",p.currentTeam,p.auctionPriceLakh??"",p.basePriceLakh??"",p.bidCount??"",p.lot??""])]}]:[]),
+ ...(a.analytics?[{name:"Auction Analytics",rows:[["Known auction sales",a.analytics.knownSales],["Missing original sale provenance",a.analytics.missingSales],["Known original auction spend (Lakh)",a.analytics.knownAuctionSpendLakh],["Sold",a.analytics.soldCount??"Not recorded"],["Unsold",a.analytics.unsoldCount??"Not recorded"],["Not reached",a.analytics.remainingCount??"Not recorded"],["Bids",a.analytics.totalBids??"Not recorded"],["Cash trades",a.analytics.cashTrades],["Swaps",a.analytics.swaps],["Highest recorded sale",a.analytics.highlights.highest.map(p=>p.name).join(", "),a.analytics.highlights.highest[0]?.auctionPriceLakh??""],["Lowest recorded markup",a.analytics.highlights.bargains.map(p=>p.name).join(", "),a.analytics.highlights.lowestMarkup??""],["Most recorded bids",a.analytics.highlights.mostActive.join(", "),a.analytics.highlights.mostActive.length?a.analytics.highlights.maxBids:""],["Most recorded trade involvements",a.analytics.highlights.mostTrades.join(", "),a.analytics.highlights.mostTrades.length?a.analytics.highlights.maxTrades:""],["Franchise","Known original spend (Lakh)","Known buys","Adjusted budget (Lakh)","Net spend (Lakh)","Remaining (Lakh)","Bids"],...a.analytics.teams.map(t=>[t.code,t.knownAuctionSpendLakh,t.knownAuctionBuys,t.adjustedBudgetLakh,t.netSpentLakh,t.remainingLakh,t.bids??"Not recorded"])]},{name:"Auction Purchases",rows:[["Player","Original buyer","Final owner","Auction price (Lakh)","Base price (Lakh)","Bids","Lot"],...a.analytics.sales.map(p=>[p.name,p.originalTeam??"",p.currentTeam,p.auctionPriceLakh??"",p.basePriceLakh??"",p.bidCount??"",p.lot??""])]}]:[]),
  ...(a.result?[{name:"Scoring Lineup",rows:[["Franchise","Player","Role","Overseas"],...a.rankings.flatMap(r=>(r.scoringLineup??[]).map(p=>[r.code,p.name,p.role,p.overseas?"Yes":"No"]))]}]:[])
 ];}
 
@@ -95,10 +99,11 @@ export function workbookSheets(a:Archive):{name:string;rows:Cell[][]}[]{
   const sorted=[...t.squad].sort((x,y)=>{
    const xIn=xiSet.has(x.id)?1:0,yIn=xiSet.has(y.id)?1:0;
    if(xIn!==yIn)return yIn-xIn;
-   const xBase=x.basePriceLakh&&x.basePriceLakh>0?x.basePriceLakh:x.priceLakh||1;
-   const yBase=y.basePriceLakh&&y.basePriceLakh>0?y.basePriceLakh:y.priceLakh||1;
-   const diff=x.priceLakh/xBase-y.priceLakh/yBase;
-   if(Math.abs(diff)>0.001)return diff;
+   const xBase=x.basePriceLakh&&x.basePriceLakh>0?x.basePriceLakh:null;
+   const yBase=y.basePriceLakh&&y.basePriceLakh>0?y.basePriceLakh:null;
+   if(xBase===null&&yBase!==null)return 1;
+   if(yBase===null&&xBase!==null)return -1;
+   if(xBase!==null&&yBase!==null){const diff=x.priceLakh/xBase-y.priceLakh/yBase;if(Math.abs(diff)>0.001)return diff;}
    return y.priceLakh-x.priceLakh||x.name.localeCompare(y.name);
   });
   return {
@@ -106,7 +111,7 @@ export function workbookSheets(a:Archive):{name:string;rows:Cell[][]}[]{
    rows:[
     [`${t.name} (${t.code}) - Squad purchase summary (saved XI first, then price/base ratio)`,t.manager?`Manager: ${t.manager}`:"Unclaimed",`Spent: ${t.spentLakh} L`,`Left: ${t.purseLakh} L`,t.lineupStatus],
     ["Order","Player","Role","Country","Overseas","Playing XI","Final Price (Lakh)","Base Price (Lakh)","Base Multiple"],
-    ...sorted.map((p,i)=>{const base=p.basePriceLakh&&p.basePriceLakh>0?p.basePriceLakh:p.priceLakh;const mult=base>0?Number((p.priceLakh/base).toFixed(2)):1;return [i+1,p.name,p.role,p.country,p.overseas?"Yes":"No",xiSet.has(p.id)?"XI":"Bench",p.priceLakh,base,mult];})
+    ...sorted.map((p,i)=>{const base=p.basePriceLakh&&p.basePriceLakh>0?p.basePriceLakh:null;const mult=base!==null?Number((p.priceLakh/base).toFixed(2)):"";return [i+1,p.name,p.role,p.country,p.overseas?"Yes":"No",xiSet.has(p.id)?"XI":"Bench",p.priceLakh,base??"",mult];})
    ]
   };
  });

@@ -1,8 +1,14 @@
 import type { Franchise, Purchase } from "./types";
+import type { ArchiveResult } from "./api";
+
+type CardPlayer=Pick<Purchase,"playerId"|"playerName"|"role"|"priceLakh"|"country"|"isOverseas"|"specialization"> & {primaryImage?:{url:string}|null};
+export type SquadCardTeam=Pick<Franchise,"code"|"name"|"color"|"purseLakh"|"spentLakh"|"ownerName"|"playingXI"> & {
+  maxSquadSize?:number;maxOverseasPlayers?:number;squad:CardPlayer[];
+};
 import { formatMoney, getTeamMeta } from "./teams";
 
-function groupByRole(squad: Purchase[]) {
-  const groups: Array<{ label: string; items: Purchase[] }> = [
+function groupByRole(squad: CardPlayer[]) {
+  const groups: Array<{ label: string; items: CardPlayer[] }> = [
     { label: "WICKET-KEEPERS", items: [] },
     { label: "BATSMEN", items: [] },
     { label: "ALL-ROUNDERS", items: [] },
@@ -58,7 +64,7 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
 }
 
 /** Renders a broadcast-quality PNG squad sheet Blob with player portraits. */
-export async function renderSquadCardBlob(team: Franchise, roomId: string): Promise<Blob | null> {
+export async function renderSquadCardBlob(team: SquadCardTeam, roomId: string): Promise<Blob | null> {
   const meta = getTeamMeta(team.code, team);
   const groups = groupByRole(team.squad);
   const xiSet = new Set(team.playingXI || []);
@@ -155,8 +161,8 @@ export async function renderSquadCardBlob(team: Franchise, roomId: string): Prom
   const ar = groups.find((g) => g.label === "ALL-ROUNDERS")?.items.length || 0;
   const bowl = groups.find((g) => g.label === "BOWLERS")?.items.length || 0;
   const pills = [
-    `${team.squad.length}/${team.maxSquadSize} Players`,
-    `${overseas}/${team.maxOverseasPlayers} Overseas`,
+    `${team.squad.length}${team.maxSquadSize===undefined?"":"/"+team.maxSquadSize} Players`,
+    `${overseas}${team.maxOverseasPlayers===undefined?"":"/"+team.maxOverseasPlayers} Overseas`,
     `Spent ${formatMoney(team.spentLakh)}`,
     `Left ${formatMoney(team.purseLakh)}`,
     `WK ${wk} · BAT ${bat} · AR ${ar} · BOWL ${bowl}`,
@@ -278,7 +284,7 @@ export async function renderSquadCardBlob(team: Franchise, roomId: string): Prom
 }
 
 /** Generates and downloads a broadcast-quality PNG squad sheet with player portraits. */
-export async function downloadSquadCardPng(team: Franchise, roomId: string): Promise<void> {
+export async function downloadSquadCardPng(team: SquadCardTeam, roomId: string): Promise<void> {
   const blob = await renderSquadCardBlob(team, roomId);
   if (!blob) return;
   const url = URL.createObjectURL(blob);
@@ -287,4 +293,31 @@ export async function downloadSquadCardPng(team: Franchise, roomId: string): Pro
   link.href = url;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Text/vector only: no image requests, CORS dependency, credentials or hidden game state.
+export async function downloadResultCardPng(data:ArchiveResult):Promise<void>{
+  const rows=data.rankings.filter(r=>r.rank>0);
+  const result=data.result;
+  const title=result?.outcome==="champion"?"AUCTION CHAMPION":result?.outcome==="shared_champion"?"SHARED CHAMPIONS":result?.outcome==="early_finish"?"PROVISIONAL LEADERS":result?.outcome==="no_contest"?"NO CONTEST":"HISTORICAL STANDINGS";
+  const leads=(result?.leaderCodes??[]).map(code=>data.rankings.find(r=>r.code===code)).filter(r=>r!==undefined);
+  const canvas=document.createElement("canvas");canvas.width=1080;canvas.height=420+Math.max(1,leads.length)*64+Math.max(1,rows.length)*54;
+  const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Image generation is unavailable.");
+  ctx.fillStyle="#081427";ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#eab308";ctx.fillRect(0,0,1080,12);
+  ctx.font="700 26px system-ui";ctx.fillText("BOUNDARY AUCTION STUDIO",60,70);
+  ctx.fillStyle="#94a3b8";ctx.font="500 23px system-ui";ctx.fillText("Room "+data.roomId+" · "+data.mode.toUpperCase(),60,110);
+  ctx.fillStyle="#f8fafc";ctx.font="800 48px system-ui";ctx.fillText(title,60,185);
+  let y=248;
+  for(const lead of leads){ctx.font="700 32px system-ui";ctx.fillStyle="#facc15";ctx.fillText(truncateText(ctx,lead.name,760),60,y);ctx.textAlign="right";ctx.fillText(lead.score.toFixed(1)+"/100",1020,y);ctx.textAlign="left";y+=64;}
+  if(!leads.length){ctx.font="500 26px system-ui";ctx.fillStyle="#cbd5e1";ctx.fillText("No championship leader recorded",60,y);y+=64;}
+  ctx.fillStyle="#cbd5e1";ctx.font="700 24px system-ui";ctx.fillText("FINAL STANDINGS",60,y+26);y+=48;
+  for(const row of rows){ctx.fillStyle="#142540";ctx.fillRect(60,y,960,46);ctx.fillStyle="#f8fafc";ctx.font="600 25px system-ui";ctx.fillText("#"+row.rank+"  "+truncateText(ctx,row.name,760),76,y+31);ctx.textAlign="right";ctx.fillText(row.score.toFixed(1),1004,y+31);ctx.textAlign="left";y+=54;}
+  if(!rows.length){ctx.fillStyle="#cbd5e1";ctx.font="500 24px system-ui";ctx.fillText("No ranked franchises",60,y+30);}
+  ctx.fillStyle="#94a3b8";ctx.font="500 20px system-ui";ctx.fillText("Auction-building scores · not real match predictions",60,canvas.height-50);
+  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));
+  if(!blob)throw new Error("Unable to generate result image.");
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");link.download="Boundary-"+data.roomId+"-results.png";link.href=url;
+  document.body.appendChild(link);try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 }

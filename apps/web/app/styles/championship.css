@@ -42,3 +42,6 @@
 .results-table-scroll table{width:100%;border-collapse:collapse;font-size:13px;text-align:left;font-variant-numeric:tabular-nums}
 .results-table-scroll th,.results-table-scroll td{padding:10px;border-bottom:1px solid var(--border);white-space:nowrap}
 .results-table-scroll thead th{color:var(--muted)}
+
+.championship-leader{border-left:4px solid var(--warm);padding-block:18px}
+.championship-summary .championship-head{border-bottom:1px solid var(--border);padding-bottom:12px}
