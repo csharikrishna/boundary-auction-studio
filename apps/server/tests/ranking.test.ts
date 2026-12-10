@@ -261,3 +261,70 @@ test("playing XI evaluates evidence once per unique player, not per DP candidate
   assert.equal(actual.length,11);
   assert.ok(actual.filter(p=>p.isOverseas).length<=4);
 });
+
+test("rankFranchises separates squad quality from financial efficiency and handles edge-case squads", () => {
+  const mk = (id: string, role: string, priceLakh: number, overseas = false, capped = true) => ({
+    playerIndex: Number(id.replace(/\D/g, "")) || 1,
+    playerId: id,
+    playerName: id,
+    teamName: "Test Team",
+    teamCode: "TST",
+    role,
+    priceLakh,
+    priceCrore: priceLakh / 100,
+    basePriceLakh: 50,
+    basePriceCrore: 0.5,
+    bidCount: 1,
+    country: overseas ? "AUS" : "IND",
+    isOverseas: overseas,
+    isCapped: capped,
+    auctionSet: "Batsmen",
+  }) as Franchise["squad"][number];
+
+  const baseSquad = [
+    mk("p1", "Wicket-Keeper", 100), mk("p2", "Wicket-Keeper", 100),
+    mk("p3", "Batsman", 100), mk("p4", "Batsman", 100), mk("p5", "Batsman", 100), mk("p6", "Batsman", 100), mk("p7", "Batsman", 100),
+    mk("p8", "All-Rounder", 100), mk("p9", "All-Rounder", 100), mk("p10", "All-Rounder", 100), mk("p11", "All-Rounder", 100),
+    mk("p12", "Bowler", 100), mk("p13", "Bowler", 100), mk("p14", "Bowler", 100), mk("p15", "Bowler", 100),
+  ];
+
+  const cheapTeam: Franchise = {
+    code: "CHEAP", name: "Cheap XI", purseLakh: 10500, spentLakh: 1500,
+    maxSquadSize: 25, maxOverseasPlayers: 8, squad: baseSquad,
+  };
+  const expensiveTeam: Franchise = {
+    code: "EXPN", name: "Expensive XI", purseLakh: 1500, spentLakh: 10500,
+    maxSquadSize: 25, maxOverseasPlayers: 8, squad: baseSquad.map((p) => ({ ...p, priceLakh: 700, priceCrore: 7 })),
+  };
+  const allOverseasTeam: Franchise = {
+    code: "OVRS", name: "All Overseas", purseLakh: 10500, spentLakh: 1500,
+    maxSquadSize: 25, maxOverseasPlayers: 4, squad: baseSquad.map((p) => ({ ...p, isOverseas: true, country: "AUS" })),
+  };
+  const noWkNoBowlTeam: Franchise = {
+    code: "BATS", name: "All Batsmen", purseLakh: 10500, spentLakh: 1500,
+    maxSquadSize: 25, maxOverseasPlayers: 8, squad: baseSquad.map((p) => ({ ...p, role: "Batsman" })),
+  };
+  const adjustedTeam: Franchise = {
+    code: "ADJT", name: "Trade Adjusted", purseLakh: 9500, spentLakh: 1500, purseAdjustmentLakh: -1000,
+    maxSquadSize: 25, maxOverseasPlayers: 8, squad: baseSquad,
+  };
+
+  const [first, second] = rankFranchises([expensiveTeam, cheapTeam], 12000);
+  assert.equal(first.teamCode, "CHEAP");
+  assert.equal(second.teamCode, "EXPN");
+  assert.equal(first.breakdown.depth, second.breakdown.depth);
+  assert.equal(first.breakdown.balance, second.breakdown.balance);
+  assert.equal(first.breakdown.starXI, second.breakdown.starXI);
+  assert.ok(first.breakdown.efficiency > second.breakdown.efficiency);
+
+  const [edgeBalanced, edgeOverseas, edgeBats] = rankFranchises([cheapTeam, allOverseasTeam, noWkNoBowlTeam], 12000);
+  assert.equal(edgeBalanced.teamCode, "CHEAP");
+  assert.ok(edgeBalanced.totalScore > edgeOverseas.totalScore);
+  assert.ok(edgeBalanced.totalScore > edgeBats.totalScore);
+  assert.ok(edgeBats.gaps.includes("Missing a wicket-keeper"));
+  assert.ok(edgeBats.gaps.includes("Light on specialist bowlers"));
+  assert.ok(edgeOverseas.bestXI.length <= 4);
+
+  const [adjRanked] = rankFranchises([adjustedTeam], 12000);
+  assert.ok(adjRanked.breakdown.efficiency < first.breakdown.efficiency);
+});
