@@ -23,3 +23,22 @@
 @media(max-width:480px){.championship-summary{padding:12px}.championship-emblem{width:42px;height:42px}.championship-score{font-size:23px}.championship-rank-detail .score-breakdown-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .championship-share-text{width:100%;max-width:100%;resize:vertical;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface-2);color:var(--text);padding:10px;font:inherit}
+
+/* Results studio: responsive comparisons and bounded data tables. */
+.results-insights{display:grid;gap:14px;min-width:0;margin-block:14px}
+.results-insights .archive-section{min-width:0;overflow-wrap:anywhere}
+.results-compare-selects,.results-recap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+.results-compare-selects label{display:grid;gap:6px;font-size:13px;color:var(--muted);min-width:0}
+.results-compare-selects select{min-width:0;width:100%;min-height:44px;padding:8px;border:1px solid var(--border-strong);border-radius:8px;color:var(--text);background:var(--surface-2)}
+.results-compare-total{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0;font-size:clamp(16px,3vw,23px);font-variant-numeric:tabular-nums}
+.results-compare-metric{display:grid;gap:4px;margin-block:10px;font-size:13px}
+.results-compare-metric>div{display:grid;grid-template-columns:36px minmax(0,1fr) minmax(0,1fr) 36px;align-items:center;gap:8px}
+.results-compare-metric meter{width:100%;height:14px;accent-color:var(--accent)}
+.results-compare-metric meter:nth-of-type(2){accent-color:var(--warm)}
+.results-recap-grid>div{display:grid;gap:5px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
+.results-recap-grid small,.results-recap-grid span{color:var(--muted);font-size:12px}
+.results-recap-grid strong{font-size:clamp(15px,2vw,20px);font-variant-numeric:tabular-nums}
+.results-table-scroll{overflow-x:auto;max-width:100%;margin-block:10px}
+.results-table-scroll table{width:100%;border-collapse:collapse;font-size:13px;text-align:left;font-variant-numeric:tabular-nums}
+.results-table-scroll th,.results-table-scroll td{padding:10px;border-bottom:1px solid var(--border);white-space:nowrap}
+.results-table-scroll thead th{color:var(--muted)}

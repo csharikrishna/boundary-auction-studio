@@ -112,3 +112,27 @@ test("historical rooms retain legacy standings and are not relabeled champions",
  const old=completeAuctionState(s,unknown);assert.equal(s.result,undefined);assert.equal(old.length,10);
  assert.equal(projectArchive(s,null,null).result,undefined);
 });
+
+test("archive insights preserve original sale provenance and snapshot counts without inventing legacy prices",()=>{
+ const s=finished();setSquad(s,0,balanced("a"));setSquad(s,1,balanced("b"));
+ const p=s.teams[0].squad[0];
+ Object.assign(p,{auctionTeamCode:s.teams[1].code,auctionPriceLakh:200,priceLakh:450,basePriceLakh:100,bidCount:3,playerIndex:1});
+ const q=s.teams[1].squad[0];
+ Object.assign(q,{auctionTeamCode:s.teams[1].code,auctionPriceLakh:200,basePriceLakh:100,bidCount:4,playerIndex:2});
+ completeAuctionState(s,unknown);
+ const telemetry={purchases:s.teams.flatMap(t=>t.squad),unsoldIndices:[30,31],totalBids:11};
+ const a=projectArchive(s,null,null,telemetry);
+ assert.equal(a.analytics.knownSales,2);
+ assert.equal(a.analytics.missingSales,12);
+ assert.equal(a.analytics.knownAuctionSpendLakh,400);
+ assert.equal(a.analytics.soldCount,14);
+ assert.equal(a.analytics.unsoldCount,2);
+ assert.equal(a.analytics.remainingCount,59);
+ assert.equal(a.analytics.totalBids,11);
+ assert.equal(a.analytics.sales.find(x=>x.id===p.playerId)?.currentTeam,s.teams[0].code);
+ assert.equal(a.analytics.highlights.highest.length,2);
+ assert.equal(a.analytics.highlights.bargains.length,2);
+ assert.equal(a.analytics.teams.find(t=>t.code===s.teams[1].code)?.knownAuctionSpendLakh,400);
+ assert.ok(reportSheets(a).some(x=>x.name==="Auction Purchases"));
+ assert.equal(projectArchive(s,null,null).analytics.totalBids,null);
+});

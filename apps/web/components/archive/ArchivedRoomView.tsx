@@ -10,6 +10,7 @@ import type {Franchise} from "../../lib/types";
 import {PlayerAvatar} from "../auction/PlayerAvatar";
 import {TeamLogo} from "../auction/TeamLogo";
 import {ChampionshipSummary,ChampionshipBreakdown} from "../auction/ChampionshipSummary";
+import {ResultsInsights} from "./ResultsInsights";
 
 export function ArchivedRoomView({roomId}:{roomId:string}){
   const [data,setData]=useState<ArchiveResult|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(""),[savingTeam,setSavingTeam]=useState(""),[retry,setRetry]=useState(0),[theme,setTheme]=useState<"light"|"dark">("light");
@@ -160,6 +161,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
           </div>
         </section>
 
+        <ResultsInsights key={data.roomId} data={data}/>
         <section className="archive-grid">
           {data.teams.map(t=>{
             const franchise=toFranchise(t);

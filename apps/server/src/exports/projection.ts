@@ -1,7 +1,62 @@
-import type {RoomState} from "../types.js";
-export function projectArchive(s:RoomState,completedAt:string|null,expiresAt:string|null){
+import type {Purchase,RoomState} from "../types.js";
+
+type ArchiveTelemetry = { purchases: Purchase[]; unsoldIndices: number[]; totalBids: number };
+const knownMoney = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+const sum = (values: number[]) => values.reduce((a,b)=>a+b,0);
+
+/** Descriptive analytics only. Never infer original auction prices from trade prices. */
+export function projectResultAnalytics(s: RoomState, telemetry?: ArchiveTelemetry) {
+  const sales = s.teams.flatMap(t => t.squad.map(p => ({
+    id:p.playerId, name:p.playerName, role:p.role, currentTeam:t.code,
+    originalTeam:p.auctionTeamCode && s.teams.some(team=>team.code===p.auctionTeamCode) ? p.auctionTeamCode : null,
+    auctionPriceLakh:knownMoney(p.auctionPriceLakh) ? p.auctionPriceLakh : null,
+    basePriceLakh:knownMoney(p.basePriceLakh) && p.basePriceLakh>0 ? p.basePriceLakh : null,
+    bidCount:knownMoney(p.bidCount) ? p.bidCount : null,
+    lot:knownMoney(p.playerIndex) ? p.playerIndex : null,
+  })));
+  const known = sales.filter(p=>p.auctionPriceLakh!==null && p.originalTeam!==null);
+  const sorted = [...known].sort((a,b)=>b.auctionPriceLakh!-a.auctionPriceLakh! || a.id.localeCompare(b.id));
+  const marked = known.filter(p=>p.basePriceLakh!==null);
+  const markup = (p:typeof sales[number]) => p.auctionPriceLakh!/p.basePriceLakh!;
+  const lowest = marked.length ? Math.min(...marked.map(markup)) : null;
+  const topPrice = sorted[0]?.auctionPriceLakh ?? null;
+  const highest = topPrice===null ? [] : sorted.filter(p=>p.auctionPriceLakh===topPrice);
+  const bargains = lowest===null ? [] : marked.filter(p=>markup(p)===lowest).sort((a,b)=>a.id.localeCompare(b.id));
+  const counts = s.auctionBidCounts;
+  const teams = s.teams.map(t=>{
+    const originals=known.filter(p=>p.originalTeam===t.code);
+    const budget=s.settings.startingPurseLakh+(t.purseAdjustmentLakh??0);
+    const bids=counts && knownMoney(counts[t.code]??0) ? counts[t.code]??0 : null;
+    return { code:t.code, name:t.name, knownAuctionSpendLakh:sum(originals.map(p=>p.auctionPriceLakh!)),
+      knownAuctionBuys:originals.length, netSpentLakh:t.spentLakh, remainingLakh:t.purseLakh,
+      adjustedBudgetLakh:budget, tradeNetLakh:t.tradeNetLakh??0,
+      budgetUsedPct:budget>0?Math.round(t.spentLakh/budget*1000)/10:null,
+      bids, squadSize:t.squad.length };
+  });
+  const allBids = teams.every(t=>t.bids!==null);
+  const maxBids=allBids?Math.max(0,...teams.map(t=>t.bids!)):0;
+  const trades=s.transfers?.filter(t=>t.status==="sold")??[];
+  const swaps=s.swaps?.filter(t=>t.status==="accepted")??[];
+  const tradeCounts=new Map(s.teams.map(t=>[t.code,0]));
+  const count=(code:string|undefined|null)=>{if(code && tradeCounts.has(code))tradeCounts.set(code,tradeCounts.get(code)!+1);};
+  for(const t of trades){count(t.sellerTeamCode);count(t.soldToTeamCode);}
+  for(const t of swaps){count(t.fromTeamCode);count(t.toTeamCode);}
+  const maxTrades=Math.max(0,...tradeCounts.values());
+  const soldCount=telemetry?.purchases.length??null;
+  const unsoldCount=telemetry?.unsoldIndices.length??null;
+  return { soldCount,unsoldCount, remainingCount:soldCount!==null&&unsoldCount!==null?Math.max(0,s.queueLength-soldCount-unsoldCount):null,
+    totalBids:knownMoney(telemetry?.totalBids)?telemetry.totalBids:null,
+    knownSales:known.length, missingSales:sales.length-known.length,
+    knownAuctionSpendLakh:sum(known.map(p=>p.auctionPriceLakh!)), sales:sorted, teams,
+    highlights:{ highest,bargains,lowestMarkup:lowest,
+      mostActive:maxBids>0?teams.filter(t=>t.bids===maxBids).map(t=>t.code):[],maxBids,
+      mostTrades:maxTrades>0?[...tradeCounts].filter(([,n])=>n===maxTrades).map(([code])=>code).sort():[],maxTrades },
+    cashTrades:trades.length, swaps:swaps.length };
+}
+
+export function projectArchive(s:RoomState,completedAt:string|null,expiresAt:string|null,telemetry?:ArchiveTelemetry){
  if(s.status!=="complete")throw new Error("Auction not completed.");
- return {roomId:s.roomId,version:s.version||0,completedAt,expiresAt,mode:s.settings.auctionMode||"mega",startingPurseLakh:s.settings.startingPurseLakh,result:s.result,
+ return {roomId:s.roomId,version:s.version||0,completedAt,expiresAt,mode:s.settings.auctionMode||"mega",startingPurseLakh:s.settings.startingPurseLakh,result:s.result,analytics:projectResultAnalytics(s,telemetry),
  teams:s.teams.map(t=>{const squad=t.squad.map(p=>({id:p.playerId,name:p.playerName,role:p.role,country:p.country,overseas:p.isOverseas,priceLakh:p.priceLakh,basePriceLakh:p.basePriceLakh as number|undefined,imageUrl:p.primaryImage?.url??null}));const lineup=(t.playingXI||[]).map(id=>squad.find(p=>p.id===id)).filter((p):p is NonNullable<typeof p>=>Boolean(p));return {code:t.code,name:t.name,color:t.color,manager:t.ownerName||"",purseLakh:t.purseLakh,spentLakh:t.spentLakh,tradeNetLakh:t.tradeNetLakh??0,purseAdjustmentLakh:t.purseAdjustmentLakh??0,maxSquadSize:t.maxSquadSize,maxOverseasPlayers:t.maxOverseasPlayers,squad,lineup,lineupStatus:t.playingXI===undefined?"Not saved":lineup.length===11?"Saved (11 selected)":"Incomplete"};}),
  rankings:(s.leaderboard||[]).map(r=>({rank:r.rank,code:r.teamCode,name:r.teamName,score:r.totalScore,grade:r.grade,manager:r.ownerName,playersCount:r.playersCount,verifiedPlayers:r.verifiedPlayers,breakdown:r.breakdown,scoringLineup:r.bestXI.map(p=>({id:p.playerId,name:p.playerName,role:p.role,overseas:p.isOverseas})),strengths:r.strengths,gaps:r.gaps})),trades:[...(s.transfers||[]).filter(t=>t.status==="sold").map(t=>({id:t.id,kind:"cash" as const,player:t.playerName,from:t.sellerTeamCode,to:t.soldToTeamCode||"",cashPayer:t.soldToTeamCode||"",cashRecipient:t.sellerTeamCode,priceLakh:t.soldPriceLakh||0,at:t.updatedAt})),...(s.swaps||[]).filter(sw=>sw.status==="accepted").map(sw=>({id:sw.id,kind:"swap" as const,player:`${sw.fromPlayerName} (${sw.fromTeamCode}) exchanged for ${sw.toPlayerName} (${sw.toTeamCode})`,from:sw.fromTeamCode,to:sw.toTeamCode,cashPayer:sw.cashDeltaLakh===0?"":sw.cashDeltaLakh<0?sw.toTeamCode:sw.fromTeamCode,cashRecipient:sw.cashDeltaLakh===0?"":sw.cashDeltaLakh<0?sw.fromTeamCode:sw.toTeamCode,priceLakh:Math.abs(sw.cashDeltaLakh),at:sw.updatedAt}))]};
 }
@@ -21,10 +76,11 @@ export function reportSheets(a:Archive):{name:string;rows:Cell[][]}[]{return [
  {name:"Finances",rows:[["Franchise","Manager","Net spent (Lakh)","Purse remaining (Lakh)","Net trade receipts (Lakh)","Purse adjustment (Lakh)"],...a.teams.map(t=>[t.code,t.manager,t.spentLakh,t.purseLakh,t.tradeNetLakh,t.purseAdjustmentLakh])]},
  {name:"Playing XI",rows:[["Franchise","Status","Position","Player","Role"],...a.teams.flatMap(t=>t.lineup.length?t.lineup.map((p,i)=>[t.code,t.lineupStatus,i+1,p.name,p.role]):[[t.code,t.lineupStatus,"","",""]])]},
  {name:"Trades",rows:[["Player / exchange","Cash sender","Cash recipient","Cash (Lakh)","Date","Transaction ID","Type","Player from","Player to"],...a.trades.map(t=>[t.player,t.cashPayer||"None",t.cashRecipient||"None",t.priceLakh,t.at,t.id,t.kind,t.from,t.to])]},
+ ...(a.analytics?[{name:"Auction Analytics",rows:[["Known auction sales",a.analytics.knownSales],["Missing original sale provenance",a.analytics.missingSales],["Known original auction spend (Lakh)",a.analytics.knownAuctionSpendLakh],["Sold",a.analytics.soldCount??"Not recorded"],["Unsold",a.analytics.unsoldCount??"Not recorded"],["Not reached",a.analytics.remainingCount??"Not recorded"],["Bids",a.analytics.totalBids??"Not recorded"],["Cash trades",a.analytics.cashTrades],["Swaps",a.analytics.swaps],["Franchise","Known original spend (Lakh)","Known buys","Adjusted budget (Lakh)","Net spend (Lakh)","Remaining (Lakh)","Bids"],...a.analytics.teams.map(t=>[t.code,t.knownAuctionSpendLakh,t.knownAuctionBuys,t.adjustedBudgetLakh,t.netSpentLakh,t.remainingLakh,t.bids??"Not recorded"])]},{name:"Auction Purchases",rows:[["Player","Original buyer","Final owner","Auction price (Lakh)","Base price (Lakh)","Bids","Lot"],...a.analytics.sales.map(p=>[p.name,p.originalTeam??"",p.currentTeam,p.auctionPriceLakh??"",p.basePriceLakh??"",p.bidCount??"",p.lot??""])]}]:[]),
  ...(a.result?[{name:"Scoring Lineup",rows:[["Franchise","Player","Role","Overseas"],...a.rankings.flatMap(r=>(r.scoringLineup??[]).map(p=>[r.code,p.name,p.role,p.overseas?"Yes":"No"]))]}]:[])
 ];}
 
-const CORE_SHEET_NAMES=new Set(["Summary","Rankings","Squads","Finances","Playing XI","Trades","Scoring Lineup"]);
+const CORE_SHEET_NAMES=new Set(["Summary","Rankings","Squads","Finances","Playing XI","Trades","Scoring Lineup","Auction Analytics","Auction Purchases"]);
 function safeSheetName(raw:string,used:Set<string>):string{
  const base=raw.replace(/[\\/?*[\]:]/g,"").trim().slice(0,28)||"Team";
  let name=base,n=2;

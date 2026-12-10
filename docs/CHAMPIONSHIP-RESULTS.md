@@ -30,3 +30,7 @@ The server stores the outcome, role targets, processed lot count, leader codes a
 Deploy compatible frontend and backend together after draining active rooms. Policy is pinned per room; do not retroactively score existing completed games. No schema migration or new external service required. Actual multiplayer playtesting should validate the game incentives; adjust only through a new explicitly versioned policy after feedback.
 
 The per-franchise workbook purchase sheet is explicitly a financial ordering (saved XI first, then price/base ratio), not a player-ability ranking. The separate Rankings and Scoring Lineup sheets contain the authoritative competition outcome.
+
+## Results studio analytics
+
+The completed-room route displays the archive, including head-to-head recorded score comparisons and descriptive market highlights. The archive projects original buyer and price only when explicitly recorded; older missing provenance is excluded and disclosed. Total bids, sold/unsold counts and unprocessed lots come from the persisted snapshot ledger when available. Original spend and net spend are separate; tied highlights are shared and price markup is not skill. The PDF/XLSX report adds Auction Analytics and Auction Purchases sheets/sections using the same projection. No change to championship-v1 weights, storage schema or access rules.
