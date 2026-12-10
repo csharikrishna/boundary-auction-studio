@@ -161,3 +161,46 @@ test("hashed image fallback respects short upstream freshness and age",async t=>
   const r=await worker.fetch(new Request("https://edge.invalid/player-images/player/custom-abcdef1234.webp"),{API_ORIGIN:"https://origin.invalid"},{waitUntil(){}});
   assert.ok(Number(r.headers.get("Cache-Control").split("=")[1])<=5);
 });
+
+test("image fallback rejects unsafe Vary, oversized Content-Length, and invalidates cache on 403/404/410", async t => {
+  const stored = new Map(), pending = [];
+  let now = 3_000_000;
+  t.mock.method(Date, "now", () => now);
+  const old = globalThis.caches;
+  globalThis.caches = {
+    default: {
+      async match(k) { return stored.get(k.url)?.clone(); },
+      async put(k, r) { stored.set(k.url, r.clone()); },
+      async delete(k) { return stored.delete(k.url); },
+    },
+  };
+  t.after(() => { if (old === undefined) delete globalThis.caches; else globalThis.caches = old; });
+  const env = { API_ORIGIN: "https://origin.invalid", ASSETS: { fetch: async () => new Response(null, { status: 404 }) } };
+  const ctx = { waitUntil(p) { pending.push(p); } };
+  const req = new Request("https://edge.invalid/player-images/player/custom-abcdef1234.webp");
+
+  let mode = "vary";
+  t.mock.method(globalThis, "fetch", async () => {
+    if (mode === "vary") return new Response("img", { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=60", Vary: "Cookie" } });
+    if (mode === "large") return new Response("img", { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=60", "Content-Length": String(3 * 1024 * 1024) } });
+    if (mode === "ok") return new Response("img", { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=10" } });
+    return new Response("gone", { status: 410 });
+  });
+
+  assert.equal((await worker.fetch(req, env, ctx)).status, 502);
+  assert.equal(stored.size, 0);
+
+  mode = "large";
+  assert.equal((await worker.fetch(req, env, ctx)).status, 502);
+  assert.equal(stored.size, 0);
+
+  mode = "ok";
+  assert.equal((await worker.fetch(req, env, ctx)).status, 200);
+  await Promise.all(pending);
+  assert.equal(stored.size, 1);
+
+  now += 20_000;
+  mode = "gone";
+  assert.equal((await worker.fetch(req, env, ctx)).status, 410);
+  assert.equal(stored.size, 0);
+});

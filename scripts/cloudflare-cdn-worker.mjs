@@ -9,6 +9,7 @@ const IMAGE = /^\/player-images\/[a-z0-9_-]+\/[a-z0-9_-]+\.(?:webp|png|jpe?g|avi
 const HASHED = /-[a-f0-9]{10,64}\.(?:webp|png|jpe?g|avif)$/i;
 const AUTH = ["authorization", "cookie", "x-admin-key", "x-participant-id", "x-room-access"];
 const MAX_JSON_BYTES = 512 * 1024;
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_IN_FLIGHT = 16;
 const refreshing = new Set();
 const cors = { "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff" };
@@ -54,15 +55,20 @@ function exposed(response, status, head = false, stale = false) {
   return new Response(head ? null : response.body, { status: response.status, headers });
 }
 
+function hasSafeVary(response) {
+  const vary = response.headers.get("Vary") || "";
+  return !vary || vary.split(",").every(v => ["accept-encoding", "origin"].includes(v.trim().toLowerCase()));
+}
+
 function cacheable(response) {
   const cc = response.headers.get("Cache-Control") || "";
-  const vary = response.headers.get("Vary") || "";
   return (
     response.status === 200 &&
+    !response.redirected &&
     /(?:^|,)\s*public(?:\s*,|\s*$)/i.test(cc) &&
     !/(?:private|no-store|no-cache)/i.test(cc) &&
     !response.headers.has("Set-Cookie") &&
-    (!vary || vary.split(",").every(v => ["accept-encoding", "origin"].includes(v.trim().toLowerCase()))) &&
+    hasSafeVary(response) &&
     /^application\/json(?:;|$)/i.test(response.headers.get("Content-Type") || "")
   );
 }
@@ -238,18 +244,28 @@ async function imageRead(request, url, env, ctx, cache) {
       });
     }
     if (!r.ok) {
+      if ([401, 403, 404, 410].includes(r.status)) {
+        try { await cache?.delete(key); } catch {}
+      }
       void r.body?.cancel().catch(() => {});
       return fail("Image unavailable", r.status);
     }
     const cc = r.headers.get("Cache-Control") || "";
     const type = r.headers.get("Content-Type") || "";
     if (/(?:private|no-store|no-cache)/i.test(cc)) {
+      try { await cache?.delete(key); } catch {}
       void r.body?.cancel().catch(() => {});
       return fail("Image not public", 502);
     }
-    if (!/^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(type) || r.headers.has("Set-Cookie")) {
+    if (r.redirected || !/^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(type) || r.headers.has("Set-Cookie") || !hasSafeVary(r)) {
+      try { await cache?.delete(key); } catch {}
       void r.body?.cancel().catch(() => {});
       return fail("Invalid image response", 502);
+    }
+    const declaredLength = Number(r.headers.get("Content-Length") || 0);
+    if (declaredLength > MAX_IMAGE_BYTES) {
+      void r.body?.cancel().catch(() => {});
+      return fail("Image response too large", 502);
     }
     if (head) void r.body?.cancel().catch(() => {});
     const h = new Headers(r.headers);

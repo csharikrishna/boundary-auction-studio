@@ -14,7 +14,9 @@ const writingUrls = new Set();
 function eligible(request, url) {
   return request.method === "GET" && url.origin === self.location.origin &&
     !url.search && IMAGE.test(url.pathname) &&
-    !request.headers.has("Range") && !request.headers.has("Authorization");
+    !request.headers.has("Range") && !request.headers.has("Authorization") &&
+    !request.headers.has("x-participant-id") && !request.headers.has("x-room-access") &&
+    !request.headers.has("x-admin-key");
 }
 
 self.addEventListener("install", event => {
@@ -55,11 +57,13 @@ function freshUntil(response, now = Date.now()) {
 
 function cacheable(response, url) {
   const cc = response.headers.get("Cache-Control") || "";
+  const vary = response.headers.get("Vary") || "";
   const length = Number(response.headers.get("Content-Length") || 0);
   return response.status === 200 && length > 0 && length <= MAX_IMAGE_BYTES &&
     response.type !== "opaque" && !response.redirected && HASHED.test(url.pathname) &&
     /^image\/(?:webp|png|jpeg|avif)(?:;|$)/i.test(response.headers.get("Content-Type") || "") &&
     !/(?:private|no-store|no-cache)/i.test(cc) && !response.headers.has("Set-Cookie") &&
+    (!vary || vary.split(",").every(v => ["accept-encoding", "origin"].includes(v.trim().toLowerCase()))) &&
     /(?:^|,)\s*public(?:\s*,|\s*$)/i.test(cc) && freshUntil(response) > Date.now();
 }
 
@@ -121,7 +125,7 @@ async function imageResponse(request, url, schedule) {
     try { return (await cache?.match(STOCK)) || Response.error(); }
     catch { return Response.error(); }
   }
-  if (cache && (response.status === 404 || response.status === 410)) {
+  if (cache && (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410)) {
     schedule(cache.delete(request).catch(() => {}));
   }
   if (cache && pendingWrites < MAX_PENDING_WRITES && !writingUrls.has(url.href) && cacheable(response, url)) {

@@ -143,7 +143,7 @@ async function executeRequest<T>(
         return parsed as T;
       }
       if (!response.ok) {
-        if (poolKey && (response.status === 401 || response.status === 403 || response.status === 404)) removePoolValidator(poolKey);
+        if (poolKey && (response.status === 401 || response.status === 403 || response.status === 404 || response.status === 410)) removePoolValidator(poolKey);
         if (method === "GET" && (response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
           await sleep(450 * attempt, init?.signal);
           continue;
@@ -204,8 +204,15 @@ export async function edgeRequest<T>(path: string, signal?: AbortSignal): Promis
         signal: deadline.signal,
       });
       if (response.ok && /^application\/json(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return await response.json() as T;
-      if (response.status === 429) edgeCooldownUntil = Date.now() + 30000;
-      else if (response.status >= 500 || response.ok) routeCooldowns.set(family, Date.now() + 30000);
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get("Retry-After"));
+        const waitMs = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(120000, Math.max(30000, retryAfter * 1000))
+          : 30000;
+        edgeCooldownUntil = Date.now() + waitMs;
+      } else if (response.status >= 400 || response.ok) {
+        routeCooldowns.set(family, Date.now() + 30000);
+      }
       void response.body?.cancel().catch(() => {});
     } catch (error) {
       if (signal?.aborted) throw error;
