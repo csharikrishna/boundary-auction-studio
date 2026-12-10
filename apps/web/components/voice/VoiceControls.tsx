@@ -298,15 +298,49 @@ function VoiceControlsInner() {
 
   useEffect(() => {
     if (!voice?.state?.ptt) return;
-    const release = () => voice.client.hold(false);
+    const { client, state, manager } = voice;
+    const canTalk = Boolean(
+      manager && state?.mic && !state?.hostMuted && !state?.deafened,
+    );
+    const isTypingTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      );
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!canTalk || e.code !== "Space" || e.repeat || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      client.hold(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") client.hold(false);
+    };
+    const release = () => client.hold(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", release);
     document.addEventListener("visibilitychange", release);
     return () => {
       release();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", release);
     };
-  }, [voice?.client, voice?.state?.ptt]);
+  }, [
+    voice,
+    voice?.client,
+    voice?.manager,
+    voice?.state?.ptt,
+    voice?.state?.mic,
+    voice?.state?.hostMuted,
+    voice?.state?.deafened,
+  ]);
 
   if (!voice) return null;
   const { client, state, manager, host } = voice;
@@ -449,6 +483,32 @@ function VoiceControlsInner() {
         </button>
       )}
 
+      {connected && !open && !state?.playbackBlocked && (
+        <div className="boundary-voice-mobile-bar" aria-label="Quick voice controls">
+          {manager && (
+            <button
+              type="button"
+              disabled={hostMuted || state?.busy || deafened}
+              aria-pressed={Boolean(state?.mic && !hostMuted && !deafened)}
+              aria-label={micLabel}
+              onClick={() => void client.toggleMic()}
+            >
+              {state?.mic && !hostMuted && !deafened ? <Mic size={16} /> : <MicOff size={16} />}
+            </button>
+          )}
+          <button
+            type="button"
+            aria-pressed={Boolean(state?.speaker && !deafened)}
+            aria-label={speakerLabel}
+            onClick={() =>
+              deafened ? void client.setDeafen(false) : client.setSpeaker(!state?.speaker)
+            }
+          >
+            {state?.speaker && !deafened ? <Volume2 size={16} /> : <VolumeX size={16} />}
+          </button>
+        </div>
+      )}
+
       {open && (
         <section id={panelId} className="boundary-voice-panel" aria-label="Auction voice">
           <div className="boundary-voice-head">
@@ -580,31 +640,10 @@ function VoiceControlsInner() {
 
               {connected && (
                 <>
-                  <div className="boundary-voice-rtp" aria-label="Audio stream activity">
-                    <span className={`boundary-voice-rtp-item${localMicActive ? " is-active" : ""}`}>
-                      <span className="boundary-voice-rtp-dot" aria-hidden="true" />
-                      Local mic
-                    </span>
-                    <span className={`boundary-voice-rtp-item${outboundRtpActive ? " is-active" : ""}`}>
-                      <span className="boundary-voice-rtp-dot" aria-hidden="true" />
-                      Outbound RTP
-                    </span>
-                    <span className={`boundary-voice-rtp-item${inboundRtpActive ? " is-active" : ""}`}>
-                      <span className="boundary-voice-rtp-dot" aria-hidden="true" />
-                      Inbound RTP
-                    </span>
-                    {rttSummary && (
-                      <span className="boundary-voice-rtp-item is-active">
-                        <Radio size={11} aria-hidden="true" />
-                        {rttSummary}
-                      </span>
-                    )}
-                  </div>
-
                   <div className="boundary-voice-channel">
                     <span>
-                      {state?.members.length || 0} joined ·{" "}
-                      {state?.mode === "sfu" ? "SFU" : "Direct P2P"}
+                      {state?.members.length || 0} joined
+                      {rttSummary ? ` · ${rttSummary}` : ` · ${state?.mode === "sfu" ? "SFU" : "Direct P2P"}`}
                     </span>
                     {manager && (
                       <>
@@ -783,7 +822,7 @@ function VoiceControlsInner() {
                       onKeyUp={() => client.hold(false)}
                       onBlur={() => client.hold(false)}
                     >
-                      Hold to speak
+                      Hold Space or button to talk
                     </button>
                   )}
 
@@ -829,6 +868,26 @@ function VoiceControlsInner() {
                             </select>
                           </label>
                         )}
+                      <div className="boundary-voice-rtp" aria-label="Audio stream activity">
+                        <span className={`boundary-voice-rtp-item${localMicActive ? " is-active" : ""}`}>
+                          <span className="boundary-voice-rtp-dot" aria-hidden="true" />
+                          Local mic
+                        </span>
+                        <span className={`boundary-voice-rtp-item${outboundRtpActive ? " is-active" : ""}`}>
+                          <span className="boundary-voice-rtp-dot" aria-hidden="true" />
+                          Outbound RTP
+                        </span>
+                        <span className={`boundary-voice-rtp-item${inboundRtpActive ? " is-active" : ""}`}>
+                          <span className="boundary-voice-rtp-dot" aria-hidden="true" />
+                          Inbound RTP
+                        </span>
+                        {rttSummary && (
+                          <span className="boundary-voice-rtp-item is-active">
+                            <Radio size={11} aria-hidden="true" />
+                            {rttSummary}
+                          </span>
+                        )}
+                      </div>
                       {state?.diagnostics && (
                         <small>
                           {state.diagnostics}
