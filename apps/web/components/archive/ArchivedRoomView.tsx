@@ -9,6 +9,7 @@ import {formatMoney} from "../../lib/teams";
 import type {Franchise} from "../../lib/types";
 import {PlayerAvatar} from "../auction/PlayerAvatar";
 import {TeamLogo} from "../auction/TeamLogo";
+import {ChampionshipSummary,ChampionshipBreakdown} from "../auction/ChampionshipSummary";
 
 export function ArchivedRoomView({roomId}:{roomId:string}){
   const [data,setData]=useState<ArchiveResult|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(""),[savingTeam,setSavingTeam]=useState(""),[retry,setRetry]=useState(0),[theme,setTheme]=useState<"light"|"dark">("light");
@@ -119,13 +120,21 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
       </header>
 
       {data&&<>
+        <ChampionshipSummary result={data.result} standings={data.rankings}/>
         <section className="arena-card archive-section">
           <h2>Final standings</h2>
           <div className="archive-standings">
             {data.rankings.map(r=>(
               <div key={r.code} className="archive-rank">
-                <strong>{r.rank}. {r.name}</strong>
-                <span>{r.score} · Grade {r.grade}</span>
+                <strong>{r.rank?`${r.rank}.`:"Unranked ·"} {r.name}</strong>
+                <span>{r.score}/100 · Grade {r.grade}</span>
+                {r.manager&&<small>{r.manager}</small>}
+                {r.verifiedPlayers!==undefined&&<small>Verified evidence: {r.verifiedPlayers}/{r.playersCount} players</small>}
+                {r.breakdown&&<details className="championship-rank-detail"><summary>Why this score?</summary><ChampionshipBreakdown breakdown={r.breakdown}/>
+                  {!!r.scoringLineup?.length&&<p><strong>{data.result?"Projected scoring lineup":"Projected XI"}:</strong> {r.scoringLineup.map(p=>p.name).join(", ")}</p>}
+                  {!!r.strengths?.length&&<p>{r.strengths.join(" · ")}</p>}
+                  {!!r.gaps?.length&&<p>{r.gaps.join(" · ")}</p>}
+                </details>}
               </div>
             ))}
           </div>
@@ -144,7 +153,7 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
                     <TeamLogo code={t.code} team={franchise} size="md" rounded="circle"/>
                     <div>
                       <h2>{t.name}</h2>
-                      <small>{t.manager?`${t.code} (${t.manager})`:t.code}{rank?` · #${rank.rank} (${rank.grade})`:""}</small>
+                      <small>{t.manager?`${t.code} (${t.manager})`:t.code}{rank?.rank?` · #${rank.rank} (${rank.grade})`:""}</small>
                     </div>
                   </div>
                   <button type="button" className="secondary-button" disabled={savingTeam===t.code} onClick={()=>void saveTeamSheet(t)} title="Download squad sheet image with player portraits">

@@ -1,5 +1,7 @@
 import type {
   AdminPlayerImagesResponse,
+  AuctionResult,
+  LeaderboardEntry,
   CustomTeamConfig,
   DashboardSummary,
   OpenRoomSummary,
@@ -20,7 +22,7 @@ import { request, edgeRequest, requestDeadline } from "./apiTransport";
 export { resolveApiUrl, resolveSocketUrl, resolveCdnUrl, API_URL, SOCKET_URL, STOCK_PLAYER_IMAGE_PATH, resolvePlayerImageSrc, resolveStockPlayerImageSrc } from "./apiUrls";
 export { ApiError } from "./apiTransport";
 
-export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string}>;trades:Array<{id?:string;kind?:"cash"|"swap";player:string;from:string;to:string;cashPayer?:string;cashRecipient?:string;priceLakh:number;at:string}>};
+export type ArchiveResult = {roomId:string;completedAt:string|null;expiresAt:string|null;mode:string;startingPurseLakh:number;result?:AuctionResult;teams:Array<{code:string;name:string;color?:string;manager:string;purseLakh:number;spentLakh:number;maxSquadSize?:number;maxOverseasPlayers?:number;squad:Array<{id:string;name:string;role:string;country:string;overseas:boolean;priceLakh:number;imageUrl?:string|null}>;lineup:Array<{id:string;name:string;role:string;overseas?:boolean;imageUrl?:string|null}>;lineupStatus:string}>;rankings:Array<{rank:number;code:string;name:string;score:number;grade:string;manager?:string;playersCount?:number;verifiedPlayers?:number;breakdown?:LeaderboardEntry["breakdown"];scoringLineup?:Array<{id:string;name:string;role:string;overseas:boolean}>;strengths?:string[];gaps?:string[]}>;trades:Array<{id?:string;kind?:"cash"|"swap";player:string;from:string;to:string;cashPayer?:string;cashRecipient?:string;priceLakh:number;at:string}>};
 let pendingCreate: {body:string;key:string;expiresAt:number}|undefined;
 export const api = {
   openRooms: () => request<{ rooms: OpenRoomSummary[] }>("/api/open-rooms"),

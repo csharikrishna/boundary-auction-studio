@@ -10,6 +10,7 @@ import { formatMoney, getTeamMeta } from "../../lib/teams";
 import { BidTimerControl } from "../BidTimerControl";
 import { PlayerAvatar } from "./PlayerAvatar";
 import { PlayingXIBuilder } from "./PlayingXIBuilder";
+import { ChampionshipRules, ChampionshipBreakdown } from "./ChampionshipSummary";
 
 export function SquadsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   const { room, myTeam, squadFilter, setSquadFilter, expandedTeams, setExpandedTeams, shareWhatsApp, openSellPlayerInTradeDesk } = ctrl;
@@ -269,6 +270,7 @@ export function SettingsPanel({ ctrl }: { ctrl: AuctionRoomController }) {
   return (
     <section className="arena-card settings-panel">
       <h3>Rules & room settings · {room.roomId}</h3>
+      <ChampionshipRules room={room} />
       <p>Trades require a locked price and explicit confirmation from both managers. Purchases, purse limits, squad capacity and overseas eligibility are checked again on settlement. Auction bids follow the configured increment and timer.</p>
       <div className="settings-rows">
         <div>
@@ -377,7 +379,7 @@ export function LeaderboardPanel({ ctrl }: { ctrl: AuctionRoomController }) {
           <article key={entry.teamCode} className={`arena-card leaderboard-card rank-${entry.rank}`}>
             <div className="leaderboard-head">
               <div className="leaderboard-title">
-                <span className="rank-medal">#{entry.rank}</span>
+                <span className="rank-medal">{entry.rank ? "#"+entry.rank : "—"}</span>
                 <span className="team-badge-sq" style={{ background: meta.color }}>
                   {entry.teamCode.slice(0, 1)}
                 </span>
@@ -398,28 +400,12 @@ export function LeaderboardPanel({ ctrl }: { ctrl: AuctionRoomController }) {
               </div>
             </div>
 
-            <div className="score-breakdown-grid">
-              <div>
-                <small>Squad Depth</small>
-                <strong>{entry.breakdown.depth}/25</strong>
-              </div>
-              <div>
-                <small>Role Balance</small>
-                <strong>{entry.breakdown.balance}/30</strong>
-              </div>
-              <div>
-                <small>Best Playing XI</small>
-                <strong>{entry.breakdown.starXI}/30</strong>
-              </div>
-              <div>
-                <small>Purse Strategy</small>
-                <strong>{entry.breakdown.efficiency}/15</strong>
-              </div>
-            </div>
+            <ChampionshipBreakdown breakdown={entry.breakdown} />
+            {entry.verifiedPlayers!==undefined&&<p className="championship-context">Verified historical evidence: {entry.verifiedPlayers}/{entry.playersCount} players. Unknown evidence is neutral.</p>}
 
             {entry.bestXI.length > 0 && (
               <div className="best-xi-box">
-                <small>PROJECTED PLAYING XI ({entry.bestXI.length}/11)</small>
+                <small>{room.result?"PROJECTED SCORING LINEUP":"PROJECTED PLAYING XI"} ({entry.bestXI.length}/{room.result?.targetLineup??11})</small>
                 <div className="best-xi-chips">
                   {entry.bestXI.map((p) => (
                     <span key={p.playerId} className="xi-chip">

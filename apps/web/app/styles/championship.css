@@ -1,0 +1,23 @@
+.championship-summary{display:grid;gap:14px;padding:18px;border:1px solid var(--border-strong);border-radius:16px;background:var(--surface);color:var(--text);min-width:0;overflow-wrap:anywhere;margin-block:12px}
+.championship-head{display:flex;align-items:flex-start;gap:14px}
+.championship-head h2{margin:4px 0;font-size:clamp(20px,3vw,30px);line-height:1.2}
+.championship-head p,.championship-context,.championship-legacy{font-size:13px;color:var(--muted);line-height:1.5;margin:0}
+.championship-emblem{display:grid;place-items:center;width:52px;height:52px;flex:none;background:var(--surface-2);border:1px solid var(--border);border-radius:14px;color:var(--warm)}
+.championship-leaders,.championship-awards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}
+.championship-leader{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px}
+.championship-leader>div:first-child{display:grid;gap:4px;min-width:0}
+.championship-leader strong{font-size:clamp(16px,2vw,24px);line-height:1.2}
+.championship-leader small,.championship-awards small,.championship-awards span{font-size:12px;color:var(--muted)}
+.championship-score{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;flex:none;line-height:1}
+.championship-score small{font-size:12px}
+.championship-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:13px}
+.championship-facts span,.championship-awards>div{padding:10px;border:1px solid var(--border);border-radius:10px}
+.championship-awards>div{display:grid;gap:4px}
+.championship-rules{margin-block:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);font-size:13px;color:var(--text);line-height:1.5}
+.championship-rules summary,.championship-rank-detail summary{cursor:pointer;font-weight:700;min-height:28px}
+.championship-rules p{margin:8px 0 0}
+.championship-rank-detail{width:100%;min-width:0;grid-column:1/-1}
+.championship-rank-detail p{font-size:12px;line-height:1.5;margin:8px 0;overflow-wrap:anywhere}
+.archive-standings .archive-rank{flex-wrap:wrap;min-width:0}
+.archive-rank small{color:var(--muted);font-size:12px}
+@media(max-width:480px){.championship-summary{padding:12px}.championship-emblem{width:42px;height:42px}.championship-score{font-size:23px}.championship-rank-detail .score-breakdown-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
