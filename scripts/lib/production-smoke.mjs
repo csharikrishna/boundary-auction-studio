@@ -29,9 +29,11 @@ async function boundedBody(response, maxBytes) {
 
 // One private, non-durable room. Never target existing rooms, retry ambiguous
 // mutations, run a load test, or send operator/admin credentials.
+export class SmokeFailure extends Error {}
 export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomBytes(6).toString("hex").toUpperCase()}={}) {
   requireCheck(/^QA[A-F0-9]{12}$/.test(roomId),"Invalid generated smoke room ID");
   const steps=[], sockets=[];
+  let activeStep="initialization";
   let completed=false, host="", access="", peer="";
   const roomPath="/api/rooms/"+roomId;
   async function request(path, method="GET", body, credentials={}, expected=200, binary=false) {
@@ -47,7 +49,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
   }
   const headers=()=>({"x-participant-id":host,"x-room-access":access});
   const peerHeaders=()=>({"x-participant-id":peer,"x-room-access":access});
-  async function step(label,fn) { await fn(); steps.push({label,status:"pass"}); }
+  async function step(label,fn) { activeStep=label; await fn(); steps.push({label,status:"pass"}); }
   async function joined(token) {
     const socket=connect(origin,{transports:["websocket"],forceNew:true,reconnection:false,autoConnect:false,timeout:8000});
     sockets.push(socket);
@@ -80,7 +82,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
       requireCheck(state.roomId===roomId && typeof state.participantCredential==="string","Peer join failed");
       peer=state.participantCredential;
     });
-    let a,b,lot;
+    let a,b,lot,winningAmount;
     await step("Socket joins and authoritative start",async()=>{
       a=await joined(host);b=await joined(peer);
       requireCheck((await a.socket.timeout(8000).emitWithAck("room:start",{roomId})).ok,"Start rejected");
@@ -90,6 +92,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
     });
     await step("Bid, reconnect and state convergence",async()=>{
       const amount=lot.nextBidLakh??lot.player.basePrice;
+      winningAmount=amount;
       const ack=await b.socket.timeout(8000).emitWithAck("auction:bid",{roomId,teamCode:"MI",playerId:lot.player.id,amountLakh:amount});
       requireCheck(ack?.ok,"Bid rejected");
       b.socket.disconnect();
@@ -107,7 +110,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
     await step("Authorized exports and private archive",async()=>{
       await request(roomPath+"/archive","GET",undefined,{},403);
       const archive=await request(roomPath+"/archive","GET",undefined,headers());
-      requireCheck(archive.teams?.some(team=>team.code==="MI"&&team.squad?.some(p=>p.id===lot.player.id && p.priceLakh===lot.nextBidLakh)),"Final archive missing purchased player");
+      requireCheck(archive.teams?.some(team=>team.code==="MI"&&team.squad?.some(p=>p.id===lot.player.id && p.priceLakh===winningAmount)),"Final archive missing purchased player");
       const pdf=await request(roomPath+"/archive/exports/pdf","GET",undefined,headers(),200,true);
       requireCheck(pdf.subarray(0,5).toString()==="%PDF-","Invalid PDF signature");
       const xlsx=await request(roomPath+"/archive/exports/xlsx","GET",undefined,headers(),200,true);
@@ -117,7 +120,7 @@ export async function runSmoke(origin,{fetcher=fetch,connect,roomId="QA"+randomB
   } catch(error) {
     // No retries after ambiguous mutations; never finalize an unconfirmed room.
     // The isolated test room expires under existing cleanup policy.
-    const safe=new Error("Smoke failed after "+steps.length+" completed checks; room "+roomId);
+    const safe=new SmokeFailure("Smoke failed at "+activeStep+" after "+steps.length+" completed checks; room "+roomId);
     throw safe;
   } finally {
     for(const socket of sockets)socket.disconnect();

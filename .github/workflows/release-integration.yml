@@ -95,7 +95,8 @@ jobs:
           path: release-check/
 
   browser:
-    runs-on: ubuntu-latest
+    # Pin browser dependency installation to a supported runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -149,7 +150,7 @@ jobs:
       - run: npx tsx scripts/redis-release-check.ts
 
   voice-p2p:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       redis:
