@@ -35,7 +35,7 @@ with sync_playwright() as p:
     token=page.evaluate("(room)=>localStorage.getItem('boundary-pid-'+room)",room)
     assert token
     voice_ui=os.getenv("NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE")=="true"
-    voice_button=page.get_by_role("button",name="Voice chat",exact=True)
+    voice_button=page.get_by_role("button",name=re.compile(r"^Voice chat:"))
     if voice_ui:
         expect(voice_button).to_be_visible()
         voice_button.click()
@@ -86,7 +86,7 @@ with sync_playwright() as p:
     watcher.screenshot(path=str(out/"pool-sets-desktop.png"))
     watcher.set_viewport_size({"width":390,"height":844})
     if voice_ui:
-        watcher.get_by_role("button",name="Voice chat",exact=True).click()
+        watcher.get_by_role("button",name=re.compile(r"^Voice chat:")).click()
         voice_panel=watcher.get_by_role("region",name="Auction voice")
         expect(voice_panel).to_be_visible()
         assert voice_panel.evaluate("(el)=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}")

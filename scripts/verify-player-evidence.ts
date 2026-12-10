@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { getDefaultEvidenceDiagnostics } from "../apps/server/src/auction/ai/playerEvidence.js";
+
+const report = JSON.parse(readFileSync(new URL("../data/player-evidence.json", import.meta.url), "utf8"));
+const snapshot = JSON.parse(readFileSync(new URL("../data/auction-snapshot.json", import.meta.url), "utf8"));
+const catalogueIds = new Set<string>(snapshot.players.map((p:{id:string})=>p.id));
+const records = Object.values(report.records) as Array<{playerId:string;status:string;registryId?:string|null}>;
+assert.equal(records.length,catalogueIds.size,"Evidence record count differs from catalogue");
+assert.ok(records.every(r=>catalogueIds.has(r.playerId)),"Unknown catalogue ID");
+assert.equal(new Set(records.map(r=>r.playerId)).size,catalogueIds.size,"Duplicate catalogue record IDs");
+const diagnostics=getDefaultEvidenceDiagnostics();
+assert.equal(diagnostics.status,"active");
+assert.equal(diagnostics.catalogSha256Match,true);
+assert.equal(diagnostics.invalidRecordsSkipped,0);
+assert.ok(diagnostics.verifiedRecords>0,"No verified evidence");
+assert.equal(diagnostics.totalRecords,records.length);
+assert.equal(diagnostics.verifiedRecords,records.filter(r=>r.status==="verified_raw_evidence").length);
+const registryWithoutEvidence=records.filter(r=>r.status!=="verified_raw_evidence"&&r.registryId).length;
+const unresolvedRegistry=records.filter(r=>!r.registryId).length;
+assert.equal(diagnostics.verifiedRecords+registryWithoutEvidence+unresolvedRegistry,records.length);
+assert.equal(report.coverage.verifiedEvidenceCount,diagnostics.verifiedRecords);
+assert.equal(report.coverage.registryMatchedCount,diagnostics.verifiedRecords+registryWithoutEvidence);
+assert.equal(report.coverage.totalCatalogPlayers,records.length);
+console.log(JSON.stringify({diagnostics,coverage:{verified:diagnostics.verifiedRecords,registryWithoutEvidence,unresolvedRegistry,ambiguous:report.ambiguous?.length??0,coveragePct:Number((100*diagnostics.verifiedRecords/records.length).toFixed(2))}},null,2));

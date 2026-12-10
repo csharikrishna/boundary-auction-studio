@@ -4,6 +4,7 @@ import type { CacheClient } from "../infra/redisCache.js";
 import type { SupabaseStore } from "../infra/supabaseStore.js";
 import type { ResourceSnapshot } from "../infra/resourceMonitor.js";
 import { asyncRoute, isAuthorizedAdmin } from "./utils.js";
+import { getDefaultEvidenceDiagnostics } from "../auction/ai/playerEvidence.js";
 
 type HealthDependencies = {
   env: ServerEnv;
@@ -57,6 +58,6 @@ export function registerHealthRoutes(app: Express, deps: HealthDependencies): vo
     if (!isAuthorizedAdmin(req, res, env)) return;
     res.setHeader("Cache-Control", "no-store");
     if (!deps.resourceStatus) return res.status(503).json({ error: "Resource telemetry not initialized." });
-    res.json(deps.resourceStatus());
+    res.json({ ...deps.resourceStatus(), playerEvidence: getDefaultEvidenceDiagnostics(), persistenceQueue: deps.persistenceStatus?.() });
   });
 }

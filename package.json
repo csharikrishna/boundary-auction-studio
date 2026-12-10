@@ -21,12 +21,16 @@
     "images:optimize": "node scripts/optimize-player-images.mjs",
     "test:images": "node --test scripts/tests/*.test.mjs",
     "test:load": "tsx scripts/load-test.mjs",
+    "test:load:100": "tsx scripts/load-test.mjs --rooms 10 --participants 10 --bids 12",
     "test": "npm run test --workspace @boundary/server && npm run test:images && npm run verify:images",
     "verify:images": "node scripts/verify-player-images.mjs",
     "deploy:all": "powershell -ExecutionPolicy Bypass -File scripts/deploy-all.ps1",
     "verify:docs": "node scripts/verify-docs.mjs",
     "verify:architecture": "node scripts/verify-architecture.mjs",
-    "verify:routes": "node scripts/verify-routes.mjs"
+    "verify:routes": "node scripts/verify-routes.mjs",
+    "benchmark:runtime": "tsx scripts/benchmark-runtime.ts",
+    "verify:production": "node scripts/verify-production.mjs",
+    "verify:evidence": "tsx scripts/verify-player-evidence.ts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

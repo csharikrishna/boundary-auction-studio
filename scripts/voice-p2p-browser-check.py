@@ -213,14 +213,27 @@ def wait_packets_increase(page, baseline: int, delta: int = 5, timeout: int = 15
     raise AssertionError(f"Inbound RTP did not increase ({label}): baseline={baseline}, current={get_inbound_packets(page)}")
 
 
-def open_voice_and_join(page):
-    trigger = page.get_by_role("button", name=re.compile(r"^Voice chat"))
+def open_voice_panel(page):
+    trigger = page.get_by_role("button", name=re.compile(r"^Voice chat:"))
+    expect(trigger).to_be_visible(timeout=20000)
     if trigger.get_attribute("aria-expanded") != "true":
         trigger.click(timeout=20000)
     panel = page.get_by_role("region", name="Auction voice")
+    expect(panel.get_by_role("button", name="Join voice")).to_be_visible(timeout=20000)
+    return panel
+
+
+def open_voice_and_join(page, expect_blocked=False, expect_denied=False):
+    panel = open_voice_panel(page)
     panel.get_by_role("button", name="Join voice").click()
     expect(panel.get_by_role("button", name=re.compile(r"^Leave", re.I))).to_be_visible(timeout=20000)
-    expect(panel.get_by_text(re.compile(r"Direct", re.I)).first).to_be_visible(timeout=20000)
+    if expect_blocked:
+        expect(panel.get_by_role("button", name="Tap to hear room audio")).to_be_visible(timeout=20000)
+    elif expect_denied:
+        # Browser Permissions may report denied before getUserMedia is attempted.
+        expect(panel.locator(".boundary-voice-head-status")).to_contain_text(re.compile(r"Direct|Microphone permission denied", re.I), timeout=20000)
+    else:
+        expect(panel.locator(".boundary-voice-head-status")).to_contain_text(re.compile(r"Direct", re.I), timeout=20000)
     return panel
 
 
@@ -292,11 +305,17 @@ def run_all():
             ]
         )
         room, api, state, ctx_a, host, ctx_b, peer, make_ctx = create_room_and_peers(browser)
+        # Opening the panel is a trusted gesture that can initialize the separate
+        # auction-sound context. Measure after that gesture, before joining voice.
+        open_voice_panel(host)
+        open_voice_panel(peer)
         baseline_audio_ctx_a = host.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen")
         baseline_audio_ctx_b = peer.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen")
 
         panel_a = open_voice_and_join(host)
         panel_b = open_voice_and_join(peer)
+        assert host.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen") > baseline_audio_ctx_a, "Voice AudioContext not observed"
+        assert peer.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen") > baseline_audio_ctx_b, "Voice AudioContext not observed"
         expect(panel_a.get_by_text("Voice peer", exact=True)).to_be_visible(timeout=15000)
 
         # Scenario 1: Listening with mic OFF (Peer A mic OFF + speaker ON receives inbound RTP & plays audio from Peer B)
@@ -436,8 +455,10 @@ def run_all():
         ctx_m.add_init_script(f"localStorage.setItem('boundary-pid-{room}', {res_m.json()['participantCredential']!r})")
         mobile = ctx_m.new_page()
         mobile.goto(host.url)
+        open_voice_panel(mobile)
         baseline_audio_ctx_m = mobile.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen")
-        panel_m = open_voice_and_join(mobile)
+        panel_m = open_voice_and_join(mobile, expect_blocked=True)
+        assert mobile.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen") > baseline_audio_ctx_m, "Mobile voice AudioContext not observed"
         wait_predicate(mobile, PACKET_CHECK, timeout=45000, label="S6 mobile receives RTP from peer B")
         wait_predicate(mobile, "() => window.__autoplayBlockedCount > 0", timeout=15000, label="S6 autoplay blocked triggered")
 
@@ -449,6 +470,7 @@ def run_all():
         mobile.evaluate("() => { window.__autoplayArmUnlock = true; }")
         unlock_btn.click()
         expect(unlock_btn).to_have_count(0, timeout=15000)
+        expect(panel_m.locator(".boundary-voice-head-status")).to_contain_text(re.compile(r"Direct", re.I), timeout=15000)
         wait_predicate(
             mobile,
             "() => [...document.querySelectorAll('audio')].filter(a=>a.srcObject instanceof MediaStream).every(a=>!a.paused && !a.muted)",
@@ -489,8 +511,10 @@ def run_all():
             has_touch=True,
             permissions=[],
             extra_js="""(() => {
+              window.__deniedMicRequests = 0;
               if (navigator.mediaDevices) {
                 navigator.mediaDevices.getUserMedia = async () => {
+                  window.__deniedMicRequests += 1;
                   throw new DOMException("Permission denied", "NotAllowedError");
                 };
               }
@@ -499,10 +523,19 @@ def run_all():
         ctx_d.add_init_script(f"localStorage.setItem('boundary-pid-{room}', {res_denied.json()['participantCredential']!r})")
         denied = ctx_d.new_page()
         denied.goto(host.url)
-        panel_d = open_voice_and_join(denied)
-        panel_d.get_by_role("button", name="Mic OFF", exact=True).click()
+        open_voice_panel(denied)
+        baseline_audio_ctx_d = denied.evaluate("async () => (await window.__voiceMetrics()).audioContextsOpen")
+        panel_d = open_voice_and_join(denied, expect_denied=True)
+        mic_d = panel_d.get_by_role("button", name="Mic OFF", exact=True)
+        expect(mic_d).to_be_enabled(timeout=15000)
+        mic_d.click()
         expect(panel_d.get_by_role("alert")).to_contain_text(re.compile(r"permission denied|denied", re.I), timeout=10000)
+        expect(mic_d).to_be_enabled(timeout=10000)
+        assert denied.evaluate("() => window.__deniedMicRequests") > 0, "Permission rejection was not exercised"
+        assert denied.evaluate("async () => (await window.__voiceMetrics()).activeLocalTracks") == 0
         panel_d.get_by_role("button", name=re.compile(r"^Leave", re.I)).click()
+        wait_predicate(denied, "() => window.__voicePCs.every(pc => pc.connectionState === 'closed')", timeout=15000, label="denied peer leave closes PCs")
+        wait_predicate(denied, "async () => (await window.__voiceMetrics()).audioContextsOpen <= " + str(baseline_audio_ctx_d), timeout=5000, label="denied peer leave closes audio context")
 
         report["scenarios"]["6_mobile_autoplay_and_permissions"] = "PASS"
         print("Scenario 6 PASS: Mobile playsInline, autoplay unlock, speaker/mic controls, and permission denied handled.")

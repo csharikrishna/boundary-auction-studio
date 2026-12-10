@@ -15,6 +15,10 @@
 | `player-evidence.json` | 466 | Offline Cricsheet (CC BY 4.0) IPL evidence report (83 verified, 383 unknown) |
 | `playauctiongame_R6Y88C_full_auction_results.xlsx` | Workbook | Original workbook supplied as a reference and validation sample |
 
+## Evidence verification
+
+Run `npm run verify:evidence` to validate the committed artifact against the catalogue and runtime provider. At the PR #19 baseline, 83 players have verified evidence, 65 have registry IDs but no verified IPL performance records, and 318 have no resolved registry ID (including ambiguous matches). These are distinct missingness categories; never fill them with invented statistics. The effective evidence version hashes validated scores and metadata, while the artifact digest hashes the complete normalized file. Retain compatible evidence across deployments; active-room evidence pinning across different release versions still requires a separate compatibility design.
+
 ## Important interpretation
 
 The captured auction reached player indices 0 through 285 (286 players). Of those, 231 were sold and 55 were unsold. The other 180 entries in the 466-player pool were not reached and must not be labelled unsold.

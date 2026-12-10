@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { parseArgs } from "node:util";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import express from "express";
 import { Server } from "socket.io";
 import { io as connect } from "socket.io-client";
@@ -11,9 +13,17 @@ import { RoomCoordinator } from "../apps/server/src/infra/roomCoordinator.ts";
 import { createSupabaseStore } from "../apps/server/src/infra/supabaseStore.ts";
 import { registerSocketGateway } from "../apps/server/src/ws/socketGateway.ts";
 
-const ROOM_COUNT = 5;
-const TEAMS = ["CSK", "MI", "RCB", "KKR", "DC", "PBKS"];
-const BIDS_PER_ROOM = 12;
+const { values } = parseArgs({options:{rooms:{type:"string",default:"5"},participants:{type:"string",default:"6"},bids:{type:"string",default:"12"}}});
+function bounded(value,min,max,label) {
+  const n=Number(value);
+  assert.ok(Number.isSafeInteger(n)&&n>=min&&n<=max,label+" must be between "+min+" and "+max);
+  return n;
+}
+const ROOM_COUNT = bounded(values.rooms,1,10,"rooms");
+const PARTICIPANTS = bounded(values.participants,2,10,"participants");
+const TEAMS = ["CSK","MI","RCB","KKR","DC","PBKS","RR","SRH","GT","LSG"].slice(0,PARTICIPANTS);
+const BIDS_PER_ROOM = bounded(values.bids,2,16,"bids");
+const distributedSources=ROOM_COUNT>8||ROOM_COUNT*(PARTICIPANTS-1)>60;
 
 const repo = new DataRepository();
 const snapshot = await repo.load();
@@ -35,6 +45,9 @@ const env = {
 };
 
 const app = express();
+// This fixture binds only to loopback and uses in-memory storage. Larger
+// workloads simulate independent room source IPs without disabling rate limits.
+if (distributedSources) app.set("trust proxy","loopback");
 app.use(express.json());
 registerRoomRoutes(app, {
   env,
@@ -54,17 +67,22 @@ registerSocketGateway(io, engine, undefined, coordinator);
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const clients = [];
+const delay = monitorEventLoopDelay({resolution:10});
+delay.enable();
+const memoryBefore=process.memoryUsage();
 
 try {
   const latencies = [];
   const creationLatencies = [];
+  let acceptedBids=0, rejectedBids=0;
   const startedAt = Date.now();
 
   await Promise.all(
     Array.from({ length: ROOM_COUNT }, async (_, roomIdx) => {
       const roomId = `LOAD${roomIdx + 1}`;
+      const fetchRoom=(url,init={})=>fetch(url,{...init,headers:{...init.headers,...(distributedSources?{"X-Forwarded-For":`192.0.2.${roomIdx+1}`}:{})}});
       const createStarted = performance.now();
-      const createRes = await fetch(`${base}/api/rooms`, {
+      const createRes = await fetchRoom(`${base}/api/rooms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -90,7 +108,7 @@ try {
       for (let tIdx = 0; tIdx < TEAMS.length; tIdx += 1) {
         let token = hostData.participantCredential;
         if (tIdx > 0) {
-          const jRes = await fetch(`${base}/api/rooms/${roomId}/join`, {
+          const jRes = await fetchRoom(`${base}/api/rooms/${roomId}/join`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ managerName: `Mgr-${roomIdx}-${tIdx}`, teamCode: TEAMS[tIdx] }),
@@ -113,7 +131,8 @@ try {
       // Sustained concurrent bid/chat/pool bursts
       for (let step = 0; step < BIDS_PER_ROOM; step += 1) {
         const actor = roomClients[step % roomClients.length];
-        const stateRes = await fetch(`${base}/api/rooms/${roomId}`, { headers: { "x-participant-id": actor.token } });
+        const stateRes = await fetchRoom(`${base}/api/rooms/${roomId}`, { headers: { "x-participant-id": actor.token } });
+        assert.equal(stateRes.status,200,"Room state read failed");
         const st = await stateRes.json();
         const lot = st.currentAuction;
         if (!lot || lot.status !== "active" || lot.highestTeamCode === actor.teamCode) continue;
@@ -126,6 +145,7 @@ try {
           amountLakh: lot.nextBidLakh ?? lot.player.basePrice,
         });
         latencies.push(performance.now() - t0);
+        if(bidAck.ok) acceptedBids++; else rejectedBids++;
         if (!bidAck.ok && !String(bidAck.error || "").includes("changed")) {
           throw new Error(`Unexpected bid rejection: ${bidAck.error}`);
         }
@@ -137,7 +157,7 @@ try {
           assert.equal(chatAck.ok, true);
         }
         if (step % 4 === 0) {
-          const poolRes = await fetch(`${base}/api/rooms/${roomId}/pool?limit=24&offset=0`);
+          const poolRes = await fetchRoom(`${base}/api/rooms/${roomId}/pool?limit=24&offset=0`);
           assert.equal(poolRes.status, 200);
           const poolJson = await poolRes.json();
           assert.ok(poolJson.items.length <= 24);
@@ -157,11 +177,19 @@ try {
   latencies.sort((a, b) => a - b);
   const p50 = latencies[Math.floor(latencies.length * 0.5)] || 0;
   const p95 = latencies[Math.floor(latencies.length * 0.95)] || 0;
+  const p99 = latencies[Math.min(latencies.length-1,Math.floor(latencies.length*0.99))] || 0;
+  assert.equal(latencies.length,ROOM_COUNT*BIDS_PER_ROOM,"Incomplete bid workload");
+  assert.equal(acceptedBids,ROOM_COUNT*BIDS_PER_ROOM,"Expected every sequential fixture bid to succeed");
+  assert.equal(rejectedBids,0,"Unexpected rejected fixture bids");
+  assert.equal(clients.length,ROOM_COUNT*PARTICIPANTS);
   assert.ok(p95 < 500, `p95 WS bid latency too high: ${p95.toFixed(1)}ms`);
   console.log(
-    `Load test passed: rooms=${ROOM_COUNT}, clients=${clients.length}, bids=${latencies.length}, wall=${Date.now() - startedAt}ms, p50=${p50.toFixed(1)}ms, p95=${p95.toFixed(1)}ms`,
+    `Load test passed: rooms=${ROOM_COUNT}, clients=${clients.length}, bids=${latencies.length}, accepted=${acceptedBids}, rejected=${rejectedBids}, wall=${Date.now() - startedAt}ms, p50=${p50.toFixed(1)}ms, p95=${p95.toFixed(1)}ms, p99=${p99.toFixed(1)}ms`,
   );
+  const after=process.memoryUsage();
+  console.log(JSON.stringify({workload:"local-memory",distributedSources,heapBeforeMb:memoryBefore.heapUsed/1048576,heapAfterMb:after.heapUsed/1048576,rssMb:after.rss/1048576,eventLoopP99Ms:delay.percentile(99)/1e6}));
 } finally {
+  delay.disable();
   for (const c of clients) c.disconnect();
   await coordinator.close();
   await io.close();
