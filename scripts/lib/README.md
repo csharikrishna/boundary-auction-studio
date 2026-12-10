@@ -17,6 +17,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 - dependency-graph.mjs
 - image-ranking.mjs
 - player-evidence.mjs
+- production-preflight.mjs
 - source-contracts.mjs
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->

@@ -27,7 +27,8 @@
     "verify:docs": "node scripts/verify-docs.mjs",
     "verify:architecture": "node scripts/verify-architecture.mjs",
     "verify:routes": "node scripts/verify-routes.mjs",
-    "benchmark:runtime": "tsx scripts/benchmark-runtime.ts"
+    "benchmark:runtime": "tsx scripts/benchmark-runtime.ts",
+    "verify:production": "node scripts/verify-production.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

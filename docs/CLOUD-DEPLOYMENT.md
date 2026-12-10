@@ -33,3 +33,25 @@ Boundary Auction Studio is structured for clean separation across **Vercel**, **
      - `010_snapshot_tombstone_lock.sql`: Replaces `guard_auction_archive()` in-place to lock `auction_room_codes` `FOR SHARE` and block resurrection of disbanded/expired rooms. Backwards-compatible and rollback-safe.
      - `011_atomic_room_revocation.sql`: Adds `commit_room_revocation(...)` RPC used by `supabaseStore.commitRevocationSnapshot`; apply before deploying `@boundary/server` when Supabase is enabled. Additive and rollback-safe.
    - Non-blocking background sync saves live room states (`auction_rooms`), sold lots (`auction_purchases`), and admin portrait overrides (`player_image_overrides`). Rooms are automatically restored on demand if the Render backend restarts.
+
+
+## Operator preflight (PR #19)
+
+Run from a trusted operator workstation with Node 22 and the existing dependencies
+installed. Supply the target environment explicitly using a protected local env
+file or environment variables. Never commit it or paste its values into a report.
+
+- Configuration only: `npm run verify:production`
+- Explicit read-only probes: `npm run verify:production -- --live`
+- Exit codes: 0 all automated checks pass with no manual dispositions; 1 at
+  least one failed check; 2 required manual verification remains or invalid CLI
+  usage. Warnings alone do not fail the command.
+- The checker never writes to Redis or Supabase, invokes mutation RPCs, creates
+  rooms, applies migrations or follows redirects. Redis INFO may be restricted
+  by providers; confirm noeviction manually if unavailable. OpenAPI RPC discovery
+  confirms exposure, not applied migration contents, SQL privileges, backups or
+  transactional semantics. Hosted Socket.IO handshake remains a separate test.
+- Read-only probes can wake a sleeping backend. Run on demand, not as a keepalive.
+- Before production promotion, verify a restorable backup, the actual schema
+  and migration order, provider configuration, deployed commit identities,
+  rollback compatibility, and smoke tests with separate operator authorization.
