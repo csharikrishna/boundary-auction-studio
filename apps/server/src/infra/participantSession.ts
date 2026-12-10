@@ -1,8 +1,15 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
 const ephemeralSecret = randomBytes(32).toString("hex");
+let warnedEphemeralSecret = false;
 function secret(): string {
-  return process.env.PARTICIPANT_SESSION_SECRET || process.env.IMPORT_ADMIN_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ephemeralSecret;
+  const configured = process.env.PARTICIPANT_SESSION_SECRET || process.env.IMPORT_ADMIN_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (configured) return configured;
+  if (!warnedEphemeralSecret && process.env.NODE_ENV === "production") {
+    warnedEphemeralSecret = true;
+    console.warn("PARTICIPANT_SESSION_SECRET is unset in production; using process-local ephemeral secret.");
+  }
+  return ephemeralSecret;
 }
 function signature(prefix: string, roomId: string, nonce: string): string {
   return createHmac("sha256", secret())

@@ -363,3 +363,37 @@ test("room audit backpressure keeps other rooms moving and preserves per-room FI
   q.acknowledge("A",2);
   assert.equal(q.length,0); assert.equal(q.bytes,0);
 });
+
+test("redis-configured cache fails closed on locks, quotas, revocations, tombstones, and presence when disconnected", async () => {
+  const cache = await createCacheClient("redis://127.0.0.1:1");
+  const engine = new AuctionEngine(snapshot);
+  const supabase = createSupabaseStore("", "");
+  const coordinator = new RoomCoordinator({ engine, cache, supabase });
+  try {
+    assert.equal(cache.mode, "redis");
+    assert.equal(cache.isConnected(), false);
+    assert.equal(await cache.ping(), false);
+    assert.equal(await cache.acquireLock("boundary:lock:DISC", "owner-1", 5000), false);
+    assert.equal(await cache.acquireOrRenewLease("boundary:ticklease:DISC", "owner-1", 5000), false);
+    assert.equal(await cache.consumeSharedQuota!("voice:quota:DISC", 10, 60_000), false);
+    assert.equal(await cache.commitRoomSnapshot!("boundary:room:DISC", "boundary:lock:DISC", "owner-1", { state: { version: 1 } }, 60), false);
+
+    await assert.rejects(() => cache.getSharedJson!("boundary:room:DISC"), /Shared Redis unavailable/);
+    await assert.rejects(() => cache.markRevoked("tok_disc", 60), /Shared revocation storage unavailable/);
+    assert.equal(await cache.isRevoked("tok_disc"), true);
+    await assert.rejects(() => cache.isRevoked("tok_disc_unknown"), /Shared revocation storage unavailable/);
+    await assert.rejects(() => cache.readRevocationStatus!("tok_disc_unknown"), /Shared revocation storage unavailable/);
+    await assert.rejects(() => cache.markRoomDisbanded!("DISC", 60), /Shared room tombstone storage unavailable/);
+    await assert.rejects(() => cache.isRoomDisbanded!("DISC"), /Shared room tombstone storage unavailable/);
+    await assert.rejects(() => cache.renewPresenceLease!("DISC", "p1", "sock1", "w1", 5000), /Shared presence storage unavailable/);
+    await assert.rejects(() => cache.releasePresenceLease!("DISC", "p1", "sock1", "w1"), /Shared presence storage unavailable/);
+    await assert.rejects(() => cache.countActivePresence!("DISC", "p1"), /Shared presence storage unavailable/);
+    await assert.rejects(
+      () => coordinator.withRoomMutation("DISC", () => {}),
+      /Shared coordination unavailable/,
+    );
+  } finally {
+    await coordinator.close();
+    await cache.close();
+  }
+});

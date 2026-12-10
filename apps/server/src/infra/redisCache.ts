@@ -362,8 +362,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async commitRoomSnapshot(key,lockKey,owner,value,ttl){
       if(!ready||client.status!=="ready")return false;
       const payload=JSON.stringify(value);
-      const result=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[3])==1 then return 0 end; if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",3,key,lockKey,"boundary:disbanded:"+key.slice("boundary:room:".length),owner,payload,ttl);
-      if(Number(result)!==1)return false;memSetRaw(key,payload,ttl);return true;
+      const ex=Math.max(1,Math.ceil(ttl));
+      const result=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[3])==1 then return 0 end; if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",3,key,lockKey,"boundary:disbanded:"+key.slice("boundary:room:".length),owner,payload,ex);
+      if(Number(result)!==1)return false;memSetRaw(key,payload,ex);return true;
     },
     async getJson<T>(key: string) {
       if (ready && client.status === "ready") {
@@ -384,9 +385,10 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
         try {
           const payload = JSON.stringify(value);
           if(key.startsWith("boundary:room:")){
-            const accepted=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[2])==1 then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",2,key,"boundary:disbanded:"+key.slice("boundary:room:".length),payload,Math.max(1,ttlSeconds));
-            if(Number(accepted)===1)memSetRaw(key,payload,ttlSeconds);
-          }else if (ttlSeconds > 0) await client.set(key, payload, "EX", ttlSeconds);
+            const ex=Math.max(1,Math.ceil(ttlSeconds));
+            const accepted=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[2])==1 then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",2,key,"boundary:disbanded:"+key.slice("boundary:room:".length),payload,ex);
+            if(Number(accepted)===1)memSetRaw(key,payload,ex);
+          }else if (ttlSeconds > 0) await client.set(key, payload, "EX", Math.ceil(ttlSeconds));
           else await client.set(key, payload);
         } catch { /* keep auction loop non-blocking */ }
       }
@@ -402,8 +404,9 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async consumeSharedQuota(key,max,windowMs) {
       if (!ready || client.status !== "ready") return false;
       const redisKey="boundary:quota:"+createHash("sha256").update(key).digest("hex");
+      const px=Math.max(1,Math.ceil(windowMs));
       try {
-        return Number(await client.eval("local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=tonumber(ARGV[1]) then return 0 end; if n==0 then redis.call('SET',KEYS[1],1,'PX',ARGV[2]) else redis.call('INCR',KEYS[1]) end; return 1",1,redisKey,max,windowMs))===1;
+        return Number(await client.eval("local n=tonumber(redis.call('GET',KEYS[1]) or '0'); if n>=tonumber(ARGV[1]) then return 0 end; if n==0 then redis.call('SET',KEYS[1],1,'PX',ARGV[2]) else redis.call('INCR',KEYS[1]) end; return 1",1,redisKey,max,px))===1;
       } catch { return false; }
     },
     async consumeRateLimit(key,max,windowMs) {
@@ -411,7 +414,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       if (ready && client.status === "ready") {
         try {
           const redisKey="boundary:limit:"+createHash("sha256").update(key).digest("hex");
-          const count=await client.eval("local n=redis.call(\'INCR\',KEYS[1]); if n==1 then redis.call(\'PEXPIRE\',KEYS[1],ARGV[1]) end; return n",1,redisKey,windowMs);
+          const px=Math.max(1,Math.ceil(windowMs));
+          const count=await client.eval("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end; return n",1,redisKey,px);
           return Number(count)<=max;
         } catch { /* bounded local fallback */ }
       }
@@ -420,7 +424,8 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async acquireLock(key, ownerToken, ttlMs) {
       if (ready && client.status === "ready") {
         try {
-          const res = await client.set(key, ownerToken, "PX", ttlMs, "NX");
+          const px = Math.max(100, Math.ceil(ttlMs));
+          const res = await client.set(key, ownerToken, "PX", px, "NX");
           return res === "OK";
         } catch { /* fall back to local lock */ }
       }
@@ -438,12 +443,13 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async acquireOrRenewLease(key, ownerToken, ttlMs) {
       if (ready && client.status === "ready") {
         try {
+          const px = Math.max(100, Math.ceil(ttlMs));
           const ok = await client.eval(
             "local v=redis.call('GET',KEYS[1]); if (not v) or v==ARGV[1] then redis.call('SET',KEYS[1],ARGV[1],'PX',ARGV[2]); return 1 end; return 0",
             1,
             key,
             ownerToken,
-            ttlMs,
+            px,
           );
           return Number(ok) === 1;
         } catch { /* fall back to local lease */ }
@@ -460,23 +466,51 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       queueMicrotask(() => localBus.emit(channel, payload));
     },
     async subscribe(channel, handler) {
-      if (ready && client.status === "ready") {
+      let unsubscribed = false;
+      let activeSub: Redis | null = null;
+      let onMsg: ((ch: string, msg: string) => void) | null = null;
+      let connecting = false;
+      const attachRedisSub = async (): Promise<boolean> => {
+        if (unsubscribed || activeSub || connecting || !ready || client.status !== "ready") return false;
+        connecting = true;
         try {
           const sub = client.duplicate({ lazyConnect: true, maxRetriesPerRequest: 1 });
           sub.on("error", () => {});
           await sub.connect();
-          const onMsg = (ch: string, msg: string) => { if (ch === channel) handler(msg); };
-          sub.on("message", onMsg);
-          await sub.subscribe(channel);
-          return async () => {
-            sub.off("message", onMsg);
-            try { await sub.unsubscribe(channel); } catch {}
+          if (unsubscribed) {
             try { await sub.quit(); } catch { sub.disconnect(); }
-          };
-        } catch { /* fallback to local bus */ }
+            return false;
+          }
+          const msgHandler = (ch: string, msg: string) => { if (ch === channel) handler(msg); };
+          sub.on("message", msgHandler);
+          await sub.subscribe(channel);
+          activeSub = sub;
+          onMsg = msgHandler;
+          localBus.off(channel, handler);
+          return true;
+        } catch {
+          return false;
+        } finally {
+          connecting = false;
+        }
+      };
+      const onReady = () => { void attachRedisSub(); };
+      if (!(await attachRedisSub())) {
+        localBus.on(channel, handler);
+        client.on("ready", onReady);
       }
-      localBus.on(channel, handler);
-      return async () => { localBus.off(channel, handler); };
+      return async () => {
+        unsubscribed = true;
+        client.off("ready", onReady);
+        localBus.off(channel, handler);
+        if (activeSub) {
+          const sub = activeSub;
+          activeSub = null;
+          if (onMsg) sub.off("message", onMsg);
+          try { await sub.unsubscribe(channel); } catch {}
+          try { await sub.quit(); } catch { sub.disconnect(); }
+        }
+      };
     },
     async markRevoked(tokenId, ttlSeconds) {
       localMarkRevoked(tokenId, ttlSeconds);
@@ -575,15 +609,15 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async renewPresenceLease(roomId, participantId, connectionId, workerId, ttlMs) {
       const id = roomId.trim().toUpperCase();
       const leaseMs = Math.max(5000, Math.ceil(ttlMs));
-      if (!ready || client.status !== "ready") return localRenewPresence(id, participantId, connectionId, workerId, leaseMs);
+      if (!ready || client.status !== "ready") throw new Error("Shared presence storage unavailable.");
       const now = Date.now();
       return Number(await client.eval(
-        "redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]); redis.call('ZADD',KEYS[1],ARGV[2],ARGV[3]); redis.call('PEXPIRE',KEYS[1],ARGV[4]); return redis.call('ZCARD',KEYS[1])",
+        "redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]); redis.call('ZADD',KEYS[1],ARGV[2],ARGV[3]); if redis.call('PTTL',KEYS[1])<tonumber(ARGV[4]) then redis.call('PEXPIRE',KEYS[1],ARGV[4]) end; return redis.call('ZCARD',KEYS[1])",
         1, `boundary:presence:${id}:${participantId}`, now, now + leaseMs, `${workerId}:${connectionId}`, leaseMs));
     },
     async releasePresenceLease(roomId, participantId, connectionId, workerId) {
       const id = roomId.trim().toUpperCase();
-      if (!ready || client.status !== "ready") return localReleasePresence(id, participantId, connectionId, workerId);
+      if (!ready || client.status !== "ready") throw new Error("Shared presence storage unavailable.");
       const now = Date.now();
       return Number(await client.eval(
         "redis.call('ZREM',KEYS[1],ARGV[1]); redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[2]); local c=redis.call('ZCARD',KEYS[1]); if c==0 then redis.call('DEL',KEYS[1]) end; return c",
@@ -591,7 +625,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     },
     async countActivePresence(roomId, participantId) {
       const id = roomId.trim().toUpperCase();
-      if (!ready || client.status !== "ready") return localCountPresence(id, participantId);
+      if (!ready || client.status !== "ready") throw new Error("Shared presence storage unavailable.");
       const now = Date.now();
       return Number(await client.eval(
         "redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]); return redis.call('ZCARD',KEYS[1])",
