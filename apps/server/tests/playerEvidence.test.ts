@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AuctionEngine } from "../src/auction/engine.js";
-import { createPlayerEvidenceProvider, getDefaultEvidenceDiagnostics, getDefaultEvidenceProvider } from "../src/auction/ai/playerEvidence.js";
+import { createPlayerEvidenceProvider, getDefaultEvidenceDiagnostics, getDefaultEvidenceProvider, resolveRoomEvidenceProvider } from "../src/auction/ai/playerEvidence.js";
 import { observeIpl, decideIpl } from "../src/auction/ai/ipl-adapter.js";
 import { completeAuctionState } from "../src/auction/lotLifecycle.js";
 import { rankFranchises, selectBestPlayingXI } from "../src/auction/ranking.js";
@@ -203,4 +203,26 @@ test("evidence versions bind effective statistics and reject coerced numeric val
     assert.equal(provider.evaluate("p").status,"unknown");
     assert.equal(provider.diagnostics.invalidRecordsSkipped,1);
   }
+});
+
+test("room pins evidence across snapshot recovery and rejects missing versions before hydration", () => {
+  const engine=new AuctionEngine(snapshot);
+  const settings={bidTimerSeconds:20,startingPurseLakh:12000,bidIncrementLakh:20,maxSquadSize:25,maxOverseasPlayers:8,auctionMode:"quick" as const,aiBotsEnabled:true};
+  const created=engine.createRoom("PINNED",settings);
+  assert.equal(created.evidenceVersion,getDefaultEvidenceProvider().sourceVersion);
+  const persisted=engine.exportRoomSnapshot("PINNED",{omitDefaultQueue:true})!;
+  const recovered=new AuctionEngine(snapshot);
+  recovered.hydrateRoomSnapshot(persisted);
+  assert.equal(recovered.getState("PINNED").evidenceVersion,created.evidenceVersion);
+  const missing=structuredClone(persisted);
+  missing.state.roomId="MISSING";
+  missing.state.evidenceVersion="evidence-v2-"+"f".repeat(64);
+  assert.throws(()=>recovered.hydrateRoomSnapshot(missing),/evidence version unavailable/);
+  assert.equal(recovered.hasRoom("MISSING"),false);
+  assert.throws(()=>resolveRoomEvidenceProvider("../player-evidence.json"),/Unsupported/);
+  assert.equal(resolveRoomEvidenceProvider("score-free-v1").evaluate("pat-cummins").status,"unknown");
+  const incompatible=structuredClone(persisted.state);
+  incompatible.evidenceVersion=missing.state.evidenceVersion;
+  assert.throws(()=>completeAuctionState(incompatible),/evidence version unavailable/);
+  assert.equal(incompatible.status,"waiting");
 });

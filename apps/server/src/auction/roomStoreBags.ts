@@ -2,6 +2,7 @@ import { createHash, randomInt } from "node:crypto";
 import type { Player, Purchase, RoomState } from "../types.js";
 import type { PersistedRoomSnapshot, PreparedGeneral } from "./engineTypes.js";
 import { buildQueue } from "./rules.js";
+import { resolveRoomEvidenceProvider } from "./ai/playerEvidence.js";
 
 export interface RoomMapSet {
   rooms: Map<string, RoomState>;
@@ -225,6 +226,9 @@ export function applySnapshotToMaps(
   enrichPlayer: (player: Player) => Player,
 ): string {
   const state = structuredClone(snapshotData.state);
+  // Validate before changing any engine maps. Legacy snapshots retain their
+  // historical default semantics; drain them before replacing the default.
+  if (state.status !== "complete" && state.evidenceVersion !== undefined) resolveRoomEvidenceProvider(state.evidenceVersion);
   const id = state.roomId.toUpperCase();
   const defaultQueue = buildQueue(defaultPlayers, state.settings.auctionMode).map((player) => enrichPlayer(player));
   registerCatalogueVersion(defaultQueue);

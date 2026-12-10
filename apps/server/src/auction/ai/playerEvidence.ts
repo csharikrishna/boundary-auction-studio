@@ -232,3 +232,32 @@ export function getDefaultEvidenceProvider(): PlayerEvidenceProviderWithDiagnost
 export function getDefaultEvidenceDiagnostics(): PlayerEvidenceDiagnostics {
   return getDefaultEvidenceProvider().diagnostics;
 }
+
+
+// Retained artifacts are explicitly shipped with a release, never fetched over
+// the network. The bounded cache is only an optimization: disk is authoritative.
+const retainedProviders = new Map<string, PlayerEvidenceProviderWithDiagnostics>();
+export function resolveRoomEvidenceProvider(version?: string): PlayerEvidenceProviderWithDiagnostics {
+  const current = getDefaultEvidenceProvider();
+  if (version === undefined || version === current.sourceVersion) return current;
+  if (version === "score-free-v1") return buildScoreFreeProvider("score_free_fallback");
+  if (!/^evidence-v2-[a-f0-9]{64}$/.test(version)) throw new Error("Unsupported room evidence version");
+  const cached = retainedProviders.get(version);
+  if (cached) return cached;
+  try {
+    // Version is a validated literal digest; it cannot select arbitrary paths.
+    const artifactPath = path.join(path.dirname(DEFAULT_EVIDENCE_PATH), "player-evidence." + version + ".json");
+    const raw = readFileSync(artifactPath, "utf8").replace(/\r\n/g, "\n");
+    const expectedCatalogSha256 = readExpectedCatalogSha256();
+    if (!expectedCatalogSha256) throw new Error("Catalogue unavailable");
+    const provider = createPlayerEvidenceProvider(JSON.parse(raw), {expectedCatalogSha256});
+    if (provider.diagnostics.status !== "active" || provider.diagnostics.invalidRecordsSkipped !== 0 ||
+        provider.sourceVersion !== version) throw new Error("Retained evidence mismatch");
+    provider.diagnostics.artifactSha256 = createHash("sha256").update(raw).digest("hex");
+    if (retainedProviders.size >= 4) retainedProviders.delete(retainedProviders.keys().next().value!);
+    retainedProviders.set(version, provider);
+    return provider;
+  } catch {
+    throw new Error("Room evidence version unavailable; restore its release artifact before recovery");
+  }
+}
