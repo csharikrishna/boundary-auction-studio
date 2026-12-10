@@ -25,6 +25,8 @@ Offline maintenance, verification, benchmarks, edge worker, and release checks.
 
 `npm run verify:production` checks operator-supplied production configuration without network access by default; `-- --live` explicitly enables read-only probes. See [deployment](../docs/CLOUD-DEPLOYMENT.md).
 
+`npm run test:load -- --rooms 1 --participants 2 --bids 12` and `npm run test:load:100` exercise local memory-only fixtures, bound to loopback. Larger workloads model distinct room source IPs through the fixture-only trusted loopback proxy; production rate limits and configuration are unchanged. Reports include accepted/rejected bid acknowledgements, p99, heap/RSS and event-loop delay. These are short synthetic workloads, not hosted capacity or leak certification.
+
 `npm run benchmark:runtime` measures the current pool query and full/compact snapshot sizes without an untracked baseline import. Compare separate clean checkouts using the same Node version, dataset, hardware and workload; do not report a speedup from unrelated samples.
 
 - `cloudflare-cdn-worker.mjs`: Cloudflare Worker edge cache for allowlisted public JSON routes (`/edge-api/teams`, `/edge-api/dashboard`, `/edge-api/player-images/status`, `/edge-api/players/:id/images`) and `/player-images/*` assets. Enforces `403` on auth headers (`Authorization`, `Cookie`, `x-admin-key`, `x-participant-id`, `x-room-access`), safe `Vary` (`accept-encoding`, `origin`), no redirects (`redirect: "error"` + `r.redirected`), bounded streaming (`MAX_JSON_BYTES = 512 KiB`, `MAX_IMAGE_BYTES = 2 MiB` via `readBounded`), and immediate `cache.delete(key)` on `401`/`403`/`404`/`410` or invalid origin responses. Covered by `scripts/tests/edge-worker.test.mjs`.
