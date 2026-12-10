@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import {
   CURRENT_POLICY_VERSION,
   computePolicyDiversity,
+  countFeasibleCategorySupply,
+  getPoolSummary,
   createPolicy,
   decide,
   reserveForFuture,
@@ -236,4 +238,19 @@ test("Pause/resume, shrinking timer, human takeover, inactivity isolation and pr
   engine.revokeParticipant("AISCHED", { targetSeatId: seatToken, actorParticipantId: "p1" });
   assert.ok(room.teams.find((t) => t.code === "MI")!.isAiControlled);
   assert.ok(aiNext.get("AISCHED")! < shrunk.currentAuction!.deadlineAt);
+});
+
+test("future category supply respects remaining scarce capacity and uncertain evidence stays neutral",()=>{
+  const o=observation(), b={...bidder("A"),scarceSlots:1};
+  const future=[asset("foreign1","keeper",30,true),asset("foreign2","keeper",30,true),asset("foreign3","keeper",30,true),asset("local","keeper",30)];
+  const summary=getPoolSummary(future);
+  for(const difficulty of ["beginner","pro","elite"] as const){
+    assert.equal(countFeasibleCategorySupply(b,o.lot,summary,difficulty),2);
+    assert.equal(countFeasibleCategorySupply(b,{...o.lot,scarceSlot:true},summary,difficulty),1);
+  }
+  const neutral=willingness(b,o,o.future,undefined);
+  for(const uncertainty of [1,NaN,-1,2]){
+    const provider:PerformanceEvidenceProvider={sourceVersion:"test",evaluate:()=>({status:"verified",score:1,uncertainty,sampleSize:500,provenance:"fixture"})};
+    assert.equal(willingness(b,{...o,evidenceProvider:provider},o.future,undefined),neutral);
+  }
 });

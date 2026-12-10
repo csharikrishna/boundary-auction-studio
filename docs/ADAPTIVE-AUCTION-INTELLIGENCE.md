@@ -7,7 +7,7 @@ The engine strictly separates **structural domain rules** from **player performa
 - **Prohibited unverified signals:** `lastLoScore`, historical closing prices (`lastAuctionPriceLakh`), prior bid counts (`lastAuctionBidCount`), base price, marquee labels, and capped status alone are **never** used as measures of cricket ability.
 - **Structural public signals used:** Player role (`wk`, `bat`, `ar`, `bowl`), remaining public pool supply, actual franchise squads (including cash/swap transfers), overseas capacity (`scarceSlots`), remaining purse, and completed sales inside the *current* live auction (as financial clearing evidence only).
 - **Optional Evidence Hook:** `PerformanceEvidenceProvider` (`apps/server/src/auction-intelligence/types.ts`) allows attaching externally validated evidence records with explicit sample size and uncertainty. Whenever missing or unmatched, evidence remains `"unknown"` (`1.0x` neutral multiplier) and is never fabricated.
-- **Public Leaderboard Preservation:** `apps/server/src/auction/ranking.ts` remains unchanged and decoupled from AI policy training.
+- **Public Leaderboard Preservation:** `apps/server/src/auction/ranking.ts` uses confidence-weighted evidence for XI quality and remains decoupled from AI policy training. Rooms pin an evidence version; missing retained artifacts fail closed. Completed rankings remain unchanged.
 
 ## 2. Domain-Neutral Modular Architecture
 
@@ -21,7 +21,7 @@ All core decision logic lives in `apps/server/src/auction-intelligence/` with ze
 | `marketModel.ts` | Bayesian-smoothed, Winsorized/outlier-resistant category price multiples & censored-lower-bound opponent pressure model |
 | `portfolio.ts` | WeakMap-cached `getPoolSummary`, scarce-slot & role-aware `reserveForFuture`, competition-adjusted `estimateContinuationReserve` |
 | `valuation.ts` | Risk-adjusted marginal utility, scarce-slot option value, diversification, endgame completion ramp, anti-shill guard |
-| `tactics.ts` | Deterministic reaction timing (`[openedAt, deadline - tailGuard]`) and `computeBudgetMs` (3.5ms) fast fallback |
+| `tactics.ts` | Deterministic reaction timing (`[openedAt, deadline - tailGuard]`) and deterministic estimated work budget (not wall-clock time) fast fallback |
 | `decision.ts` | Clean public facade exporting stable engine entrypoints |
 | `storageWarsAdapter.ts` | Independent locker-auction adapter & simulator proving domain reusability without cricket types |
 | `simulation.ts` | Offline self-play tournament & MAP-Elites (`evolveMapElitesArchive`) evaluator comparing A/B/C/D/E policies |
@@ -81,3 +81,7 @@ Executed via `node scripts/prepare-player-evidence.mjs` (`scripts/lib/player-evi
 - Audits `data/auction-snapshot.json` (SHA-256 `5400d87bc861820b7b4b18f539dc2a38c2908bf0c33272cac3c0d517106fd83b`, 466 players) with Cricsheet `people.csv`, reviewed alias maps, and Cricsheet match JSON ingestion.
 - Enforces strict season cutoffs (`--max-season YYYY` rejects future seasons to prevent temporal leakage), legal ball/dismissal/conceded-run conventions, and uncertainty quantification (`1 / sqrt(1 + events/60)`).
 - Provisional status when run without external Cricsheet archives: **466/466 players remain `"status": "unknown"` (`coverageRatio: 0`)**; zero fabricated scores or silent heuristic weights are introduced.
+
+## Final release corrections (PR #21)
+
+Feasible future category supply counts domestic opportunities plus at most the remaining scarce-slot capacity, after reserving a slot for the current lot. Fully uncertain or invalid evidence is neutral. These are bounded correctness changes, not new training or a claim of superior win rates. Deploy policy changes after draining active auctions, since the room evidence version does not pin every policy implementation. Re-run the existing offline AI benchmark before release.

@@ -133,17 +133,21 @@ export function countFeasibleCategorySupply(
 ): number {
   const catStats = summary.byCategory[lot.category];
   if (!catStats) return 0;
+  const scarceCapacity = Math.max(0, b.scarceSlots - Number(lot.scarceSlot));
   if (difficulty === "beginner") {
     let count = 0;
+    let scarceCount = 0;
     const limit = Math.min(10, summary.sortedFuture.length);
     for (let i = 0; i < limit; i += 1) {
       const p = summary.sortedFuture[i];
-      if (p.category === lot.category && (!p.scarceSlot || b.scarceSlots > Number(lot.scarceSlot))) {
-        count += 1;
+      if (p.category !== lot.category) continue;
+      if (p.scarceSlot) {
+        if (scarceCount >= scarceCapacity) continue;
+        scarceCount++;
       }
+      count++;
     }
     return count;
   }
-  const canTakeMoreScarce = b.scarceSlots - Number(lot.scarceSlot) > 0;
-  return canTakeMoreScarce ? catStats.total : catStats.nonScarce;
+  return catStats.nonScarce + Math.min(scarceCapacity, catStats.scarce);
 }
