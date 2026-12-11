@@ -55,6 +55,7 @@ export function* cricsheetImpactEvents(match, matchId) {
   if (target.runs!==firstRuns+1 || innings.some(i=>i.penalty_runs)) return;
   const people=info.registry?.people??{};
   const season=Number(date.slice(0,4));
+  const events=[];
   for (let i=0;i<2;i++) {
     let balls=0, score=0, wickets=0, sequence=0;
     for (const over of innings[i].overs??[]) for (const d of over.deliveries??[]) {
@@ -73,14 +74,18 @@ export function* cricsheetImpactEvents(match, matchId) {
       const batWickets=ds.filter(w=>w.player_out===d.batter&&!nonDismissal.has(w.kind)).length;
       const bowlWickets=ds.filter(w=>credited.has(w.kind)).length;
       const batter=people[d.batter], bowler=people[d.bowler];
-      if (!wide&&isText(batter)) yield {...common,eventId:matchId+":"+i+":"+sequence+":bat",skill:"bat",registryId:batter,runs:batterRuns,wickets:batWickets};
-      if (isText(bowler)) yield {...common,eventId:matchId+":"+i+":"+sequence+":bowl",skill:"bowl",registryId:bowler,runs:total-excluded,wickets:bowlWickets};
+      if (!wide&&isText(batter)) events.push({...common,eventId:matchId+":"+i+":"+sequence+":bat",skill:"bat",registryId:batter,runs:batterRuns,wickets:batWickets});
+      if (isText(bowler)) events.push({...common,eventId:matchId+":"+i+":"+sequence+":bowl",skill:"bowl",registryId:bowler,runs:total-excluded,wickets:bowlWickets});
       score+=total;
       wickets+=ds.filter(w=>w.kind!=="retired hurt"&&w.kind!=="retired not out").length;
       if (!wide&&!noBall) balls++;
       sequence++;
     }
+    if (wickets>10) throw new Error("Too many wickets "+matchId);
+    // A truncated innings must not leak partial observations into the reference.
+    if (balls!==120&&wickets!==10&&!(i===1&&score>=target.runs)) return;
   }
+  yield* events;
 }
 function checkEvent(e) {
   if (!isText(e.eventId)||!isText(e.matchId)||!isText(e.registryId)||!isText(e.competition)||
