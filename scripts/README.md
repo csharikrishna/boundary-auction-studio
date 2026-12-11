@@ -48,6 +48,8 @@ Run from the repository root. Do not run scraping or deploy commands automatical
 See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](../AGENTS.md).
 
 
+Offline V3 research commands, numerical requirements, and approved-evidence export are documented in [V3 acceptance](../docs/PLAYER-INTELLIGENCE-V3-ACCEPTANCE.md). The production provider is not automatically replaced.
+
 ## Direct module inventory
 
 <!-- module-inventory:begin -->
@@ -55,12 +57,17 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - benchmark-runtime.ts
 - chase-probability-audit.py
 - cloudflare-cdn-worker.mjs
+- compile-evidence-release.mjs
+- contextual-career-research.py
 - deploy-all.ps1
 - enrich-player-profiles.mjs
+- first-innings-impact-research.py
 - lib/
 - lifecycle-soak.ts
 - load-test.mjs
+- monotone-chase-impact.py
 - optimize-player-images.mjs
+- player-intelligence-requirements.txt
 - prepare-contextual-player-evidence.mjs
 - prepare-player-evidence.mjs
 - probe-edge.mjs
