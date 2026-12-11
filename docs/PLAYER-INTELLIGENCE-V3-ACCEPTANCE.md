@@ -31,6 +31,65 @@ Dates are examples, not approved split thresholds. The identity array contains `
 
 Nine isolated JavaScript fixture checks were executed against the committed model/test logic with a lightweight assertion harness; they passed. This is not a Node test suite run, full CI, archive ingestion or independent real-data backtest. The full uploaded archive was not accessible to the execution environment for this run. Do not infer actual player ratings or production readiness from synthetic fixtures.
 
+## Ordered implementation plan (2026-12-11)
+
+Continue on PR #24; no parallel replacement PR. Finish each evidence gate before enabling new production scoring. The previous head `ff0ac07acec287852fd36e4ffa7982de491bfd51` passed both Boundary CI and Final Release Integration; that is not certification of the new head or of statistical ratings.
+
+| Order | Work package | Required exit evidence |
+| --- | --- | --- |
+| 1 | Source and identity audit | Hash-pinned original archive, match-level deduplication, coverage/exclusions, reviewed registry and roles, licence decision |
+| 2 | Context and match impact | Pre-delivery state reconstruction, benchmark calibration, monotonic resource constraints, correct terminal states, no future/outcome leakage, attributable batting/bowling/fielding changes |
+| 3 | Cross-league and era normalization | Common-player bridges with overlap and uncertainty, unseen/disconnected competition handling, era-specific reference and opposition-quality diagnostics |
+| 4 | Rating calibration | Fixed chronological validation plan, independent final holdout, role-aware baseline comparisons, stable scale, sample-size uncertainty, no player overrides or popularity/price features |
+| 5 | Current/career/prime modes | Explicit as-of and recency rules, minimum sustained peak sample; no cherry-picked individual highlights, eligibility separate from ability |
+| 6 | Legends catalogue | Start from verified IPL identities; expand to eligible worldwide T20 players using reviewed data and frozen selection criteria, not famous-name lists. Target 500–1,000 is a product range, not a fabricated quota |
+| 7 | Unified export | One master Excel review workbook and matching typed runtime artifact generated reproducibly from the same release; retain nulls and source/provenance metadata |
+| 8 | Championship integration | Version-pinned shared provider; preserve best-XI, role/overseas constraints, room targets, budget, ties and historical completed results; test against independent scoring oracle |
+| 9 | Consumers | Pool, AI Rival, trade comparisons, squad analytics and Results Studio use the same versioned ratings; no duplicate formulas or runtime data API |
+| 10 | Release | Attack exploits, test Quick/Mini/Mega and large historical pools, profile resource costs, verify exact-head CI and independent reviewer sign-off, document rollback |
+
+### First real-data audit and chase benchmark
+
+The original uploaded official Cricsheet archive became available during the next work session. The SHA-256 is `34c2875b3c44ef3a31e3d1e9b81b274388624b124ffc32b92567e9529d35f756`. Source: https://cricsheet.org/downloads/ ; ODC-By 1.0, https://cricsheet.org/licensing/. The larger Kaggle bundle has not been merged.
+
+`scripts/chase-probability-audit.py` (Python 3.11+, standard library only) reads the canonical archive without extraction, rejects duplicate numeric match IDs, checks standard T20 format, reconstructs pre-delivery chase states and rejects altered targets, incomplete innings, super-over/tied/undecided outcomes. It fits hierarchical empirical probability references on training matches only, counting each match once per cell and weighting each evaluation match equally. The source ZIP is hashed before and after processing.
+
+Reproduction:
+
+```sh
+python scripts/chase-probability-audit.py --self-test
+python scripts/chase-probability-audit.py --archive ./all_male_json.zip --train-through 2023-12-31 --validation-through 2024-12-31 --as-of 2026-12-11 --out ./chase-audit.json
+```
+
+Executed both commands against the locally available exact script bytes (Git blob SHA `49cf9f85e9d8938d01928f40e78b459921a8454c`); self-checks passed and archive benchmark completed. These are offline checks, not full V3 integration or final model certification.
+
+| Audit item | Observed |
+| --- | ---: |
+| Unique numeric match JSON files | 18,775 |
+| Standard men's T20 matches | 10,776 |
+| Competition labels (international fixtures grouped as T20I) | 26 |
+| IPL matches | 1,243 |
+| Distinct IPL roster registry IDs | 809 |
+| Distinct standard T20 roster registry IDs | 8,797 |
+| Eligible ordinary completed chases | 8,988 |
+| Training through 2023 | 5,842 |
+| Validation 2024 | 1,073 |
+| Historical evaluation 2025–2026 | 2,073 |
+
+The 809 IPL IDs are an observed candidate universe, not a curated all-time top-player list. Source dates span 2005-02-17 through 2026-12-10. Nonstandard T20 formats (212) and other formats (7,787) are excluded from the standard match count. From the standard matches, 697 have nonstandard or undecided outcomes, 977 target/penalty exclusions, 113 incomplete/invalid innings and one inconsistent target. Exclusion is not deletion from the master historical database.
+
+| Probability reference | 2024 Brier | 2025–26 Brier | 2025–26 log loss | 2025–26 ECE |
+| --- | ---: | ---: | ---: | ---: |
+| Constant training win rate | 0.249684 | 0.248567 | 0.690280 | 0.021746 |
+| Balls and required rate | 0.136223 | 0.125430 | 0.393206 | 0.041376 |
+| Plus wickets | 0.126481 | 0.116779 | 0.363147 | 0.038327 |
+| Plus competition | 0.122814 | 0.115349 | 0.358921 | 0.044198 |
+| Plus four-year era | 0.122814 | 0.115349 | 0.358921 | 0.044198 |
+
+No era-level cells are learned for 2024+ from the earlier training partition; the last row falls back to the competition reference. The observed match-level paired Brier improvement over balls/rate is 0.010081 (approximate normal 95% interval 0.008138–0.012023; ignores dependence between matches/teams). This benchmark measures chase-outcome probability, NOT player ranking quality. The historical evaluation partition is now observed; do not reuse it as an untouched final promotion test.
+
+**Blocking finding:** of 1,922 supported adjacent required-rate comparisons at fixed balls/wickets, 260 violate monotonicity; the largest reversal is 0.085817 probability. Competition-level calibration error also exceeds the wickets-only model. Do not compute player WPA from these unconstrained estimates. Next implement monotone resource-constrained probability estimation, assess calibration by phase/competition, handle terminal/tie states, then test attribution without double-crediting team outcomes. Include first-innings context, fielding opportunities and non-striker dismissals before claiming comprehensive player impact. Report zero monotonic violations over the supported prediction domain and independent out-of-sample skill/calibration before any promotion. The existing contextual proxy and live championship provider remain unchanged.
+
 ## Gate A — rating quality
 
 - [ ] Import a licensed and hash-pinned dataset, with one stable player ID per catalogue player, distinct approved registry IDs, source/season/competition/role, sample sizes, and as-of dates. Reject ambiguous mappings; distinguish unknown from review-required, and retain nulls. Do not commit unlicensed catalogue or image assets.
