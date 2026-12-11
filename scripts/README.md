@@ -39,23 +39,36 @@ Offline maintenance, verification, benchmarks, edge worker, and release checks.
 - `verify-docs.mjs`: Validates required directory READMEs, managed relative links, module inventories, environment-example keys, and [module contracts](../docs/MODULE-CONTRACTS.md) source symbols.
 - `verify-routes.mjs`: Validates HTTP, Socket.IO, Voice, Navigation, and Edge CDN route contracts.
 
+`python scripts/chase-probability-audit.py --self-test` runs dependency-free synthetic checks (Python 3.11+). The script also accepts the original Cricsheet men's ZIP with explicit chronological cutoffs and writes an experimental chase-probability audit. It must never feed production ratings directly.
+
+The experimental contextual T20 generator is offline only; see [V3 acceptance](../docs/PLAYER-INTELLIGENCE-V3-ACCEPTANCE.md) for inputs, usage, and limitations.
+
 Run from the repository root. Do not run scraping or deploy commands automatically; verify licensing and environment first. AI experiments are offline, not part of live requests.
 
 See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](../AGENTS.md).
 
+
+Offline V3 research commands, numerical requirements, and approved-evidence export are documented in [V3 acceptance](../docs/PLAYER-INTELLIGENCE-V3-ACCEPTANCE.md). The production provider is not automatically replaced.
 
 ## Direct module inventory
 
 <!-- module-inventory:begin -->
 - benchmark-ai.ts
 - benchmark-runtime.ts
+- chase-probability-audit.py
 - cloudflare-cdn-worker.mjs
+- compile-evidence-release.mjs
+- contextual-career-research.py
 - deploy-all.ps1
 - enrich-player-profiles.mjs
+- first-innings-impact-research.py
 - lib/
 - lifecycle-soak.ts
 - load-test.mjs
+- monotone-chase-impact.py
 - optimize-player-images.mjs
+- player-intelligence-requirements.txt
+- prepare-contextual-player-evidence.mjs
 - prepare-player-evidence.mjs
 - probe-edge.mjs
 - production-smoke.mjs
