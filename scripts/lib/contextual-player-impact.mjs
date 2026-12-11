@@ -44,7 +44,7 @@ export function* cricsheetImpactEvents(match, matchId) {
   const info=match?.info;
   const date=info?.dates?.[0];
   const innings=(match?.innings??[]).filter(i=>!i.super_over);
-  const competition=info?.event?.name?.trim() || (info?.team_type==="international" ? "T20I" : null);
+  const competition=info?.team_type==="international" ? "T20I" : info?.event?.name?.trim().replace(/\s+/g," ");
   if (!validDate(date) || !isText(competition) || info.gender!=="male" ||
       info.match_type!=="T20" || info.overs!==20 || info.balls_per_over!==6 ||
       innings.length!==2 || info.outcome?.method || info.outcome?.result==="no result") return;
@@ -58,7 +58,7 @@ export function* cricsheetImpactEvents(match, matchId) {
   for (let i=0;i<2;i++) {
     let balls=0, score=0, wickets=0, sequence=0;
     for (const over of innings[i].overs??[]) for (const d of over.deliveries??[]) {
-      if (balls>=120 || wickets>=10 || (i===1&&score>=target.runs)) return;
+      if (balls>=120 || wickets>=10 || (i===1&&score>=target.runs)) throw new Error("Delivery after innings completion "+matchId);
       const phase=balls<36?"powerplay":balls<90?"middle":"death";
       const needed=i===1?Math.max(0,target.runs-score):0;
       // Pressure proxy, NOT win probability: late chase asking above its initial pace.
