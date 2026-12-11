@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline monotone chase research and conservative impact ledger. Never live ratings."""
+"""Offline monotone chase research and associated impact ledger. Never live ratings."""
 import argparse
 from collections import Counter, defaultdict
 import hashlib
@@ -15,7 +15,7 @@ from threadpoolctl import threadpool_limits
 spec = importlib.util.spec_from_file_location("chase_audit", Path(__file__).with_name("chase-probability-audit.py"))
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
-VERSION = "monotone-chase-research-v1"
+VERSION = "monotone-chase-research-v2"
 PARAMS = dict(max_iter=90, max_leaf_nodes=31, learning_rate=0.10,
               min_samples_leaf=80, l2_regularization=0.02,
               monotonic_cst=[1,-1,1,0], categorical_features=[False,False,False,True],
@@ -72,25 +72,29 @@ def grid_check(model,codes):
                 scope="sampled grid: balls 1,3..120 step 3; runs 1,2..350 step 2; all wickets and training leagues plus unseen")
 
 def classify(delivery, registry):
-    """Only unambiguous delivery associations; not causal credit.
-    Extras, nonstriker/multiple wickets and joint fielding events go to residual.
+    """Score-side associations, not causal attribution. Official bowler-credit
+    wickets stay with the bowler; fielding involvement is a separate nonadditive
+    view. Ambiguous extras and run-outs remain residual.
     """
     extras=delivery.get("extras",{})
     wickets=delivery.get("wickets",[])
     batter=registry.get(delivery.get("batter"))
     bowler=registry.get(delivery.get("bowler"))
-    if any(extras.values()) or len(wickets)>1:
+    if len(wickets)>1:
+        return None,None
+    if any(extras.values()):
+        if not wickets and not any(extras.get(k,0) for k in ("byes","legbyes","penalty")):
+            if extras.get("wides",0) or extras.get("noballs",0):
+                return None,bowler
         return None,None
     if wickets:
         w=wickets[0]
         if w.get("player_out")!=delivery.get("batter"):
             return None,None
-        kind=w.get("kind")
-        if kind not in {"bowled","lbw","hit wicket","caught","caught and bowled","stumped"}:
+        if w.get("kind") not in {"bowled","lbw","hit wicket","caught","caught and bowled","stumped"}:
             return None,None
-        if kind in {"caught","caught and bowled","stumped"}:
-            return batter,None
     return batter,bowler
+
 
 def impact_and_catalogue(archive,rows,model,codes,as_of):
     # Only evaluation-period chases, never score training deliveries as out of sample.
@@ -100,6 +104,7 @@ def impact_and_catalogue(archive,rows,model,codes,as_of):
     impacts=defaultdict(lambda:defaultdict(lambda:{"events":0,"delta":0.0,"match_ids":set()}))
     balances={"bat":{"assigned":0.0,"residual":0.0,"events":0,"residual_events":0},
               "bowl":{"assigned":0.0,"residual":0.0,"events":0,"residual_events":0}}
+    fielding_involvement=defaultdict(lambda:{"events":0,"associated_delta":0.0})
     max_error=0.0
     total_chase_delta=0.0
     # Predict all eligible states in one batch, preserving canonical per-match sequence.
@@ -148,6 +153,14 @@ def impact_and_catalogue(archive,rows,model,codes,as_of):
             assigned={"bat":0.0,"bowl":0.0}; residual={"bat":0.0,"bowl":0.0}
             for delivery,delta in zip(ds,deltas):
                 bat,bowl=classify(delivery,registry)
+                for wicket in delivery.get("wickets",[]):
+                    if wicket.get("kind") not in {"caught","caught and bowled","stumped","run out"}:
+                        continue
+                    fielders={registry.get(f.get("name")) for f in wicket.get("fielders",[])}
+                    if wicket.get("kind")=="caught and bowled" and not fielders:
+                        fielders={registry.get(delivery.get("bowler"))}
+                    for rid in fielders-{None}:
+                        f=fielding_involvement[rid];f["events"]+=1;f["associated_delta"]-=float(delta)
                 for skill,rid,value in (("bat",bat,float(delta)),("bowl",bowl,-float(delta))):
                     b=balances[skill]; b["events"]+=1
                     if rid is None:
@@ -175,6 +188,8 @@ def impact_and_catalogue(archive,rows,model,codes,as_of):
                               identity_status="registry_observed_review_required",role=None,
                               batting_chase=stats(rid,"bat"),bowling_chase=stats(rid,"bowl")))
     impact_records={rid:{skill:stats(rid,skill) for skill in ("bat","bowl")} for rid in sorted(impacts)}
+    for rid,stats in fielding_involvement.items():
+        impact_records.setdefault(rid,{"bat":None,"bowl":None})["fielding_nonadditive"]=stats
     return catalogue,impact_records,dict(matches=len(seq),total_chase_delta=total_chase_delta,
         sides=balances,max_match_reconciliation_error=max_error,
         global_registry_ids=len(players),ipl_registry_ids=len(catalogue))
@@ -211,7 +226,7 @@ def main():
     report.update(ledger=ledger,ipl_candidate_catalogue=candidates,impact_by_registry=impact_records,
                   limitations=["Previously inspected historical holdout, not untouched final evaluation",
                   "Conditional decisive standard chase only; no first innings, altered targets, ties or super overs",
-                  "Associations, not causal individual contribution; joint fielding and extras remain residual",
+                  "Bowler-credit wickets are associated with the bowler; fielding involvement is nonadditive; ambiguous extras and run-outs remain residual",
                   "No role approval, career/prime ratings, or production eligibility inferred"])
     with a.out.open("x",encoding="utf8") as f:
         json.dump(report,f,allow_nan=False,sort_keys=True,separators=(",",":"))
