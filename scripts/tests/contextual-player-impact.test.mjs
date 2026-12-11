@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cricsheetImpactEvents, DEFAULT_IMPACT_POLICY, fitImpactReference, rateImpactPlayers } from "../lib/contextual-player-impact.mjs";
+import { cricsheetImpactEvents, DEFAULT_IMPACT_POLICY, fitImpactReference, fitCompetitionBridge, rateImpactPlayers } from "../lib/contextual-player-impact.mjs";
 
 const policy={...DEFAULT_IMPACT_POLICY,minCellEvents:4};
 const row=(i,overrides={})=>({
@@ -82,4 +82,29 @@ test("Cricsheet extraction uses pre-delivery legal ball state and bowling extras
   assert.deepEqual(chaseDeath.filter(x=>x.skill==="bowl").map(x=>x.runs),[1,0,4,0]);
   assert.equal(chaseDeath.at(-1).wickets,1);
   assert.equal([...cricsheetImpactEvents({...m,info:{...m.info,match_type:"MDM"}},"2")].length,0);
+});
+
+test("shared-player bridge learns league adjustment and excludes disconnected leagues",()=>{
+  const train=[];
+  for(const league of ["IPL","weaker","isolated"]){
+    for(let i=0;i<10;i++) for(let j=0;j<4;j++){
+      train.push(row("ref-"+league+"-"+i+"-"+j,{competition:league,registryId:"ref-"+league+i,runs:j}));
+    }
+  }
+  // Independent reference isolates the comparison from the shared-player fit.
+  const ref=fitImpactReference(train,{trainThrough:"2024-12-31",policy});
+  const shared=[];
+  for(let i=0;i<5;i++) for(let j=0;j<4;j++) for(const league of ["IPL","weaker"]){
+    shared.push(row("shared-"+league+i+":"+j,{registryId:"shared-"+i,competition:league,runs:league==="IPL"?1:3}));
+  }
+  const bridge=fitCompetitionBridge([...shared,...train],ref,{anchor:"IPL",minEvents:2,minMatches:2,minPlayers:5});
+  assert.equal(bridge.offsets.bat.IPL,0);
+  assert.ok(bridge.offsets.bat.weaker>1);
+  assert.ok(bridge.disconnected.bat.includes("isolated"));
+  const rated=rateImpactPlayers([
+    future("a","a",1),future("b","b",3,{competition:"weaker"}),future("c","c",4,{competition:"isolated"})
+  ],[player("a"),player("b"),player("c")],ref,{asOf:"2025-12-31",bridge});
+  assert.ok(Math.abs(rated.records[0].score-rated.records[1].score)<1e-10);
+  assert.equal(rated.records[2].score,null);
+  assert.equal(rated.disconnectedEvents,1);
 });
