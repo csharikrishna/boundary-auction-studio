@@ -39,8 +39,8 @@ Reports describe specific historical states. For current behavior, verify implem
 - OPEN-ROOMS-AND-TRADES-PLAN.md
 - OPERATIONS.md
 - PLAYER-IMAGE-UX.md
-- PLAYER-INTELLIGENCE-V3-ACCEPTANCE.md
 - PLAYER-IMAGES.md
+- PLAYER-INTELLIGENCE-V3-ACCEPTANCE.md
 - PLAYTEST-RELEASE.md
 - PRODUCTION-HARDENING.md
 - REFERENCE_UI.md
