@@ -127,6 +127,85 @@ export function fitImpactReference(events,{trainThrough,policy=DEFAULT_IMPACT_PO
     .sort(([a],[b])=>cmp(a,b)).map(([k,m])=>[k,{n:m.n,mean:m.mean,sd:Math.sqrt(m.m2/(m.n-1))}]));
   return {trainThrough,policy:{...policy},observations,cells:usable};
 }
+/** Learn a cross-competition adjustment from shared players in the same year and
+ * skill. Anchor the connected graph to IPL; disconnected leagues cannot be
+ * compared globally. This is an experimental observational adjustment, not
+ * causal league-strength measurement. One player has one vote per edge. */
+export function fitCompetitionBridge(events,reference,{
+  anchor="Indian Premier League",minEvents=60,minMatches=3,minPlayers=5,
+}={}) {
+  const p=reference.policy;
+  validatePolicy(p);
+  if(!validDate(reference.trainThrough)||!isText(anchor)||
+      ![minEvents,minMatches,minPlayers].every(x=>Number.isSafeInteger(x)&&x>=2))
+    throw new Error("Invalid bridge settings");
+  const groups=new Map(),seen={bat:new Set(),bowl:new Set()};
+  for(const e of events){
+    checkEvent(e);
+    if(e.date>reference.trainThrough) continue;
+    const key=keys(e,p).find(k=>Object.hasOwn(reference.cells,k));
+    if(key===undefined) continue;
+    const b=reference.cells[key];
+    if(!positive(b.sd)||!Number.isFinite(b.mean)) throw new Error("Invalid reference cell");
+    const z=clamp((value(e,p)-b.mean)/b.sd,-p.residualCap,p.residualCap);
+    seen[e.skill].add(e.competition);
+    const groupKey=JSON.stringify([e.registryId,e.season,e.skill]);
+    const g=groups.get(groupKey)??new Map();
+    const m=g.get(e.competition)??{sum:0,n:0,matches:new Set()};
+    m.sum+=z;m.n++;m.matches.add(e.matchId);
+    g.set(e.competition,m);groups.set(groupKey,g);
+  }
+  const pairs=new Map();
+  for(const [key,g] of groups){
+    const [id,,skill]=JSON.parse(key);
+    const ls=[...g].filter(([,m])=>m.n>=minEvents&&m.matches.size>=minMatches).sort(([a],[b])=>cmp(a,b));
+    for(let i=0;i<ls.length;i++) for(let j=i+1;j<ls.length;j++){
+      const [a,x]=ls[i],[b,y]=ls[j];
+      const k=JSON.stringify([skill,a,b]);
+      const votes=pairs.get(k)??new Map(), v=votes.get(id)??{sum:0,n:0};
+      v.sum+=x.sum/x.n-y.sum/y.n;v.n++;
+      votes.set(id,v);pairs.set(k,votes);
+    }
+  }
+  const edges=[...pairs].filter(([,votes])=>votes.size>=minPlayers).sort(([a],[b])=>cmp(a,b))
+    .map(([k,votes])=>{
+      const [skill,a,b]=JSON.parse(k);
+      const vals=[...votes].sort(([a],[b])=>cmp(a,b)).map(([,v])=>v.sum/v.n);
+      return {skill,a,b,players:vals.length,difference:vals.reduce((x,y)=>x+y,0)/vals.length};
+    });
+  const offsets={bat:{},bowl:{}},disconnected={bat:[],bowl:[]};
+  for(const skill of ["bat","bowl"]){
+    const graph=new Map([...seen[skill]].sort(cmp).map(c=>[c,[]]));
+    for(const e of edges.filter(e=>e.skill===skill)){
+      graph.get(e.a).push({other:e.b,delta:e.difference,weight:e.players});
+      graph.get(e.b).push({other:e.a,delta:-e.difference,weight:e.players});
+    }
+    const connected=new Set(),todo=graph.has(anchor)?[anchor]:[];
+    for(let i=0;i<todo.length;i++){
+      const c=todo[i];
+      if(connected.has(c))continue;
+      connected.add(c);
+      for(const e of graph.get(c))if(!connected.has(e.other))todo.push(e.other);
+    }
+    const nodes=[...connected].sort(cmp), values=new Map(nodes.map(c=>[c,0]));
+    let converged=false;
+    for(let iteration=0;iteration<4000;iteration++){
+      let delta=0;
+      for(const c of nodes){
+        if(c===anchor)continue;
+        const ns=graph.get(c),den=ns.reduce((s,e)=>s+e.weight,0);
+        const v=ns.reduce((s,e)=>s+e.weight*(values.get(e.other)+e.delta),0)/den;
+        delta=Math.max(delta,Math.abs(v-values.get(c)));values.set(c,v);
+      }
+      if(delta<1e-8){converged=true;break;}
+    }
+    if(!converged)throw new Error("Competition bridge did not converge");
+    offsets[skill]=Object.fromEntries(values);
+    disconnected[skill]=[...seen[skill]].filter(c=>!connected.has(c)).sort(cmp);
+  }
+  return {anchor,trainThrough:reference.trainThrough,policyVersion:p.version,minEvents,minMatches,minPlayers,offsets,edges,disconnected};
+}
+
 function normalizeRole(role) {
   const r=String(role).toLowerCase();
   if(r==="wk"||r.includes("keeper")) return "wk";
@@ -152,13 +231,14 @@ function preparePlayers(players) {
  * By default only future (held-out) events are scored. In-sample career analysis
  * must be explicitly requested and is labeled descriptive, not validation.
  * halfLifeDays=null gives career mode, otherwise recent-form weighting. */
-export function rateImpactPlayers(events,players,reference,{asOf,halfLifeDays=null,allowInSample=false}) {
+export function rateImpactPlayers(events,players,reference,{asOf,halfLifeDays=null,allowInSample=false,bridge=null}) {
   const p=reference.policy;
   validatePolicy(p);
   if(!validDate(asOf)||!validDate(reference.trainThrough)||asOf<reference.trainThrough||
       (halfLifeDays!==null&&!positive(halfLifeDays))) throw new Error("Invalid evaluation dates or half life");
+  if(bridge&&(bridge.trainThrough!==reference.trainThrough||bridge.policyVersion!==p.version||!bridge.offsets)) throw new Error("Bridge/reference mismatch");
   const selected=preparePlayers(players), groups=new Map();
-  let unmatchedEvents=0, scoredEvents=0, fallbackEvents=0;
+  let unmatchedEvents=0, scoredEvents=0, fallbackEvents=0, disconnectedEvents=0;
   // Unique event IDs are enforced upstream by canonical raw-file ingestion.
   for(const e of events) {
     checkEvent(e);
@@ -169,7 +249,14 @@ export function rateImpactPlayers(events,players,reference,{asOf,halfLifeDays=nu
     const b=reference.cells[candidates[ix]];
     if(!positive(b.sd)||!Number.isFinite(b.mean)) throw new Error("Invalid reference cell");
     if(ix>0) fallbackEvents++;
-    const z=clamp((value(e,p)-b.mean)/b.sd,-p.residualCap,p.residualCap);
+    let offset=0;
+    if(bridge){
+      const byCompetition=bridge.offsets[e.skill];
+      if(!byCompetition||!Object.hasOwn(byCompetition,e.competition)){disconnectedEvents++;continue;}
+      offset=byCompetition[e.competition];
+      if(!Number.isFinite(offset))throw new Error("Invalid competition offset");
+    }
+    const z=clamp((value(e,p)-b.mean)/b.sd-offset,-p.residualCap,p.residualCap);
     const w=e.pressure==="high"?p.pressureMultiplier:1;
     let skills=groups.get(e.registryId);
     if(!skills){skills=new Map();groups.set(e.registryId,skills);}
@@ -215,5 +302,6 @@ export function rateImpactPlayers(events,players,reference,{asOf,halfLifeDays=nu
       keepingStatus:role==="wk"?"not_measured":null};
   }).sort((a,b)=>cmp(a.playerId,b.playerId));
   return {asOf,trainThrough:reference.trainThrough,mode:allowInSample?"descriptive":"held_out",
-    halfLifeDays,scoredEvents,unmatchedEvents,fallbackEvents,records};
+    halfLifeDays,comparison:bridge?"experimental_ipl_anchor":"within_competition_only",
+    scoredEvents,unmatchedEvents,fallbackEvents,disconnectedEvents,records};
 }
