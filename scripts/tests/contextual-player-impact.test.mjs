@@ -70,18 +70,20 @@ test("duplicate catalogue IDs and approved registry collisions fail closed",()=>
 test("Cricsheet extraction uses pre-delivery legal ball state and bowling extras",()=>{
   const delivery=(runs,extras={},wickets=[])=>({batter:"A",bowler:"B",non_striker:"C",runs:{batter:runs,total:runs+Object.values(extras).reduce((a,b)=>a+b,0)},extras,wickets});
   const first=Array.from({length:20},(_,over)=>({over,deliveries:Array.from({length:6},()=>delivery(1))}));
-  const second=Array.from({length:16},(_,over)=>({over,deliveries:Array.from({length:6},()=>delivery(0))}));
-  second[15].deliveries=[delivery(0,{wides:1}),delivery(0,{byes:1}),delivery(4),delivery(0,{},[{player_out:"A",kind:"bowled"}])];
+  const second=Array.from({length:20},(_,over)=>({over,deliveries:Array.from({length:6},()=>delivery(0))}));
+  second[15].deliveries=[delivery(0,{wides:1}),delivery(0,{byes:1}),delivery(4),delivery(0,{},[{player_out:"A",kind:"bowled"}]),delivery(0),delivery(0),delivery(0)];
   const m={info:{dates:["2025-06-01"],gender:"male",match_type:"T20",overs:20,balls_per_over:6,
     event:{name:"IPL"},outcome:{winner:"X"},registry:{people:{A:"a",B:"b",C:"c"}}},
     innings:[{overs:first},{target:{overs:20,runs:121},overs:second}]};
   const rows=[...cricsheetImpactEvents(m,"1")];
-  const chaseDeath=rows.filter(x=>x.innings===2&&x.phase==="death");
+  const chaseDeath=rows.filter(x=>x.innings===2&&x.phase==="death").slice(0,7);
   assert.equal(chaseDeath.length,7);
   assert.ok(chaseDeath.every(x=>x.pressure==="high"));
   assert.deepEqual(chaseDeath.filter(x=>x.skill==="bowl").map(x=>x.runs),[1,0,4,0]);
   assert.equal(chaseDeath.at(-1).wickets,1);
   assert.equal([...cricsheetImpactEvents({...m,info:{...m.info,match_type:"MDM"}},"2")].length,0);
+  const truncated={...m,innings:[m.innings[0],{...m.innings[1],overs:second.slice(0,16)}]};
+  assert.equal([...cricsheetImpactEvents(truncated,"3")].length,0);
 });
 
 test("shared-player bridge learns league adjustment and excludes disconnected leagues",()=>{
