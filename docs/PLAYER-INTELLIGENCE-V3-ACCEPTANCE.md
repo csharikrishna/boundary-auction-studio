@@ -1,10 +1,35 @@
 # Player Intelligence V3 — release acceptance gates
 
-Status: **draft, blocked for release**. This is a proposed evaluation protocol, not a claim that V3 is implemented or that ratings have passed validation.
+Status: **draft, blocked for release**. An experimental offline contextual model and fixtures exist in this PR. No production score provider is changed; empirical validation and release gates remain open.
 
 ## Baseline and input
 
 The external V2 workbook audit reported 466 catalogue records, 398 with candidate historical T20 statistics, 276 provisionally eligible, 122 pending identity/role review, and 68 without historical records. These counts must be reproduced from an imported, versioned dataset; they are not independently certified by this document. The previous spreadsheet used mean squad quality (70), balance (20), depth (10); it is not the server's championship-v1 policy. Do not ship that spreadsheet formula as a replacement.
+
+## Experimental contextual engine
+
+`scripts/lib/contextual-player-impact.mjs` learns delivery-level reference means and variation from an independently selected historical reference population. It compares batting and bowling against competition, innings, phase, era and pre-delivery pressure; sparse cells fall back to broader same-competition benchmarks. A match-level aggregate rewards efficient contributions without treating raw career runs as the sole measure. Late chase pressure is a proxy, **not** a calibrated win probability or causal match-winning attribution. The proposed wicket-run exchange value, pressure weight, clipping, prior sample sizes and temperature are versioned hyperparameters, not empirically tuned constants or manual player ratings.
+
+The shared-player bridge learns batting and bowling competition offsets from players who appear in multiple competitions in the same year. Edges require minimum events, matches and shared players, and one player has one vote per edge. The connected graph is anchored to IPL; disconnected competition evidence is not globally ranked. Selection bias, opposition quality, era drift and offset uncertainty remain evaluation risks.
+
+Catalogue size is not a normalization parameter: 466, 500 or 1,000 approved player IDs can use the same frozen reference. The numerical rating stays the same for unchanged evidence, cutoff, reference and policy; ordinal rank can change as new players enter. New performances can change ratings when a new immutable evidence release is generated.
+
+Modes:
+- Current auction: recency-weighted observations using an explicitly chosen half-life and as-of date.
+- All-time auction: career evidence with no recency discount, normalized against historical era contexts where sufficient data exists. Optional peak-season/prime-window rating is a separate future policy, with minimum opportunities and chronological validation; do not cherry-pick best matches.
+- Future data must not leak into held-out evaluation. Descriptive in-sample career analysis is not out-of-sample validation.
+- Retired players are valid for historical pools, not automatic current-season eligibility. Build the larger catalogue from licensed registry/competition evidence; do not invent player IDs, ratings or missing stats. Use one identity per real player. Roster eligibility and skill are separate.
+
+Run after extracting the canonical Cricsheet match JSON files and preparing a reviewed identity array:
+
+```sh
+node scripts/prepare-contextual-player-evidence.mjs --matches ./matches --identities ./approved-identities.json --train-through 2023-12-31 --as-of 2025-12-31 --out ./contextual-review.json
+node --test scripts/tests/contextual-player-impact.test.mjs
+```
+
+Dates are examples, not approved split thresholds. The identity array contains `playerId`, `registryId`, `role`, `approved`. Include unapproved players with `approved: false` to retain the catalogue; their scores remain null. The generator streams canonical numeric match files in deterministic order, hashes input and identity manifests, fits the reference and competition bridge, and emits a review-only artifact (not the live evidence schema). Add `--half-life-days` for recent-form scoring or `--descriptive` for explicitly in-sample exploration. The model excludes shortened/incomplete innings and altered targets; fielding, wicketkeeping opportunity models, calibrated win probability added, peak rating and end-to-end integration are still open.
+
+Nine isolated JavaScript fixture checks were executed against the committed model/test logic with a lightweight assertion harness; they passed. This is not a Node test suite run, full CI, archive ingestion or independent real-data backtest. The full uploaded archive was not accessible to the execution environment for this run. Do not infer actual player ratings or production readiness from synthetic fixtures.
 
 ## Gate A — rating quality
 
