@@ -39,6 +39,8 @@ Offline maintenance, verification, benchmarks, edge worker, and release checks.
 - `verify-docs.mjs`: Validates required directory READMEs, managed relative links, module inventories, environment-example keys, and [module contracts](../docs/MODULE-CONTRACTS.md) source symbols.
 - `verify-routes.mjs`: Validates HTTP, Socket.IO, Voice, Navigation, and Edge CDN route contracts.
 
+`python scripts/chase-probability-audit.py --self-test` runs dependency-free synthetic checks (Python 3.11+). The script also accepts the original Cricsheet men's ZIP with explicit chronological cutoffs and writes an experimental chase-probability audit. It must never feed production ratings directly.
+
 The experimental contextual T20 generator is offline only; see [V3 acceptance](../docs/PLAYER-INTELLIGENCE-V3-ACCEPTANCE.md) for inputs, usage, and limitations.
 
 Run from the repository root. Do not run scraping or deploy commands automatically; verify licensing and environment first. AI experiments are offline, not part of live requests.
@@ -51,6 +53,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 <!-- module-inventory:begin -->
 - benchmark-ai.ts
 - benchmark-runtime.ts
+- chase-probability-audit.py
 - cloudflare-cdn-worker.mjs
 - deploy-all.ps1
 - enrich-player-profiles.mjs
