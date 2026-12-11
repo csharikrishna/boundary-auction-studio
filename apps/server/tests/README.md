@@ -30,6 +30,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - openRoomsLifecycle.test.ts
 - performanceAndPool.test.ts
 - playerEvidence.test.ts
+- playerRatingReleaseGates.test.ts
 - playerGallery.test.ts
 - productionHardening.test.ts
 - ranking.test.ts
