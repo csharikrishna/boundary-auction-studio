@@ -10,10 +10,13 @@ architecture-check.mjs defines source classification and physical-line checks; d
 See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instructions](../../AGENTS.md).
 
 
+The release compiler requires explicit hash-pinned review gates and approved player mappings; it does not certify them.
+
 ## Direct module inventory
 
 <!-- module-inventory:begin -->
 - architecture-check.mjs
+- compile-evidence-release.mjs
 - contextual-player-impact.mjs
 - dependency-graph.mjs
 - image-ranking.mjs
