@@ -90,6 +90,73 @@ No era-level cells are learned for 2024+ from the earlier training partition; th
 
 **Blocking finding:** of 1,922 supported adjacent required-rate comparisons at fixed balls/wickets, 260 violate monotonicity; the largest reversal is 0.085817 probability. Competition-level calibration error also exceeds the wickets-only model. Do not compute player WPA from these unconstrained estimates. Next implement monotone resource-constrained probability estimation, assess calibration by phase/competition, handle terminal/tie states, then test attribution without double-crediting team outcomes. Include first-innings context, fielding opportunities and non-striker dismissals before claiming comprehensive player impact. Report zero monotonic violations over the supported prediction domain and independent out-of-sample skill/calibration before any promotion. The existing contextual proxy and live championship provider remain unchanged.
 
+
+## Real-data follow-up: monotone models, contextual ratings and release boundary
+
+The same draft PR now includes three executable research stages and an offline approved-evidence compiler. No live provider, championship policy, auction catalogue, or historical room snapshot was replaced.
+
+| Research script | Verified source blob |
+| --- | --- |
+| monotone-chase-impact.py (v2) | 0220aa343062a02a4967c2274898f106f335660a |
+| contextual-career-research.py | 76f1501782bebdc7049402671b51464b723b8331 |
+| first-innings-impact-research.py | bf5abb596fabd089f5a8a3efe275114fa85eeec4 |
+| player-intelligence-research.test.py | 4c14397c258a2ead14a5938ed9c3889a0d91ea93 |
+
+Source archive SHA-256 remains `34c2875b3c44ef3a31e3d1e9b81b274388624b124ffc32b92567e9529d35f756`. Offline dependencies are pinned in `scripts/player-intelligence-requirements.txt`. Numerical models were executed with the source-identical functions and original archive in the research environment; the contextual script completed as a full CLI run. Four Python regression tests passed locally. Node compiler tests have been added to normal script CI; latest exact-head CI must be checked separately.
+
+### Reproducible research commands
+
+```sh
+python -m pip install -r scripts/player-intelligence-requirements.txt
+python scripts/tests/player-intelligence-research.test.py
+python scripts/monotone-chase-impact.py --archive ./all_male_json.zip --out ./chase-v2.json
+python scripts/first-innings-impact-research.py --archive ./all_male_json.zip --out ./first-innings.json
+python scripts/contextual-career-research.py --archive ./all_male_json.zip --current ./boundary-ranking-v2.json --people ./people.csv --out ./career-research.json
+```
+
+Use the original, hash-pinned files; the current catalogue's V2 input retains the original review flags. Research outputs are not the live provider ABI. No large source archive or unapproved player data is committed.
+
+### Actual measured probability research
+
+| Metric | Chase | First innings |
+| --- | ---: | ---: |
+| Historical Brier (2025–26) | 0.108979 | 0.203353 |
+| Historical log loss | 0.338395 | 0.589118 |
+| Historical ECE | 0.037675 | 0.027116 |
+| Sampled adjacent resource comparisons | 4,556,068 | 4,556,068 |
+| Monotonicity violations | 0 | 0 |
+| Post-training ordinary matches | 3,146 | 3,146 |
+| Delivery transitions | 343,834 | 388,204 |
+
+The previous unconstrained chase model Brier was 0.115349 with 260 reversals in 1,922 supported comparisons. The new monotone histogram gradient boosting model uses resource constraints rather than adjusting individual players. The sampled grid is an empirical check, not a proof of every unseen situation. These are observational probabilities conditional on ordinary decisive matches, not calibrated simulations of all cricket formats. First-innings final delivery/innings boundary changes are unassigned, not credited to an individual. Maximum full-match ledger reconciliation error is 1.11e-16.
+
+Bowler-credit wickets are associated with the bowler; fielding involvement is recorded separately and **must not be added to the conservation ledger**. Bowling-side unassigned chase deliveries fell from 34,070 to 6,760 after this explicit association rule. Batting-side unassigned chase deliveries remain 21,181. Run-outs, ambiguous extras, and the innings boundary remain residual where association is not identifiable. Fielding and keeping opportunity denominators are not validated. Conservation does not establish causal contribution. The full-match probability research is not used as a player score.
+
+### Actual contextual career research
+
+10,776 standard T20 matches, 9,237 context-eligible matches, 1,237 full reference cells, 159 cross-league bridge edges. The reference is fitted on the entire observed population, not the room or selected pool; competition-era-innings-phase residuals are combined into bounded match impact, and shared players identify observational competition offsets. Historical evaluation uses the pre-2024 reference, tuning on 2024 and evaluating 2025–26. The inspected 2025–26 period is not an untouched promotion holdout. 94,317 events had no matching historical reference and were excluded from the evaluation comparisons; 902,695 fell back to broader reference cells. No full-reference events were missing in the descriptive run.
+
+| Skill | Evaluation players | Constant MSE | Unshrunk MSE | Tuned MSE | Spearman |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batting | 1,420 | 0.289109 | 0.368096 | 0.257168 | 0.321465 |
+| Bowling | 979 | 0.351732 | 0.375666 | 0.304290 | 0.382793 |
+
+Selected prior matches: 20 batting, 10 bowling; both selected 1,460-day half-life. These scores predict a contextual run-value proxy, not actual causal WPA or IPL win probability. Wicket run value and clipping remain experimental hyperparameters. The validation comparisons are on the eligible overlapping player samples; they do not establish generalization to new players or excluded competitions. Prime windows are retrospectively selected with a minimum of 20 skill-match observations and require separate correction for selection bias.
+
+The research export produced 466 current players, 260 provisional current/career overall ratings and 138 prime overall ratings; no overall was fabricated for unavailable/unreviewed roles. The historical candidate universe is 1,000 distinct registry IDs: 809 observed IPL roster participants and 191 non-IPL research shortlist players selected by best adjusted career skill with at least 30 matched skill appearances. Historical roles remain unapproved. This is not a certified list of the 1,000 greatest players. The current and historical pools overlap by real identity and must not be concatenated into a duplicate auction catalogue.
+
+Current identity audit: 257 unique exact registry matches, 134 alias candidates, seven ambiguous exact matches, three unmapped exact-name matches, 65 unresolved exact-name cases. These are review classifications, not independent approvals. Existing provisional eligibility remains unchanged; public approval is zero. The external single review workbook contains current and historical records, per-skill mode evidence, both innings' associations, identity audit and validation; the companion JSON retains full precision. It is not an authoritative winner calculator.
+
+### Release compilation and integration boundary
+
+`scripts/lib/compile-evidence-release.mjs` and `scripts/compile-evidence-release.mjs` translate a separately approved, hash-matched research artifact to the existing versioned provider ABI. The manifest requires status approved_for_release, reviewer, mode, both input SHA-256 digests, all five explicit gates (identityReviewed, sourceRightsCleared, statisticalReviewPassed, fairnessPassed, integrationPassed), and an explicit list of approved player ID/registry/role/pool mappings. Unsupported or duplicate mappings and malformed values fail closed. Missing approved skills remain unknown. The all-rounder raw score/confidence pair is constructed to reproduce the average of adjusted skill scores exactly once; the exported score is not already shrunk. Five Node regression tests cover approval/digest gates, once-shrunk composition, explicit historical mapping, duplicate/role/score rejection and missing dual-skill evidence.
+
+```sh
+node scripts/compile-evidence-release.mjs ./career-research.json ./reviewed-catalog.json ./signed-off-approval.json ./candidate-provider.json
+```
+
+The manifest is an operator attestation, not a cryptographic signature or independent proof. Do not create an approval manifest with made-up approvals to bypass the gates. The compiler never overwrites an output. The existing AI bidding engine additionally applies sample-size risk shrinkage; this consumer-specific adjustment and current Pool/Trading/Results behavior must be evaluated under a new pinned release before activation. The compiled ABI makes integration possible, not complete; no V3 artifact has been activated or production-pinned. Master catalogue expansion requires approved country/role/auction settings and source rights. Independent validation on unobserved data and actual multiplayer fairness/playtesting remain release blockers. Keep PR draft.
+
 ## Gate A — rating quality
 
 - [ ] Import a licensed and hash-pinned dataset, with one stable player ID per catalogue player, distinct approved registry IDs, source/season/competition/role, sample sizes, and as-of dates. Reject ambiguous mappings; distinguish unknown from review-required, and retain nulls. Do not commit unlicensed catalogue or image assets.
