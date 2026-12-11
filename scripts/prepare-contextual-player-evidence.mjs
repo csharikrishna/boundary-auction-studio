@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { cricsheetImpactEvents, DEFAULT_IMPACT_POLICY, fitImpactReference, rateImpactPlayers } from "./lib/contextual-player-impact.mjs";
+import { cricsheetImpactEvents, DEFAULT_IMPACT_POLICY, fitImpactReference, fitCompetitionBridge, rateImpactPlayers } from "./lib/contextual-player-impact.mjs";
 
 const argv=process.argv.slice(2);
-const allowed=new Set(["--matches","--identities","--train-through","--as-of","--out","--policy","--half-life-days"]);
+const allowed=new Set(["--matches","--identities","--train-through","--as-of","--out","--policy","--half-life-days","--anchor"]);
 const args=new Map();
 let descriptive=false;
 for(let i=0;i<argv.length;i++){
@@ -37,20 +37,22 @@ function* scan(pass){
   }
   pass.digest=digest.digest("hex");
 }
-const a={},b={};
+const a={},b={},c={};
 const reference=fitImpactReference(scan(a),{trainThrough:args.get("--train-through"),policy});
-const result=rateImpactPlayers(scan(b),players,reference,{
+const bridge=fitCompetitionBridge(scan(b),reference,{anchor:args.get("--anchor")??"Indian Premier League"});
+const result=rateImpactPlayers(scan(c),players,reference,{
+  bridge,
   asOf:args.get("--as-of"),allowInSample:descriptive,
   halfLifeDays:args.has("--half-life-days")?Number(args.get("--half-life-days")):null,
 });
-if(a.digest!==b.digest)throw new Error("Source changed between passes");
+if(a.digest!==b.digest||a.digest!==c.digest)throw new Error("Source changed between passes");
 const artifact={
   status:"experimental_not_for_production",
   source:{url:"https://cricsheet.org/downloads/",license:"ODC-By 1.0",licenseUrl:"https://cricsheet.org/licensing/",
     matchFiles:files.length,sourceManifestSha256:a.digest,identitySha256:createHash("sha256").update(identityRaw).digest("hex")},
-  reference,...result,
+  reference,bridge,...result,
 };
 writeFileSync(args.get("--out"),JSON.stringify(artifact,null,2)+"\n",{flag:"wx"});
 console.log(JSON.stringify({status:artifact.status,players:result.records.length,referenceEvents:reference.observations,
-  scoredEvents:result.scoredEvents,unmatchedEvents:result.unmatchedEvents,fallbackEvents:result.fallbackEvents,
+  scoredEvents:result.scoredEvents,unmatchedEvents:result.unmatchedEvents,fallbackEvents:result.fallbackEvents,disconnectedEvents:result.disconnectedEvents,
   experimentalRatings:result.records.filter(x=>x.status==="experimental").length,sourceManifestSha256:a.digest},null,2));
