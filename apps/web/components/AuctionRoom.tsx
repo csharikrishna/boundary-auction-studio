@@ -88,13 +88,13 @@ export default function AuctionRoom({ roomId }: { roomId: string }) {
     return (
       <main className="arena-shell arena-center" data-theme={ctrl.theme}>
         <div className="arena-empty-card">
-          <h2>{ctrl.storageUnavailable ? "Room Storage Temporarily Unavailable" : "Could Not Connect to Room"}</h2>
+          <h2>{!ctrl.online ? "You’re offline" : ctrl.storageUnavailable ? "Restoring auction room" : "Reconnecting to auction"}</h2>
           <p role="alert">
             {ctrl.loadError}
-            {!ctrl.storageUnavailable && " If the server just restarted, your room is being restored — retry in a moment."}
+            {!ctrl.online ? " We’ll retry automatically when internet returns." : " We’ll retry automatically. Your seat remains subject to the room’s normal release and expiry rules."}
           </p>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
-            <button type="button" className="primary-cta" onClick={() => void ctrl.fetchRoomSnapshot()}>
+            <button type="button" className="primary-cta" disabled={!ctrl.online} onClick={() => void ctrl.fetchRoomSnapshot()}>
               Retry Connection
             </button>
             <Link href="/open-rooms" className="secondary-button">

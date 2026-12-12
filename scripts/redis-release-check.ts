@@ -31,9 +31,14 @@ try{
  assert.deepEqual(await b.getSharedJson!(key),{state:{version:2,status:"active"}});
  assert.equal(await b.getRoomSnapshotIfNewer!(key,2),null);
  assert.deepEqual(await b.readRoomForMutation!(room,2),{pending:null,snapshot:null});
+ assert.deepEqual(await b.readRoomForMutationChecked!(room,2),{pending:null,snapshot:null});
+ assert.deepEqual(await b.readRoomForMutationChecked!(room,1),{pending:null,snapshot:{state:{version:2,status:"active"}}});
  assert.deepEqual(await b.readRoomForMutation!(room,1),{pending:null,snapshot:{state:{version:2,status:"active"}}});
  assert.equal(await a.markPendingTrade!(room,lock,"owner-a",{state:{version:3,status:"active"}}),true);
  assert.deepEqual(await b.readRoomForMutation!(room,1),{pending:{state:{version:3,status:"active"}},snapshot:null});
+ assert.deepEqual(await b.readRoomForMutationChecked!(room,1),{pending:{state:{version:3,status:"active"}},snapshot:null});
+ await a.markRoomDisbanded!("LABTOMB",60);
+ assert.equal((await b.readRoomForMutationChecked!("LABTOMB",0)).disbanded,true);
  assert.equal(await a.clearPendingTrade!(room,lock,"owner-a"),true);
  assert.equal(await b.getRoomSnapshotIfNewer!(key,3),null);
  assert.deepEqual(await b.getRoomSnapshotIfNewer!(key,1),{state:{version:2,status:"active"}});

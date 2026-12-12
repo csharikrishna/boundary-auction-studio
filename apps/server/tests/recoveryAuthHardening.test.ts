@@ -78,6 +78,11 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   const joinRes = await post("/api/rooms/ROTATE1/join", { managerName: "RivalMgr", teamCode: "MI" });
   assert.equal(joinRes.status, 200);
   const rivalCred: string = (await joinRes.json()).participantCredential;
+  // A newly claimed seat is reserved even before its first socket connects.
+  const rivalSeat = engine.getSeatId(rivalCred)!;
+  assert.equal((await post(`/api/rooms/ROTATE1/participants/${rivalSeat}/revoke`, { onlyAway: true }, hostOld)).status, 409);
+  const unclaimed = await fetch(base + "/api/rooms/ROTATE1");
+  assert.equal((await unclaimed.json()).viewerSeatId, null);
 
   // Start auction and buy one player for CSK, then create a swap proposal to verify seatFingerprint survives rotation
   assert.equal((await post("/api/rooms/ROTATE1/start", {}, hostOld)).status, 200);
@@ -152,14 +157,23 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   });
 
   // Rotate host credential via REST
-  const rotateRes = await post("/api/rooms/ROTATE1/sessions/rotate", {}, hostOld);
+  const preparedRes = await post("/api/rooms/ROTATE1/sessions/prepare", {}, hostOld);
+  assert.equal(preparedRes.status, 200);
+  const prepared = (await preparedRes.json()).participantCredential;
+  assert.equal((await post("/api/rooms/ROTATE1/chat", { message: "unclaimed" }, prepared)).status, 401);
+  const rotateRes = await post("/api/rooms/ROTATE1/sessions/rotate", { preparedCredential: prepared }, hostOld);
   assert.equal(rotateRes.status, 200);
   const rotated = await rotateRes.json();
   const hostNew: string = rotated.participantCredential;
   assert.ok(hostNew.startsWith("p2."));
+  assert.equal(hostNew, prepared, "The client must know the credential before committing rotation");
   assert.notEqual(hostNew, hostOld);
   assert.equal(rotated.state.participants.length, 2, "Rotation must not duplicate participants");
   assert.equal(rotated.state.hostParticipantId, rotated.state.viewerSeatId, "Rotation must preserve host status");
+  const recovered = await fetch(base + "/api/rooms/ROTATE1", { headers: { "x-participant-id": prepared } });
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json()).viewerSeatId, rotated.state.viewerSeatId, "Lost response recovery uses the pre-issued credential");
+  assert.equal((await post("/api/rooms/ROTATE1/sessions/rotate", { preparedCredential: rivalCred }, hostNew)).status, 409, "A claimed credential cannot become a second seat");
 
   await voiceDisconnected;
   assert.equal(wsErrPayload?.rotated, true);
@@ -212,7 +226,10 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   });
   assert.equal((await newVoice.timeout(2000).emitWithAck("voice:rpc", { action: "init" })).ok, true);
 
-  // Test already-connected WS & Voice credential expiry revalidation with a short-lived 1s p2 credential
+  // Hold only Date steady while real sockets connect: a 1s credential uses
+  // whole-second expiry, so it could otherwise expire during admission near
+  // a second boundary. Advance the clock explicitly after both connections.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const shortHost = issueParticipantCredential("ROTATE1", 1);
   engine.rotateParticipantCredential("ROTATE1", hostNew, shortHost);
 
@@ -237,7 +254,7 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   });
   assert.equal((await expVoice.timeout(2000).emitWithAck("voice:rpc", { action: "init" })).ok, true);
 
-  await new Promise((r) => setTimeout(r, 1200));
+  t.mock.timers.tick(1200);
 
   const expiredWsAck = await new Promise<{ ok: boolean; error?: string }>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`WS expiry timeout: connected=${expWs.connected}`)), 3000);

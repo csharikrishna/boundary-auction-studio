@@ -12,6 +12,7 @@ export interface CacheClient {
   commitRoomSnapshot?(key:string,lockKey:string,owner:string,value:unknown,ttl:number):Promise<boolean>;
   getPendingTrade?<T>(roomId:string):Promise<T|null>;
   readRoomForMutation?<T>(roomId: string, localVersion: number): Promise<{ pending: T | null; snapshot: T | null }>;
+  readRoomForMutationChecked?<T>(roomId: string, localVersion: number): Promise<{ pending: T | null; snapshot: T | null; disbanded?: boolean }>;
   markPendingTrade?(roomId:string,lockKey:string,owner:string,value:unknown):Promise<boolean>;
   clearPendingTrade?(roomId:string,lockKey:string,owner:string):Promise<boolean>;
   setJson(key: string, value: unknown, ttlSeconds?: number): Promise<void>;
@@ -44,7 +45,7 @@ export interface CacheClient {
 
 /** Creates a Redis-backed JSON cache when REDIS_URL is configured, degrading safely to an in-memory TTL store. */
 export async function createCacheClient(redisUrl: string): Promise<CacheClient> {
-  const memoryFallback = new Map<string, { raw: string; expiresAt: number; bytes: number }>();
+  const memoryFallback = new Map<string, { raw: string; expiresAt: number; bytes: number; version?: number }>();
   // Redis-backed fallback copies are disposable; memory-only room snapshots are not.
   const configuredBudget = Number(process.env.LOCAL_CACHE_MAX_BYTES ?? 32 * 1024 * 1024);
   const cacheBudget = Number.isSafeInteger(configuredBudget) && configuredBudget > 0
@@ -191,7 +192,13 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     }
   };
 
-  const memSetRaw = (key: string, raw: string, ttlSeconds = 300) => {
+  const extractRoomVersion = (key: string, value: unknown): number | undefined => {
+    if (!protectedRoom(key)) return undefined;
+    const version = (value as { state?: { version?: number } } | null)?.state?.version;
+    return Number.isSafeInteger(version) ? version : undefined;
+  };
+
+  const memSetRaw = (key: string, raw: string, ttlSeconds = 300, version?: number) => {
     memDelete(key);
     // Approximate JS string storage conservatively, including per-entry overhead.
     const bytes = 2 * (key.length + raw.length) + 128;
@@ -205,16 +212,32 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       disposableBytes += bytes;
       disposableCount++;
     }
-    memoryFallback.set(key, { raw, bytes, expiresAt: ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : 0 });
+    memoryFallback.set(key, { raw, bytes, version, expiresAt: ttlSeconds > 0 ? Date.now() + ttlSeconds * 1000 : 0 });
   };
   const sweepTimer = setInterval(sweepExpired, 60_000).unref();
 
-  const memSet=(key:string,value:unknown,ttlSeconds=300)=>memSetRaw(key,JSON.stringify(value),ttlSeconds);
+  const memSet=(key:string,value:unknown,ttlSeconds=300)=>memSetRaw(key,JSON.stringify(value),ttlSeconds,extractRoomVersion(key,value));
 
   if (!redisUrl) {
     return {
       mode: "memory",
       isConnected: () => true,
+      async readRoomForMutationChecked<T>(id: string, localVersion: number) {
+        const normId = id.trim().toUpperCase();
+        const disbandExp = localDisbanded.get(normId);
+        if (disbandExp) {
+          if (disbandExp > Date.now()) return { pending: null, snapshot: null, disbanded: true };
+          localDisbanded.delete(normId);
+        }
+        const pending = pendingTrades.get(normId);
+        if (pending) return { pending: JSON.parse(pending) as T, snapshot: null };
+        const key = "boundary:room:" + normId, entry = memoryFallback.get(key);
+        if (!entry) return { pending: null, snapshot: null };
+        if (entry.expiresAt > 0 && Date.now() > entry.expiresAt) { memDelete(key); return { pending: null, snapshot: null }; }
+        if (entry.version !== undefined && entry.version <= localVersion) return { pending: null, snapshot: null };
+        const snapshot = memGet<T>(key);
+        return { pending: null, snapshot };
+      },
       async getPendingTrade<T>(id:string){const raw=pendingTrades.get(id);return raw?JSON.parse(raw) as T:null;},
       async markPendingTrade(id,key,owner,value){if(!ownsLocalLock(key,owner)||pendingTrades.has(id))return false;pendingTrades.set(id,JSON.stringify(value));return true;},
       async clearPendingTrade(id,key,owner){if(!ownsLocalLock(key,owner))return false;pendingTrades.delete(id);return true;},
@@ -345,6 +368,24 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
     async markPendingTrade(id,key,owner,value){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] or redis.call('EXISTS',KEYS[2])==1 then return 0 end; redis.call('SET',KEYS[2],ARGV[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner,JSON.stringify(value)))===1;},
     async clearPendingTrade(id,key,owner){if(!ready||client.status!=="ready")return false;return Number(await client.eval("if redis.call('GET',KEYS[1])~=ARGV[1] then return 0 end; redis.call('DEL',KEYS[2]); return 1",2,key,`boundary:trade-pending:${id}`,owner))===1;},
     async getSharedJson<T>(key:string){if(!ready||client.status!=="ready")throw new Error("Shared Redis unavailable.");const raw=await client.get(key);return raw?JSON.parse(raw) as T:null;},
+    async readRoomForMutationChecked<T>(id: string, localVersion: number) {
+      const normId = id.trim().toUpperCase();
+      const disbandExp = localDisbanded.get(normId);
+      if (disbandExp) {
+        if (disbandExp > Date.now()) return { pending: null, snapshot: null, disbanded: true };
+        localDisbanded.delete(normId);
+      }
+      if (!ready || client.status !== "ready") throw new Error("Shared coordination unavailable.");
+      const result = await client.eval(
+        "if redis.call('EXISTS',KEYS[3])==1 then return {false,false,1} end; local p=redis.call('GET',KEYS[1]); if p then return {p,false,0} end; local v=redis.call('GET',KEYS[2]); if v then local ok,d=pcall(cjson.decode,v); if not ok or type(d)~='table' or type(d.state)~='table' then return {false,v,0} end; if (tonumber(d.state.version) or 0)>tonumber(ARGV[1]) then return {false,v,0} end end; return {false,false,0}",
+        3, "boundary:trade-pending:" + normId, "boundary:room:" + normId, "boundary:disbanded:" + normId, localVersion
+      ) as [string | null, string | null, number];
+      return {
+        pending: result[0] ? JSON.parse(result[0]) as T : null,
+        snapshot: result[1] ? JSON.parse(result[1]) as T : null,
+        ...(result[2] === 1 ? { disbanded: true } : {}),
+      };
+    },
     async readRoomForMutation<T>(id: string, localVersion: number) {
       if (!ready || client.status !== "ready") throw new Error("Shared coordination unavailable.");
       const result = await client.eval(
@@ -364,7 +405,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       const payload=JSON.stringify(value);
       const ex=Math.max(1,Math.ceil(ttl));
       const result=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[3])==1 then return 0 end; if redis.call('GET',KEYS[2])~=ARGV[1] then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[2]) then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',ARGV[3]); return 1",3,key,lockKey,"boundary:disbanded:"+key.slice("boundary:room:".length),owner,payload,ex);
-      if(Number(result)!==1)return false;memSetRaw(key,payload,ex);return true;
+      if(Number(result)!==1)return false;memSetRaw(key,payload,ex,extractRoomVersion(key,value));return true;
     },
     async getJson<T>(key: string) {
       if (ready && client.status === "ready") {
@@ -387,7 +428,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
           if(key.startsWith("boundary:room:")){
             const ex=Math.max(1,Math.ceil(ttlSeconds));
             const accepted=await client.eval(snapshotFence+"if redis.call('EXISTS',KEYS[2])==1 then return 0 end; if not valid(redis.call('GET',KEYS[1]),ARGV[1]) then return 0 end; redis.call('SET',KEYS[1],ARGV[1],'EX',ARGV[2]); return 1",2,key,"boundary:disbanded:"+key.slice("boundary:room:".length),payload,ex);
-            if(Number(accepted)===1)memSetRaw(key,payload,ex);
+            if(Number(accepted)===1)memSetRaw(key,payload,ex,extractRoomVersion(key,value));
           }else if (ttlSeconds > 0) await client.set(key, payload, "EX", Math.ceil(ttlSeconds));
           else await client.set(key, payload);
         } catch { /* keep auction loop non-blocking */ }

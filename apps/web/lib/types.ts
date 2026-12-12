@@ -86,6 +86,8 @@ export type Franchise = {
   ownerName?: string | null;
   ownerParticipantId?: string | null;
   isAiControlled?: boolean;
+  /** A previously claimed franchise must retain its actual purse on takeover. */
+  hasManagedBefore?: boolean;
 };
 
 export type TransferOffer = {
@@ -193,6 +195,8 @@ export type RoomParticipant = {
   isHost: boolean;
   connected: boolean;
   joinedAt: string;
+  /** Server time when the manager was last marked disconnected. */
+  awaySince?: number | null;
 };
 
 export type ChatMessage = {

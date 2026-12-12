@@ -85,6 +85,9 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   const effectiveLiveChoice = !hasOpenTeam ? "spectate" : entryChoice;
   const showSpectatorBar = isLiveVisitor && effectiveLiveChoice !== "play";
   const visibleTeams = isLiveVisitor ? openTeams : room.teams;
+  const selectedTeam = openTeams.find(t => t.code === joinTeam);
+  const inheriting = Boolean(selectedTeam && (selectedTeam.hasManagedBefore || selectedTeam.spentLakh > 0 || selectedTeam.squad.length > 0));
+  const leadingCommitment = selectedTeam && room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === selectedTeam.code ? room.currentAuction.currentBidLakh : 0;
 
   const chooseEntryMode = (mode: "play" | "spectate") => {
     setEntryChoice(mode);
@@ -159,7 +162,7 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                     ? `${openTeams.length} open ${openTeams.length === 1 ? "team" : "teams"} available in Room ${room.roomId}.`
                     : `Pick an open team and set your unique manager name for Room ${room.roomId}.`}
                   {fairMidJoinLakh !== null &&
-                    ` Fair purse rule: untouched teams start at ${formatMoney(fairMidJoinLakh)} (room average remaining purse) so mid-auction joins stay balanced.`}
+                    ` First-time, untouched teams may start at the room-average purse. Previously managed teams retain their actual purse and squad.`}
                 </p>
               </div>
               {!hasOpenTeam && (
@@ -190,8 +193,8 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                     const meta = getTeamMeta(team.code, team);
                     const taken = Boolean(team.ownerParticipantId);
                     const displayPurseLakh =
-                      isLiveVisitor && fairMidJoinLakh !== null && team.spentLakh === 0 && team.squad.length === 0
-                        ? fairMidJoinLakh
+                      isLiveVisitor && fairMidJoinLakh !== null && !team.hasManagedBefore && team.spentLakh === 0 && team.squad.length === 0
+                        ? Math.min(team.purseLakh, Math.max(fairMidJoinLakh, room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === team.code ? room.currentAuction.currentBidLakh : 0))
                         : team.purseLakh;
                     return (
                       <button
@@ -209,8 +212,8 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                             {taken
                               ? team.ownerName
                               : isLiveVisitor
-                                ? team.spentLakh > 0 || team.squad.length > 0
-                                  ? `${formatMoney(displayPurseLakh)} · ${team.squad.length} pl`
+                                ? team.hasManagedBefore || team.spentLakh > 0 || team.squad.length > 0
+                                  ? `${formatMoney(displayPurseLakh)} · ${team.squad.length} players · Take over`
                                   : `${formatMoney(displayPurseLakh)} · Open`
                                 : meta.shortName}
                           </small>
@@ -219,7 +222,10 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                     );
                   })}
                 </div>
-                <button type="submit" className="primary-cta" disabled={joinBusy || !hasOpenTeam}>
+                {isLiveVisitor && selectedTeam && (inheriting || leadingCommitment > 0) && <div role="status" className="open-lifecycle-banner" style={{marginTop:8}}>
+                  <div><strong>You inherit this franchise</strong><p>{selectedTeam.squad.length} players · {formatMoney(selectedTeam.purseLakh)} remaining purse.{leadingCommitment > 0 ? ` Current leading bid: ${formatMoney(leadingCommitment)} (remains binding if won).` : ""} Existing squad and auction history stay with the team.</p></div>
+                </div>}
+                <button type="submit" className="primary-cta" disabled={joinBusy || !hasOpenTeam || !ctrl.online}>
                   {joinBusy ? "JOINING..." : `ENTER AS ${joinTeam}`}
                 </button>
               </form>
@@ -416,9 +422,9 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                     <button
                       type="button"
                       className="switch-team-btn"
-                      disabled={busy}
-                      title={`Revoke ${owner.name}'s session`}
-                      onClick={() => void handleRevokeParticipant(owner.id, owner.name)}
+                      disabled={busy || !ctrl.online}
+                      title={`Moderate ${owner.name} — permanently release the franchise`}
+                      onClick={() => void handleRevokeParticipant(owner.id, owner.name, false)}
                     >
                       <UserX size={11} style={{ display: "inline", verticalAlign: "-1px", marginRight: 3 }} />
                       Revoke

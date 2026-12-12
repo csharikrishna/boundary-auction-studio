@@ -197,3 +197,14 @@ test("edgeRequest isolates 5xx route cooldowns, applies global 429 cooldown, and
   assert.equal(r5.source, "origin");
   assert.equal(hits[beforeCount], "http://localhost:4000/api/players/virat-kohli/images");
 });
+
+test("known offline browser never sends or queues a mutation",async t=>{
+  const previous=Object.getOwnPropertyDescriptor(globalThis,"window");
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{navigator:{onLine:false}}});
+  t.after(()=>{if(previous)Object.defineProperty(globalThis,"window",previous);else Reflect.deleteProperty(globalThis,"window");});
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async()=>{calls++;return new Response("{}")});
+  await assert.rejects(request("/api/rooms/TEST/bid",{method:"POST",body:"{}"}),/offline/i);
+  await assert.rejects(request("/api/rooms/TEST"),/offline/i);
+  assert.equal(calls,0);
+});

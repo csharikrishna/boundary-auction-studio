@@ -12,3 +12,4 @@ coverage/
 *.log
 apps/server/data/imported-*.xlsx
 apps/server/data/runtime-state.json
+apps/web/public/boundary-release.json

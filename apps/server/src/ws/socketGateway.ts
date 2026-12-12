@@ -232,7 +232,8 @@ export function registerSocketGateway(
           return;
         }
         if (generation !== joinGeneration || !socket.connected) return;
-        const state = engine.getState(roomId, participantId || undefined);
+        // Existence is sufficient here; project the full state once, after binding.
+        if (!engine.hasRoom(roomId)) throw new Error("Room not found.");
         if (boundRoomId !== roomId || boundParticipantId !== participantId) detach();
         boundRoomId = roomId;
         boundParticipantId = participantId;
@@ -245,7 +246,7 @@ export function registerSocketGateway(
         await socket.join(roomId);
         if (generation !== joinGeneration || !socket.connected) return;
         if (participantId) {
-          untrackSpectator(state.roomId, socket.id);
+          untrackSpectator(roomId, socket.id);
           const key = presenceKey(roomId, participantId);
           const sockets = presence.get(key) || new Set<string>();
           sockets.add(socket.id);
@@ -274,9 +275,9 @@ export function registerSocketGateway(
           }, 20_000);
           presenceHeartbeatTimer.unref?.();
         } else {
-          trackSpectator(state.roomId, socket.id);
+          trackSpectator(roomId, socket.id);
         }
-        const fullState = { ...engine.getState(state.roomId, participantId || undefined), spectatorCount: spectators.get(state.roomId)?.size || 0 };
+        const fullState = { ...engine.getState(roomId, participantId || undefined), spectatorCount: spectators.get(roomId)?.size || 0 };
         socket.emit("room:state", fullState);
         ack?.({ ok: true, roomId: fullState.roomId, version: fullState.version, viewerSeatId: fullState.viewerSeatId ?? null });
       } catch (error) {

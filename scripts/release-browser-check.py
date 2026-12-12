@@ -3,6 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import re
 import os
+import uuid
 root="http://localhost:3000"
 out=Path("release-browser")
 with sync_playwright() as p:
@@ -25,8 +26,19 @@ with sync_playwright() as p:
     page.route("**/socket.io/**",route_polling)
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
+    # Real build stamp and manifest, independent of the worker implementation.
+    release=context.request.get(root+"/boundary-release.json")
+    assert release.ok,release.text()
+    assert "no-store" in release.headers.get("cache-control","")
+    uuid.UUID(release.json()["version"])
+    manifest=context.request.get(root+"/manifest.webmanifest").json()
+    assert manifest["display"]=="standalone" and manifest["start_url"]=="/"
+    for icon in manifest["icons"]:
+        response=context.request.get(root+icon["src"])
+        assert response.ok and response.body().startswith(b"\x89PNG\r\n\x1a\n")
     page.goto(root,wait_until="domcontentloaded")
     expect(page.locator("#manager-name")).to_be_visible(timeout=20000)
+    expect(page.get_by_role("button",name="Save as app")).to_be_visible(timeout=20000)
     page.locator("#manager-name").fill("Release QA")
     page.get_by_role("button",name=re.compile("CREATE AUCTION ROOM",re.I)).click()
     page.wait_for_url(re.compile("/room/[A-Z0-9-]+"),timeout=20000)
@@ -34,6 +46,26 @@ with sync_playwright() as p:
     room=page.url.split("/")[-1]
     token=page.evaluate("(room)=>localStorage.getItem('boundary-pid-'+room)",room)
     assert token
+    # New version while inside a room: no automatic refresh or credential loss.
+    page.wait_for_function("(id)=>localStorage.getItem('boundary-resume-room-v1')===id",arg=room,timeout=20000)
+    returning=context.new_page()
+    fake_release=str(uuid.uuid4())
+    returning.route("**/boundary-release.json",lambda route: route.fulfill(json={"version":fake_release},headers={"Cache-Control":"no-store"}))
+    returning.goto(page.url,wait_until="domcontentloaded")
+    expect(returning.get_by_role("button",name=re.compile("START AUCTION",re.I))).to_be_visible(timeout=20000)
+    expect(returning.locator(".boundary-update-notice")).to_be_visible(timeout=20000)
+    returning.wait_for_timeout(1600)
+    assert returning.evaluate("sessionStorage.getItem('boundary-update-attempt-v1')") is None
+    assert returning.evaluate("(id)=>localStorage.getItem('boundary-pid-'+id)",room)==token
+    returning.close()
+    # Closing a tab is not logout. Fresh page restores the same manager via homepage.
+    resume=context.new_page()
+    resume.goto(root,wait_until="domcontentloaded")
+    expect(resume.get_by_role("link",name=re.compile("Resume your auction"))).to_be_visible(timeout=20000)
+    resume.get_by_role("link",name=re.compile("Resume your auction")).click()
+    resume.wait_for_url(re.compile("/room/"+room+"$"),timeout=20000)
+    expect(resume.get_by_role("button",name=re.compile("START AUCTION",re.I))).to_be_visible(timeout=20000)
+    resume.close()
     voice_ui=os.getenv("NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE")=="true"
     voice_button=page.get_by_role("button",name=re.compile(r"^Voice chat:"))
     if voice_ui:
@@ -118,7 +150,11 @@ with sync_playwright() as p:
     assert missed.ok,missed.text()
     outage["active"]=False
     expect(page.locator(".live-dot.on").first).to_be_attached(timeout=30000)
+    # The dock deliberately freezes historical scroll. Select Chat explicitly
+    # to inspect the recovered event without forcing a scroll reset in the UI.
+    page.locator(".feed-filter-bar").get_by_role("button",name="Chat",exact=True).click()
     expect(page.locator(".feed-scroll").get_by_text("Recovery QA missed event",exact=True)).to_be_visible(timeout=20000)
+    page.locator(".feed-filter-bar").get_by_role("button",name="All",exact=True).click()
     authoritative=context.request.get(api,headers=headers).json()
     assert sum(msg["message"]=="Recovery QA missed event" for msg in authoritative["chat"])==1
     page.unroute(api,route_room_read)
@@ -247,7 +283,6 @@ with sync_playwright() as p:
             buyer.get_by_role("tab",name=re.compile("Swap players")).click(timeout=20000)
             assert buyer.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
             buyer.screenshot(path=str(out/f"trade-centre-{width}-{theme}.png"))
-    buyer_context.close()
     page.get_by_role("button",name="Live Auction",exact=True).click()
     current=context.request.get(api,headers=headers).json()
     if current["status"]=="ready":
@@ -258,6 +293,38 @@ with sync_playwright() as p:
     api="http://localhost:4000/api/rooms/"+room
     state=context.request.post(api+"/pause",headers=headers,data={})
     assert state.ok, state.text()
+    # A real manager leaves a half-built franchise after trading. A new
+    # browser claims the now-vacant franchise without losing its assets.
+    before_handoff=state.json()
+    inherited=next(t for t in before_handoff["teams"] if t["code"]==buyer_code)
+    assert inherited["squad"],"Takeover fixture must contain a purchased/traded player"
+    buyer.get_by_role("button",name="Open controls").click(timeout=20000)
+    buyer.once("dialog",lambda dialog:dialog.accept())
+    buyer.get_by_role("button",name="Permanently release franchise").click(timeout=20000)
+    buyer.wait_for_function("(id)=>!localStorage.getItem('boundary-pid-'+id)",arg=room,timeout=20000)
+    released=context.request.get(api,headers=headers).json()
+    free=next(t for t in released["teams"] if t["code"]==buyer_code)
+    assert not free.get("ownerParticipantId") and free["hasManagedBefore"]
+    assert free["purseLakh"]==inherited["purseLakh"] and free["squad"]==inherited["squad"]
+    assert context.request.post(api+"/chat",headers={"x-participant-id":buyer_token},data={"message":"Revoked owner"}).status==401
+    buyer_context.close()
+    replacement_context=browser.new_context(viewport={"width":1440,"height":900})
+    replacement=replacement_context.new_page()
+    replacement.goto(page.url,wait_until="domcontentloaded")
+    replacement.get_by_role("button",name=re.compile("Play & Pick a Team")).click(timeout=20000)
+    replacement.locator("#join-manager-name").fill("Replacement Manager")
+    expect(replacement.get_by_text("You inherit this franchise",exact=False)).to_be_visible(timeout=20000)
+    replacement.get_by_role("button",name="ENTER AS "+buyer_code).click(timeout=20000)
+    replacement.wait_for_function("(id)=>!!localStorage.getItem('boundary-pid-'+id)",arg=room,timeout=20000)
+    new_token=replacement.evaluate("(id)=>localStorage.getItem('boundary-pid-'+id)",room)
+    after_handoff=replacement_context.request.get(api,headers={"x-participant-id":new_token}).json()
+    taken=next(t for t in after_handoff["teams"] if t["code"]==buyer_code)
+    assert taken["ownerParticipantId"]==after_handoff["viewerSeatId"] and taken["ownerName"]=="Replacement Manager"
+    assert taken["purseLakh"]==inherited["purseLakh"] and taken["squad"]==inherited["squad"]
+    assert after_handoff["hostParticipantId"]==before_handoff["hostParticipantId"]
+    assert context.request.post(api+"/join",headers={"x-participant-id":buyer_token},data={"managerName":"Previous Manager","teamCode":buyer_code}).status==409
+    replacement.screenshot(path=str(out/"franchise-takeover.png"))
+    replacement_context.close()
     for width in [360,390,768,1024,1280,1440,1920]:
         page.set_viewport_size({"width":width,"height":900})
         page.wait_for_timeout(300)
@@ -302,6 +369,21 @@ with sync_playwright() as p:
     page.screenshot(path=str(out/"archive-mobile.png"))
     page.goto(root+"/archive")
     expect(page.get_by_role("link",name=re.compile(room))).to_be_visible(timeout=20000)
+    # Pristine homepage can auto-update once; deliberately keep serving the
+    # simulated version to prove there is no reload loop if rollout is skewed.
+    update_context=browser.new_context()
+    update_page=update_context.new_page()
+    fake_home=str(uuid.uuid4())
+    update_page.route("**/boundary-release.json",lambda route: route.fulfill(json={"version":fake_home},headers={"Cache-Control":"no-store"}))
+    update_page.goto(root,wait_until="domcontentloaded")
+    update_page.wait_for_function("(v)=>sessionStorage.getItem('boundary-update-attempt-v1')===v",arg=fake_home,timeout=20000)
+    expect(update_page.locator("#manager-name")).to_be_visible(timeout=20000)
+    expect(update_page.locator(".boundary-update-notice")).to_be_visible(timeout=20000)
+    navigations=[]
+    update_page.on("framenavigated",lambda frame: navigations.append(frame.url) if frame==update_page.main_frame else None)
+    update_page.wait_for_timeout(1800)
+    assert len(navigations)<=1,"Repeated automatic update reload"
+    update_context.close()
     assert not errors,errors
-    print("Browser room creation, responsive layout, final results, downloads and reload passed.")
+    print("Browser room creation, recovery, PWA update policy, responsive layout, final results, downloads and reload passed.")
     browser.close()

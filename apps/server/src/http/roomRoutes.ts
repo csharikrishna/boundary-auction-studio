@@ -45,7 +45,7 @@ export function registerRoomRoutes(
   },
 ): void {
   const { env, repository, engine, cache, supabase, resolvePrimary, restoreRoom, coordinator, flushRoom } = deps;
-  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean; bid?: boolean; revokeReason?: string }): Promise<T> =>
+  const runMutate = async <T>(roomId: string, fn: () => T, opts?: { skipPreRead?: boolean; bid?: boolean; revokeReason?: string; authorize?: () => Promise<void> }): Promise<T> =>
     coordinator ? coordinator.withRoomMutation(roomId, fn, opts) : fn();
   const ensureRoom = async (rawRoomId: string | string[] | undefined) => {
     const roomId = String(rawRoomId || "");
@@ -385,7 +385,7 @@ export function registerRoomRoutes(
       if(archived){const s=archived.snapshot_json.state;const member=validPid&&s.teams.some(t=>t.ownerParticipantId===validPid);
         if(s.settings.isPrivate&&!member&&!verifyRoomAccessToken(roomId,req.headers["x-room-access"]))return res.status(403).json({error:"Private archive requires room access.",requiresPasscode:true});
         // Small transition state; detailed finalized data comes only from the archive projection.
-        return res.json({roomId:s.roomId,status:"complete",version:s.version,settings:{...s.settings,webhookUrl:undefined},teams:[],events:[],currentAuction:null,currentPlayerIndex:s.currentPlayerIndex,queueLength:s.queueLength});
+        return res.json({roomId:s.roomId,status:"complete",version:s.version,settings:{...s.settings,webhookUrl:undefined},teams:[],events:[],currentAuction:null,currentPlayerIndex:s.currentPlayerIndex,queueLength:s.queueLength,...(member?{viewerSeatId:engine.getSeatId(validPid)}:{})});
       }
       if(await supabase.isRoomExpired?.(normalizedId))return res.status(404).json({error:"Auction archive expired."});
     }
@@ -397,7 +397,8 @@ export function registerRoomRoutes(
       return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
     }
     try {
-      const state = engine.getState(roomId, validPid);
+      const projected = engine.getState(roomId, engine.hasParticipant(roomId, validPid) ? validPid : undefined);
+      const state = { ...projected, viewerSeatId: projected.viewerSeatId ?? null };
       // Hash the authorized representation, not only its version: restored state
       // and viewer-specific fields can differ even at the same version.
       const { serverNow, ...stableState } = state;
@@ -519,11 +520,12 @@ export function registerRoomRoutes(
         res.status(404).json({ error: "Room not found." });
         return;
       }
-      if (req.path === "/join" && !hasRoomAccess(roomId, req, validPid)) {
+      const enrollment = req.path === "/join" || req.path === "/sessions/prepare";
+      if (enrollment && !hasRoomAccess(roomId, req, validPid)) {
         res.status(403).json({ error: "This room is private. Enter the room passcode first.", requiresPasscode: true });
         return;
       }
-      if (req.path !== "/join" && !engine.hasParticipant(roomId, validPid)) {
+      if (!enrollment && !engine.hasParticipant(roomId, validPid)) {
         res.status(401).json({ error: readParticipantId(req) ? "Session revoked. Rejoin the room to continue." : "Join the room before performing this action." });
         return;
       }
@@ -687,11 +689,36 @@ export function registerRoomRoutes(
     catch (error) { res.status(409).json({ error: getErrorMessage(error) }); }
   }));
 
+  // An unclaimed signed credential confers no room access or mutation rights.
+  // Deliver it before enrollment so a lost commit response does not strand a seat.
+  app.post("/api/rooms/:roomId/sessions/prepare", asyncRoute(async (req, res) => {
+    const roomId = String(req.params.roomId || "");
+    const pid = await readValidParticipantId(req);
+    if (!hasRoomAccess(roomId, req, pid)) return res.status(403).json({ error: "Room access required.", requiresPasscode: true });
+    if (engine.getState(roomId).status === "complete") return res.status(409).json({ error: "Auction has completed." });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ participantCredential: issueParticipantCredential(roomId) });
+  }));
+
+  const preparedSchema = z.string().max(120).optional();
+  const preparedCredential = (roomId: string, raw: string | undefined) => {
+    if (!raw) return issueParticipantCredential(roomId);
+    const candidate = verifyParticipantCredential(roomId, raw);
+    if (!candidate.startsWith("p2.")) throw new Error("Invalid or expired prepared credential.");
+    return candidate;
+  };
+  const authorizePrepared = (roomId: string, candidate: string) => async () => {
+    if (!verifyParticipantCredential(roomId, candidate) || (coordinator && await coordinator.isTokenRevoked(candidate))) {
+      throw new Error("Prepared credential is expired or revoked.");
+    }
+  };
+
   app.post("/api/rooms/:roomId/join", asyncRoute(async (req, res) => {
     const schema = z.object({
       participantId: z.string().max(80).optional(),
       managerName: z.string().min(2).max(24),
       teamCode: z.string().min(2).max(5).toUpperCase(),
+      preparedCredential: preparedSchema,
     });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: "Provide managerName (2–24 chars) and a valid team." });
@@ -699,11 +726,12 @@ export function registerRoomRoutes(
     if (!engine.hasRoom(roomId)) await restoreRoom(roomId);
     try {
       const existingPid = await readValidParticipantId(req);
-      let participantId = issueParticipantCredential(roomId);
+      let participantId = preparedCredential(roomId, parsed.data.preparedCredential);
       const outcome = await runMutate(
         roomId,
         () => {
           if (!hasRoomAccess(roomId, req, existingPid)) throw new Error("Room access required.");
+          if (engine.hasParticipant(roomId, participantId) && participantId !== existingPid) throw new Error("Prepared credential already owns a seat; reopen the room to recover it.");
           if (engine.hasParticipant(roomId, existingPid)) {
             if (shouldRotateCredential(existingPid)) {
               const rotated = engine.rotateParticipantCredential(roomId, existingPid, participantId);
@@ -714,7 +742,7 @@ export function registerRoomRoutes(
           }
           return { state: engine.joinRoom(roomId, { ...parsed.data, participantId, connected: false }) };
         },
-        { revokeReason: "Session rotated" },
+        { revokeReason: "Session rotated", authorize: authorizePrepared(roomId, participantId) },
       );
       res.setHeader("Cache-Control", "no-store");
       res.json({ ...outcome.state, participantCredential: participantId });
@@ -725,12 +753,14 @@ export function registerRoomRoutes(
   app.post("/api/rooms/:roomId/sessions/rotate", asyncRoute(async (req, res) => {
     const roomId = String(req.params.roomId || "");
     const pid = await readValidParticipantId(req);
-    const nextCredential = issueParticipantCredential(roomId);
+    const parsed = z.object({ preparedCredential: preparedSchema }).safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid prepared credential." });
     try {
+      const nextCredential = preparedCredential(roomId, parsed.data.preparedCredential);
       const { state } = await runMutate(
         roomId,
         () => engine.rotateParticipantCredential(roomId, pid, nextCredential),
-        { revokeReason: "Session rotated" },
+        { revokeReason: "Session rotated", authorize: authorizePrepared(roomId, nextCredential) },
       );
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, participantCredential: nextCredential, state });
@@ -754,10 +784,15 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "");
     const seatId = String(req.params.seatId || "");
     const pid = await readValidParticipantId(req);
+    const parsed = z.object({ onlyAway: z.boolean().optional() }).safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid release request." });
     try {
       const { state } = await runMutate(roomId, () =>
-        engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false }),
-        { revokeReason: "Revoked by room host" },
+        engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false, onlyAway: parsed.data.onlyAway }),
+        { revokeReason: "Revoked by room host", authorize: parsed.data.onlyAway && coordinator ? async () => {
+          const target = engine.getParticipantIdForSeat(roomId, seatId);
+          if (target && await coordinator.countActivePresence(roomId, target) > 0) throw new Error("Manager has an active connection; release cancelled.");
+        } : undefined },
       );
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, state });

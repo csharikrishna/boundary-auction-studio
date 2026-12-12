@@ -20,6 +20,9 @@ export const metadata: Metadata = {
   title: "Boundary — Auction Studio",
   description: "Build your franchise. Win the auction.",
   applicationName: "Boundary Auction Studio",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Boundary", statusBarStyle: "default" },
+  icons: { apple: "/boundary-192.png" },
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -1,4 +1,5 @@
-// Only same-origin public raster portraits. CDN assets use ordinary HTTP caching.
+// Public portraits plus a network-only, credential-free offline navigation fallback.
+// Never store room HTML, RSC, private JSON, tokens, or mutations.
 const CACHE_NAME = "boundary-player-images-v4";
 const MAX_IMAGES = 400;
 const SOFT_QUOTA_BYTES = 40 * 1024 * 1024;
@@ -137,8 +138,23 @@ async function imageResponse(request, url, schedule) {
   return response;
 }
 
+function offlineNavigation(request, url) {
+  return request.method === "GET" && request.mode === "navigate" &&
+    url.origin === self.location.origin &&
+    (/^\/(?:room\/[a-z0-9-]{4,16}|open-rooms|archive)?\/?$/i).test(url.pathname);
+}
+function offlinePage() {
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Boundary is offline</title><style>body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#fff;color:#172554;display:grid;min-height:80vh;place-items:center}main{max-width:440px}a{display:inline-block;padding:12px 20px;background:#1d3d8d;color:white;border-radius:8px;text-decoration:none}p{line-height:1.6}</style><main><h1>You're offline</h1><p>Boundary needs an internet connection to load the latest auction state. No bids, trades or room actions are queued while offline.</p><p>Reconnect and retry. Your seat is restored only after the server verifies your session.</p><a href="">Retry connection</a></main></html>`, {
+    status: 503,
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" },
+  });
+}
 self.addEventListener("fetch", event => {
   const url = new URL(event.request.url);
+  if (offlineNavigation(event.request, url)) {
+    event.respondWith(fetch(event.request, { cache: "no-store" }).catch(offlinePage));
+    return;
+  }
   if (!eligible(event.request, url)) return;
   // Register the lifetime synchronously; deliver the image independently of storage.
   const maintenance = [];

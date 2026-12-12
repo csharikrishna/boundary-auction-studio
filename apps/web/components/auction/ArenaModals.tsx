@@ -184,16 +184,16 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
                 </button>
               )}
               <Link href="/" className="secondary-button" onClick={() => setControlsOpen(false)}>
-                <Home size={14} /> Back to Lobby
+                <Home size={14} /> Leave room (keep franchise)
               </Link>
               {myParticipant && (
                 <button
                   type="button"
                   className="secondary-button"
-                  disabled={busy}
+                  disabled={busy || !ctrl.online}
                   onClick={() => void handleSignOutSession()}
                 >
-                  <LogOut size={14} /> Sign Out Session
+                  <LogOut size={14} /> Permanently release franchise
                 </button>
               )}
             </div>

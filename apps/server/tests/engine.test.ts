@@ -182,3 +182,31 @@ test("first returning manager receives host authority if previous host remains d
   engine.setParticipantConnection("STARTER", "guest", true);
   assert.equal(engine.getState("STARTER").hostParticipantId, engine.getSeatId("guest"));
 });
+
+test("a released empty franchise keeps its purse; reconnect grace protects an absent manager",()=>{
+  const engine=new AuctionEngine(snapshot);
+  engine.joinRoom("STARTER",{participantId:"host",managerName:"Host",teamCode:"CSK"});
+  engine.joinRoom("STARTER",{participantId:"away",managerName:"Away",teamCode:"MI"});
+  engine.start("STARTER",SYSTEM_ACTOR);
+  engine.bid("STARTER","CSK",SYSTEM_ACTOR);
+  expireCurrentPlayer(engine,"STARTER");
+  const state=(engine as unknown as EngineInternals).rooms.get("STARTER")!;
+  const target=state.participants!.find(p=>p.id==="away")!;
+  const seat=engine.getSeatId("away")!;
+  const before=state.teams.find(t=>t.code==="MI")!.purseLakh;
+  assert.throws(()=>engine.revokeParticipant("STARTER",{targetSeatId:seat,actorParticipantId:"host",onlyAway:true}),/grace period/);
+  engine.setParticipantConnection("STARTER","away",false);
+  assert.throws(()=>engine.revokeParticipant("STARTER",{targetSeatId:seat,actorParticipantId:"host",onlyAway:true}),/grace period/);
+  target.awaySince=Date.now()-61_000;
+  engine.setParticipantConnection("STARTER","away",true);
+  assert.throws(()=>engine.revokeParticipant("STARTER",{targetSeatId:seat,actorParticipantId:"host",onlyAway:true}),/grace period/);
+  engine.setParticipantConnection("STARTER","away",false);
+  target.awaySince=Date.now()-61_000;
+  engine.revokeParticipant("STARTER",{targetSeatId:seat,actorParticipantId:"host",onlyAway:true});
+  assert.equal(engine.hasParticipant("STARTER","away"),false);
+  engine.joinRoom("STARTER",{participantId:"replacement",managerName:"Replacement",teamCode:"MI"});
+  const after=engine.getState("STARTER","replacement");
+  assert.equal(after.teams.find(t=>t.code==="MI")!.purseLakh,before);
+  assert.equal(after.teams.find(t=>t.code==="MI")!.ownerParticipantId,after.viewerSeatId);
+  assert.throws(()=>engine.joinRoom("STARTER",{participantId:"away",managerName:"Away",teamCode:"MI"}),/already managed/);
+});

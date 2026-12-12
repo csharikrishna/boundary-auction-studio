@@ -17,6 +17,7 @@ import { playInteractionHaptic } from "../lib/interactionFeedback";
 import { useAuctionSocket } from "./useAuctionSocket";
 import { usePlayerPool } from "./usePlayerPool";
 import { takeCreatedRoom } from "../lib/roomBootstrap";
+import { forgetResumeRoom, isBrowserOffline, parseStoredParticipant, readPendingCredential, rememberResumeRoom, roomRecoveryDelay } from "../lib/roomRecovery";
 
 export function useAuctionRoom(roomId: string) {
   const normalizedRoomId = roomId.trim().toUpperCase();
@@ -33,6 +34,10 @@ export function useAuctionRoom(roomId: string) {
     setRenderedRoom(next);
   }, []);
   const [loading, setLoading] = useState(true);
+  const [online, setOnline] = useState(true);
+  const initialRetry = useRef(0);
+  const [retryEpoch, setRetryEpoch] = useState(0);
+  const rotationAttempt = useRef("");
   const [notFound, setNotFound] = useState(false);
   const [disbandedReason, setDisbandedReason] = useState("");
   const [storageUnavailable, setStorageUnavailable] = useState(false);
@@ -104,40 +109,22 @@ export function useAuctionRoom(roomId: string) {
     if (savedName) setJoinName(savedName);
 
     const pidKey = `boundary-pid-${normalizedRoomId}`;
-    const parseStoredPid = (raw: string | null) => {
-      if (!raw || !/^p[12]\./.test(raw)) return "";
-      const m = raw.match(/^p2\.(\d{9,12})\./);
-      if (m && Number(m[1]) <= Math.floor(Date.now() / 1000)) return "";
-      return raw;
-    };
+    const parseStoredPid = parseStoredParticipant;
     const rawPid = window.localStorage.getItem(pidKey);
     const validFormat = parseStoredPid(rawPid);
     if (rawPid && !validFormat) window.localStorage.removeItem(pidKey);
     setParticipantId(validFormat);
     setIdentityReadyRoom(normalizedRoomId);
     prefsReadyRef.current = true;
-    const shouldRotate = validFormat.startsWith("p1.") || (() => {
-      const m = validFormat.match(/^p2\.(\d{9,12})\./);
-      return Boolean(m && Number(m[1]) - Math.floor(Date.now() / 1000) < 24 * 3600);
-    })();
-    let cancelled = false;
-    if (shouldRotate) {
-      void api.rotateSession(normalizedRoomId).then((res) => {
-        if (cancelled || !res.participantCredential) return;
-        setParticipantId(res.participantCredential);
-        if (res.state?.viewerSeatId) setViewerSeatId(res.state.viewerSeatId);
-      }).catch(() => {});
-    }
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== pidKey) return;
-      const nextPid = parseStoredPid(event.newValue);
+      if (event.key !== pidKey && event.key !== null) return;
+      const nextPid = parseStoredPid(event.key === null ? null : event.newValue);
       setParticipantId(nextPid);
-      if (!nextPid) setViewerSeatId("");
+      setViewerSeatId("");
     };
     window.addEventListener("storage", onStorage);
     const detachAudio = attachAudioUnlockListeners();
     return () => {
-      cancelled = true;
       window.removeEventListener("storage", onStorage);
       detachAudio();
     };
@@ -164,7 +151,12 @@ export function useAuctionRoom(roomId: string) {
     setDisbandedReason("");
     setStorageUnavailable(false);
     setLoadError("");
-    if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
+    setViewerSeatId(previous => {
+      // A direct authorized read explicitly clears identity; broadcast snapshots omit it.
+      const candidate = "viewerSeatId" in state ? state.viewerSeatId : previous;
+      return candidate && state.participants?.some(p => p.id === candidate) ? candidate : "";
+    });
+    initialRetry.current = 0;
     setRoom(state);
     if (state.serverNow) setClockOffsetMs(state.serverNow - Date.now());
     if (state.status === "complete") {
@@ -186,12 +178,24 @@ export function useAuctionRoom(roomId: string) {
     }
     setParticipantId("");
     setViewerSeatId("");
+    void api.recoverSession(normalizedRoomId).then(recovered => {
+      if (!recovered || getRoomState()?.roomId !== normalizedRoomId) return;
+      setParticipantId(recovered.participantCredential);
+      applyRoomState(recovered.state, true);
+    }).catch(() => {});
     showToast(message || "Your session was revoked.");
-  }, [normalizedRoomId, participantId, showToast]);
+  }, [normalizedRoomId, participantId, showToast, getRoomState, applyRoomState]);
 
   const handleRoomDisbanded = useCallback((reason: string) => {
     setDisbandedReason(reason || "This open room was disbanded.");
-  }, []);
+    try { forgetResumeRoom(window.localStorage, normalizedRoomId); } catch {}
+  }, [normalizedRoomId]);
+
+  const handleRoomAccessLost = useCallback(() => {
+    setRoom(null);
+    setViewerSeatId("");
+    setRequiresPasscode(true);
+  }, [setRoom]);
 
   const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,
@@ -201,33 +205,36 @@ export function useAuctionRoom(roomId: string) {
     onViewerSeatId: setViewerSeatId,
     onSessionRevoked: handleSessionRevoked,
     onRoomDisbanded: handleRoomDisbanded,
+    onRoomAccessLost: handleRoomAccessLost,
     setRoom,
     getRoomState,
     showToast,
   });
 
-  const fetchRoomSnapshot = useCallback(async () => {
+  const fetchRoomSnapshot = useCallback(async (background = false) => {
     const sequence = ++loadSequence.current;
-    setLoading(true);
+    if (!background && !roomRef.current) setLoading(true);
     setNotFound(false);
     setDisbandedReason("");
-    setStorageUnavailable(false);
-    setLoadError("");
+    if (!background) { setStorageUnavailable(false); setLoadError(""); }
     setRequiresPasscode(false);
     try {
-      const state = await api.room(normalizedRoomId);
+      const recovered = await api.recoverSession(normalizedRoomId);
+      const state = recovered?.state ?? await api.room(normalizedRoomId);
       if (sequence !== loadSequence.current) return;
+      if (recovered) setParticipantId(recovered.participantCredential);
       applyRoomState(state);
       const firstOpen = state.teams.find((t) => !t.ownerParticipantId);
       if (firstOpen) setJoinTeam(firstOpen.code);
     } catch (err) {
       if (sequence !== loadSequence.current) return;
       if (err instanceof ApiError && err.requiresPasscode) {
-        setRequiresPasscode(true);
+        handleRoomAccessLost();
       } else if (err instanceof ApiError && (err.status === 410 || err.disbanded)) {
-        setDisbandedReason(err.message || "This open room was disbanded.");
+        handleRoomDisbanded(err.message);
       } else if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
+        try { forgetResumeRoom(window.localStorage, normalizedRoomId); } catch {}
       } else if (err instanceof ApiError && err.status === 503) {
         setStorageUnavailable(true);
         setLoadError(err.message || "Room storage is temporarily unavailable. Your seat is safe — please retry in a moment.");
@@ -235,13 +242,78 @@ export function useAuctionRoom(roomId: string) {
         setLoadError(err instanceof Error ? err.message : "Unable to reach the auction server.");
       }
     } finally {
-      if (sequence === loadSequence.current) setLoading(false);
+      if (sequence === loadSequence.current) {
+        setLoading(false);
+        // A repeated identical network error may not change React state. Rearm
+        // the bounded retry explicitly rather than flashing the opening screen.
+        if (background) setRetryEpoch(value => value + 1);
+      }
     }
-  }, [normalizedRoomId, applyRoomState]);
+  }, [normalizedRoomId, applyRoomState, handleRoomAccessLost, handleRoomDisbanded]);
+
+  useEffect(() => {
+    const update = () => setOnline(!isBrowserOffline());
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+
+  useEffect(() => {
+    if (!online || loading || room || !loadError || notFound || requiresPasscode || disbandedReason) return;
+    const timer = window.setTimeout(() => { if (!isBrowserOffline()) void fetchRoomSnapshot(true); }, roomRecoveryDelay(initialRetry.current++));
+    return () => window.clearTimeout(timer);
+  }, [online, loading, room, loadError, notFound, requiresPasscode, disbandedReason, fetchRoomSnapshot, retryEpoch]);
+
+  useEffect(() => {
+    if (identityReadyRoom !== normalizedRoomId) return;
+    try {
+      if (disbandedReason || room?.status === "complete" || (!participantId && !readPendingCredential(window.localStorage, normalizedRoomId))) forgetResumeRoom(window.localStorage, normalizedRoomId);
+      else if (room?.roomId === normalizedRoomId && viewerSeatId && room.participants?.some(p => p.id === viewerSeatId)) rememberResumeRoom(window.localStorage, normalizedRoomId);
+    } catch {}
+  }, [identityReadyRoom, normalizedRoomId, participantId, viewerSeatId, room?.roomId, room?.status, room?.participants, disbandedReason]);
+
+  useEffect(() => {
+    if (!online || room?.roomId !== normalizedRoomId || room.status === "complete" || !participantId || !viewerSeatId || !room.participants?.some(p => p.id === viewerSeatId)) return;
+    const expiry = participantId.match(/^p2\.(\d{9,12})\./);
+    if (!participantId.startsWith("p1.") && (!expiry || Number(expiry[1]) - Math.floor(Date.now()/1000) >= 86400)) return;
+    const key = normalizedRoomId + ":" + participantId;
+    if (rotationAttempt.current === key) return;
+    rotationAttempt.current = key;
+    void api.rotateSession(normalizedRoomId).then(res => {
+      if (getRoomState()?.roomId !== normalizedRoomId) return;
+      setParticipantId(res.participantCredential);
+      applyRoomState(res.state, true);
+    }).catch(() => {
+      // A committed rotation may have lost its response without delivering
+      // the socket notification. Recover by read, never replay the mutation.
+      void api.recoverSession(normalizedRoomId).then(recovered => {
+        if (!recovered || getRoomState()?.roomId !== normalizedRoomId) return;
+        setParticipantId(recovered.participantCredential);
+        applyRoomState(recovered.state, true);
+      }).catch(() => {});
+    });
+  }, [online, normalizedRoomId, participantId, viewerSeatId, room?.roomId, room?.status, room?.participants, getRoomState, applyRoomState]);
+
+  useEffect(() => {
+    if (!online || identityReadyRoom !== normalizedRoomId || !room) return;
+    let active = true;
+    void api.recoverSession(normalizedRoomId).then(recovered => {
+      if (!active || !recovered) return;
+      setParticipantId(recovered.participantCredential);
+      applyRoomState(recovered.state, true);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [online, identityReadyRoom, normalizedRoomId, Boolean(room), applyRoomState]);
 
   useEffect(() => {
     // A successful create already returned the authorized snapshot. Render it
     // immediately; the socket join and disconnected polling reconcile fresh state.
+    if (roomRef.current?.roomId !== normalizedRoomId) {
+      setRoom(null);
+      setViewerSeatId("");
+      initialRetry.current = 0;
+    }
     const created = takeCreatedRoom(normalizedRoomId);
     if (created) {
       applyRoomState(created);
@@ -251,10 +323,10 @@ export function useAuctionRoom(roomId: string) {
       void fetchRoomSnapshot();
     }
     return () => { loadSequence.current++; };
-  }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot]);
+  }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot, setRoom]);
 
   useEffect(() => {
-    if (connected || !room || room.status === "complete" || disbandedReason) return;
+    if (!online || connected || !room || room.status === "complete" || disbandedReason || requiresPasscode) return;
     let stopped = false;
     let running = false;
     let failures = 0;
@@ -268,7 +340,7 @@ export function useAuctionRoom(roomId: string) {
       timer = window.setTimeout(poll, delay);
     };
     const poll = async () => {
-      if (stopped || running) return;
+      if (stopped || running || isBrowserOffline()) return;
       running = true;
       try {
         const state = await api.room(normalizedRoomId);
@@ -276,10 +348,12 @@ export function useAuctionRoom(roomId: string) {
         failures = 0;
       } catch (err) {
         if (!stopped && err instanceof ApiError && (err.status === 410 || err.disbanded)) {
-          setDisbandedReason(err.message || "This open room was disbanded.");
+          handleRoomDisbanded(err.message);
           stopped = true;
           return;
         }
+        if (!stopped && err instanceof ApiError && err.requiresPasscode) { handleRoomAccessLost(); stopped = true; return; }
+        if (!stopped && err instanceof ApiError && err.revoked) { handleSessionRevoked(err.message); stopped = true; return; }
         failures++;
       } finally {
         running = false;
@@ -294,7 +368,7 @@ export function useAuctionRoom(roomId: string) {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [connected, normalizedRoomId, Boolean(room), room?.status, disbandedReason, applyRoomState, getRoomState]);
+  }, [online, connected, normalizedRoomId, Boolean(room), room?.status, disbandedReason, requiresPasscode, applyRoomState, getRoomState, handleRoomAccessLost, handleRoomDisbanded, handleSessionRevoked]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
@@ -450,6 +524,18 @@ export function useAuctionRoom(roomId: string) {
       applyRoomState(updated);
       setInspectedTeamCodeState(joinTeam);
     } catch (err) {
+      // Enrollment might have committed before a lost response. Confirm by
+      // read, never replay the seat mutation blindly.
+      try {
+        if (!isBrowserOffline()) {
+          const recovered = await api.recoverSession(normalizedRoomId);
+          if (recovered) {
+            setParticipantId(recovered.participantCredential);
+            applyRoomState(recovered.state, true);
+            return;
+          }
+        }
+      } catch {}
       showToast(err instanceof Error ? err.message : "Could not join room.");
     } finally {
       setJoinBusy(false);
@@ -478,6 +564,8 @@ export function useAuctionRoom(roomId: string) {
   };
 
   const handleSignOutSession = async () => {
+    if (!online || busy) return;
+    if (!window.confirm("Permanently release your franchise? Your squad, purse and current commitments stay with the team. Another manager can claim it, and your old session cannot reclaim it.")) return;
     setBusy(true);
     try {
       const res = await api.logoutSession(normalizedRoomId);
@@ -485,7 +573,7 @@ export function useAuctionRoom(roomId: string) {
       setViewerSeatId("");
       setControlsOpen(false);
       applyRoomState(res.state, true);
-      showToast("Signed out of your franchise session.");
+      showToast("Franchise released. You may spectate or return to the lobby.");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not sign out.");
     } finally {
@@ -493,12 +581,14 @@ export function useAuctionRoom(roomId: string) {
     }
   };
 
-  const handleRevokeParticipant = async (seatId: string, name: string) => {
+  const handleRevokeParticipant = async (seatId: string, name: string, onlyAway = false) => {
+    if (!online || busy) return;
+    if (!window.confirm(`Release ${name} from their franchise? The team keeps its squad and purse. Their old session will no longer control the team.`)) return;
     setBusy(true);
     try {
-      const res = await api.revokeParticipantSession(normalizedRoomId, seatId);
+      const res = await api.revokeParticipantSession(normalizedRoomId, seatId, onlyAway);
       applyRoomState(res.state, true);
-      showToast(`Revoked ${name}'s session.`);
+      showToast(`Released ${name}’s franchise. It is available for a new manager.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not revoke session.");
     } finally {
@@ -601,7 +691,7 @@ export function useAuctionRoom(roomId: string) {
     room && (room.status === "active" || room.status === "ready") && auction?.status === "active" && myParticipant,
   );
   const isLeadingBid = Boolean(myTeam && auction?.highestTeamCode === myTeam.code);
-  const bidBlockReason = !myTeam
+  const bidBlockReason = !online ? "Offline — reconnect to bid" : !myTeam
     ? "Claim a team first"
     : room?.paused
       ? room.pausedReason === "inactivity"
@@ -661,7 +751,7 @@ export function useAuctionRoom(roomId: string) {
   );
 
   return {
-    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, disbandedReason, storageUnavailable, loadError, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected,
+    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, disbandedReason, storageUnavailable, loadError, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected, online,
     clockOffsetMs, participantId, joinName, setJoinName, joinTeam, setJoinTeam, joinBusy,
     newTeamCode, setNewTeamCode, newTeamName, setNewTeamName, newTeamColor, setNewTeamColor,
     busy, setBusy, applyRoomState, activeTab, setActiveTab, desktopSection, setDesktopSection,

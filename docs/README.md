@@ -39,6 +39,7 @@ Reports describe specific historical states. For current behavior, verify implem
 - OPERATIONS.md
 - PLAYER-IMAGE-UX.md
 - PLAYER-IMAGES.md
+- PLAYER-RECOVERY-PWA.md
 - PLAYTEST-RELEASE.md
 - PRODUCTION-HARDENING.md
 - REFERENCE_UI.md
@@ -54,3 +55,5 @@ Reports describe specific historical states. For current behavior, verify implem
 - reference/
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->
+
+- [Player recovery and PWA](PLAYER-RECOVERY-PWA.md) — browser lifecycle, recovery policy, offline safety and acceptance matrix.

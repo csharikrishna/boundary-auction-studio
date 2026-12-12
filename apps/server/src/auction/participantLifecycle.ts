@@ -3,6 +3,18 @@ import type { RoomState } from "../types.js";
 import { invalidateTeamTrades } from "./transfers.js";
 import { OPEN_ROOM_AUTO_START_MS, OPEN_ROOM_WAIT_DISBAND_MS, OPEN_ROOM_DISCONNECT_GRACE_MS } from "./engineTypes.js";
 
+export const SEAT_RELEASE_GRACE_MS = 60_000;
+
+/** Preserve the existing idle-room pause policy; publication belongs to the engine. */
+export function pauseDisconnectedRoom(state: RoomState, now: number): boolean {
+  if (state.status !== "active" || state.paused || !state.currentAuction) return false;
+  if ((state.participants || []).some(p => p.connected)) return false;
+  state.paused = true;
+  state.pausedReason = "disconnect";
+  state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
+  return true;
+}
+
 export function reconcileOpenLobby(state: RoomState, now = Date.now()): void {
   if (!state.settings.isOpenMatchmaking || state.status === "complete") return;
   const connected = (state.participants ?? []).filter(p => p.connected).length;
@@ -59,19 +71,22 @@ export function joinRoomParticipant(
   for (const team of state.teams) {
     if (team.ownerParticipantId === participantId && team.code !== teamCode) {
       invalidateTeamTrades(state, team.code);
+      team.hasManagedBefore = true;
       team.ownerName = null;
       team.ownerParticipantId = null;
       team.isAiControlled = Boolean(state.settings.aiBotsEnabled);
     }
   }
 
+  const previouslyManaged = Boolean(targetTeam.hasManagedBefore || targetTeam.ownerParticipantId);
+  targetTeam.hasManagedBefore = true;
   targetTeam.ownerName = managerName;
   targetTeam.ownerParticipantId = participantId;
   targetTeam.isAiControlled = false;
 
   const existing = participants.find((item) => item.id === participantId);
   let calibratedPurseNote = "";
-  if (!existing && state.status !== "waiting" && targetTeam.spentLakh === 0 && targetTeam.squad.length === 0) {
+  if (!existing && !previouslyManaged && state.status !== "waiting" && targetTeam.spentLakh === 0 && targetTeam.squad.length === 0) {
     const activePeers = state.teams.filter(
       (t) => t.code !== targetTeam.code && (t.ownerParticipantId || t.spentLakh > 0 || t.squad.length > 0),
     );
@@ -91,6 +106,8 @@ export function joinRoomParticipant(
     existing.name = managerName;
     existing.teamCode = teamCode;
     existing.connected = existing.connected || payload.connected !== false;
+    if (existing.connected) existing.awaySince = null;
+    else existing.awaySince ??= Date.now();
   } else {
     const isHost = !state.hostParticipantId;
     if (isHost) state.hostParticipantId = participantId;
@@ -101,6 +118,7 @@ export function joinRoomParticipant(
       isHost,
       connected: payload.connected !== false,
       joinedAt: new Date().toISOString(),
+      awaySince: payload.connected === false ? Date.now() : null,
     });
   }
 
@@ -110,9 +128,10 @@ export function joinRoomParticipant(
 /** Revokes a participant seat (self sign-out or host kick) and transfers host if needed. */
 export function revokeRoomParticipant(
   state: RoomState,
-  opts: { targetSeatId?: string; actorParticipantId: string | symbol; selfSignOut?: boolean },
+  opts: { targetSeatId?: string; actorParticipantId: string | symbol; selfSignOut?: boolean; onlyAway?: boolean },
   seatId: (raw?: string | null) => string | null,
 ): { revokedRawParticipantId: string; revokedSeatId: string; systemMessages: string[] } {
+  if (state.status === "complete") throw new Error("Completed auction is read-only.");
   const participants = state.participants || (state.participants = []);
   let targetIndex = -1;
 
@@ -132,6 +151,9 @@ export function revokeRoomParticipant(
   }
 
   const target = participants[targetIndex];
+  if (opts.onlyAway && (target.connected || target.awaySince == null || Date.now() - target.awaySince < SEAT_RELEASE_GRACE_MS)) {
+    throw new Error("Manager is connected or still within the reconnect grace period.");
+  }
   const revokedRawParticipantId = target.id;
   const revokedSeatId = seatId(target.id) || target.id;
   const wasHost = state.hostParticipantId === target.id || target.isHost;
@@ -139,6 +161,7 @@ export function revokeRoomParticipant(
   for (const team of state.teams) {
     if (team.ownerParticipantId === target.id) {
       invalidateTeamTrades(state, team.code);
+      team.hasManagedBefore = true;
       team.ownerParticipantId = null;
       team.ownerName = null;
       team.isAiControlled = Boolean(state.settings.aiBotsEnabled);
@@ -189,6 +212,7 @@ export function applyParticipantConnectionState(
     return { changed: false, allDisconnected: false };
   }
   participant.connected = connected;
+  participant.awaySince = connected ? null : Date.now();
   let autoHostMessage: string | undefined;
   if (!connected && state.hostParticipantId === participantId) {
     const nextHost = state.participants.find((item) => item.id !== participantId && item.connected);
@@ -285,10 +309,12 @@ export function rotateRoomParticipant(
 ): { teamCode: string; isHost: boolean } {
   const oldPid = oldRawParticipantId.trim();
   const newPid = newRawParticipantId.trim();
+  if (state.status === "complete") throw new Error("Completed auction is read-only.");
   if (!oldPid || !newPid || oldPid === newPid) {
     throw new Error("Invalid credential rotation request.");
   }
   const participants = state.participants || (state.participants = []);
+  if (participants.some(p => p.id === newPid) || state.teams.some(t => t.ownerParticipantId === newPid)) throw new Error("Prepared credential already owns a seat.");
   const participant = participants.find((p) => p.id === oldPid);
   if (!participant) {
     throw new Error("Participant session not found in this room.");

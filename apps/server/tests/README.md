@@ -32,9 +32,11 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - playerEvidence.test.ts
 - playerGallery.test.ts
 - productionHardening.test.ts
+- pwaUpdate.test.ts
 - ranking.test.ts
 - recoveryAuthHardening.test.ts
 - roomBootstrap.test.ts
+- roomRecovery.test.ts
 - roomSchemas.test.ts
 - runtimeOptimization.test.ts
 - scalingAndSecurity.test.ts

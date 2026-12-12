@@ -47,7 +47,7 @@ import {
   storeNewRoomInMaps,
   type RoomMapSet,
 } from "./roomStoreBags.js";
-import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant, reconcileOpenLobby, rotateRoomParticipant } from "./participantLifecycle.js";
+import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, pauseDisconnectedRoom, revokeRoomParticipant, reconcileOpenLobby, rotateRoomParticipant } from "./participantLifecycle.js";
 import {
   emitCommittedBidOutputs,
   emitCommittedGeneralOutputs,
@@ -298,12 +298,7 @@ export class AuctionEngine extends EventEmitter {
     this.mutation.assertCommand(roomId, "general");
     const id = roomId.trim().toUpperCase();
     const state = this.rooms.get(id);
-    if (!state || state.status !== "active" || state.paused || !state.currentAuction) return;
-    const participants = state.participants || [];
-    if (participants.some((p) => p.connected)) return;
-    state.paused = true;
-    state.pausedReason = "disconnect";
-    state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
+    if (!state || !pauseDisconnectedRoom(state, now)) return;
     this.publication.addEvent(id, "AUCTION_PAUSED", "Auto-paused — all managers disconnected.");
     this.publication.publishLotDelta(id);
   }
@@ -311,6 +306,12 @@ export class AuctionEngine extends EventEmitter {
   hasParticipant(roomId: string, rawId: string): boolean {
     const state = this.rooms.get(roomId.trim().toUpperCase());
     return Boolean(rawId && state?.participants?.some(p => p.id === rawId && state.teams.some(t => t.code === p.teamCode && t.ownerParticipantId === rawId)));
+  }
+
+  /** Internal coordination only. Never expose raw credentials in a response. */
+  getParticipantIdForSeat(roomId: string, seatId: string): string | undefined {
+    const state = this.rooms.get(roomId.trim().toUpperCase());
+    return state?.participants?.find(p => this.getSeatId(p.id) === seatId)?.id;
   }
 
   getConnectedParticipantIds(roomId: string): string[] {
@@ -536,7 +537,7 @@ export class AuctionEngine extends EventEmitter {
   /** Revokes a participant's session (either self sign-out or host kick) and transfers host if needed. */
   revokeParticipant(
     roomId: string,
-    opts: { targetSeatId?: string; actorParticipantId: AuctionActor; selfSignOut?: boolean },
+    opts: { targetSeatId?: string; actorParticipantId: AuctionActor; selfSignOut?: boolean; onlyAway?: boolean },
   ): { revokedRawParticipantId: string; revokedSeatId: string; state: RoomState } {
     const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
@@ -553,7 +554,7 @@ export class AuctionEngine extends EventEmitter {
     this.aiScheduler.reschedule(state, 250, false);
     this.publication.publish(id);
     const actorSeat = typeof opts.actorParticipantId === "string" ? this.getSeatId(opts.actorParticipantId) : "system";
-    this.publication.emitAudit(id, "PARTICIPANT_REVOKED", actorSeat, { revokedSeatId, selfSignOut: Boolean(opts.selfSignOut) }, true);
+    this.publication.emitAudit(id, "PARTICIPANT_REVOKED", actorSeat, { revokedSeatId, selfSignOut: Boolean(opts.selfSignOut), onlyAway: Boolean(opts.onlyAway) }, true);
     return {
       revokedRawParticipantId,
       revokedSeatId,
