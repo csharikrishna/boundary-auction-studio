@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev -p 3000",
+    "prebuild": "node ../../scripts/stamp-web-release.mjs",
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "npx next typegen && tsc --noEmit"

@@ -62,6 +62,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - redis-release-check.ts
 - release-browser-check.py
 - scrape-player-images.mjs
+- stamp-web-release.mjs
 - tests/
 - verify-architecture.mjs
 - verify-docs.mjs

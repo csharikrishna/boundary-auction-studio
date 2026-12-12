@@ -20,6 +20,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - auctionAudioEvents.ts
 - interactionFeedback.ts
 - orbitalLayout.ts
+- pwaUpdate.ts
 - roomBootstrap.ts
 - roomRecovery.ts
 - scopedPoolCache.ts
