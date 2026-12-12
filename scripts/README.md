@@ -63,8 +63,8 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - optimize-player-images.mjs
 - prepare-player-evidence.mjs
 - probe-edge.mjs
-- profile-load.mjs
 - production-smoke.mjs
+- profile-load.mjs
 - redis-release-check.ts
 - release-browser-check.py
 - scrape-player-images.mjs
