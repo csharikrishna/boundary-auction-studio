@@ -60,3 +60,5 @@ Additional scenarios for acceptance: (31) install prompt accepted, denied or una
 ### Regression coverage added in this follow-up
 
 Unit checks cover fresh/invalid version stamps and safe auto-reload policy; a server engine regression covers immediate/late release, reconnect cancelling release and previously managed empty-team purse preservation. The HTTP suite tests strict away-release before first connect and explicit spectator identity. The release browser script now checks manifest/icons, real no-store build stamp, homepage resume in a fresh tab, simulated new release inside a room without auto-reload, and pristine-home refresh loop guard. These are automated Chromium checks, not native OS installation or production rollout certification.
+
+The browser suite also exercises a real ownership succession after trading: a manager explicitly releases a populated franchise, a separate browser claims it, and the old credential is rejected. The replacement's purse, player list and host identity are checked against the authoritative pre-release snapshot. The UI discloses inherited assets and any outstanding leading bid before the claim.

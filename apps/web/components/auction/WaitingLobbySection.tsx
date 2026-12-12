@@ -85,6 +85,9 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
   const effectiveLiveChoice = !hasOpenTeam ? "spectate" : entryChoice;
   const showSpectatorBar = isLiveVisitor && effectiveLiveChoice !== "play";
   const visibleTeams = isLiveVisitor ? openTeams : room.teams;
+  const selectedTeam = openTeams.find(t => t.code === joinTeam);
+  const inheriting = Boolean(selectedTeam && (selectedTeam.hasManagedBefore || selectedTeam.spentLakh > 0 || selectedTeam.squad.length > 0));
+  const leadingCommitment = selectedTeam && room.currentAuction?.status === "active" && room.currentAuction.highestTeamCode === selectedTeam.code ? room.currentAuction.currentBidLakh : 0;
 
   const chooseEntryMode = (mode: "play" | "spectate") => {
     setEntryChoice(mode);
@@ -219,6 +222,9 @@ export function WaitingLobbySection({ ctrl }: { ctrl: AuctionRoomController }) {
                     );
                   })}
                 </div>
+                {isLiveVisitor && selectedTeam && (inheriting || leadingCommitment > 0) && <div role="status" className="open-lifecycle-banner" style={{marginTop:8}}>
+                  <div><strong>You inherit this franchise</strong><p>{selectedTeam.squad.length} players · {formatMoney(selectedTeam.purseLakh)} remaining purse.{leadingCommitment > 0 ? ` Current leading bid: ${formatMoney(leadingCommitment)} (remains binding if won).` : ""} Existing squad and auction history stay with the team.</p></div>
+                </div>}
                 <button type="submit" className="primary-cta" disabled={joinBusy || !hasOpenTeam || !ctrl.online}>
                   {joinBusy ? "JOINING..." : `ENTER AS ${joinTeam}`}
                 </button>

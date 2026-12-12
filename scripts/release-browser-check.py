@@ -283,7 +283,6 @@ with sync_playwright() as p:
             buyer.get_by_role("tab",name=re.compile("Swap players")).click(timeout=20000)
             assert buyer.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
             buyer.screenshot(path=str(out/f"trade-centre-{width}-{theme}.png"))
-    buyer_context.close()
     page.get_by_role("button",name="Live Auction",exact=True).click()
     current=context.request.get(api,headers=headers).json()
     if current["status"]=="ready":
@@ -294,6 +293,38 @@ with sync_playwright() as p:
     api="http://localhost:4000/api/rooms/"+room
     state=context.request.post(api+"/pause",headers=headers,data={})
     assert state.ok, state.text()
+    # A real manager leaves a half-built franchise after trading. A new
+    # browser claims the now-vacant franchise without losing its assets.
+    before_handoff=state.json()
+    inherited=next(t for t in before_handoff["teams"] if t["code"]==buyer_code)
+    assert inherited["squad"],"Takeover fixture must contain a purchased/traded player"
+    buyer.get_by_role("button",name="Open controls").click(timeout=20000)
+    buyer.once("dialog",lambda dialog:dialog.accept())
+    buyer.get_by_role("button",name="Permanently release franchise").click(timeout=20000)
+    buyer.wait_for_function("(id)=>!localStorage.getItem('boundary-pid-'+id)",arg=room,timeout=20000)
+    released=context.request.get(api,headers=headers).json()
+    free=next(t for t in released["teams"] if t["code"]==buyer_code)
+    assert not free.get("ownerParticipantId") and free["hasManagedBefore"]
+    assert free["purseLakh"]==inherited["purseLakh"] and free["squad"]==inherited["squad"]
+    assert context.request.post(api+"/chat",headers={"x-participant-id":buyer_token},data={"message":"Revoked owner"}).status==401
+    buyer_context.close()
+    replacement_context=browser.new_context(viewport={"width":1440,"height":900})
+    replacement=replacement_context.new_page()
+    replacement.goto(page.url,wait_until="domcontentloaded")
+    replacement.get_by_role("button",name=re.compile("Play & Pick a Team")).click(timeout=20000)
+    replacement.locator("#join-manager-name").fill("Replacement Manager")
+    expect(replacement.get_by_text("You inherit this franchise",exact=False)).to_be_visible(timeout=20000)
+    replacement.get_by_role("button",name="ENTER AS "+buyer_code).click(timeout=20000)
+    replacement.wait_for_function("(id)=>!!localStorage.getItem('boundary-pid-'+id)",arg=room,timeout=20000)
+    new_token=replacement.evaluate("(id)=>localStorage.getItem('boundary-pid-'+id)",room)
+    after_handoff=replacement_context.request.get(api,headers={"x-participant-id":new_token}).json()
+    taken=next(t for t in after_handoff["teams"] if t["code"]==buyer_code)
+    assert taken["ownerParticipantId"]==after_handoff["viewerSeatId"] and taken["ownerName"]=="Replacement Manager"
+    assert taken["purseLakh"]==inherited["purseLakh"] and taken["squad"]==inherited["squad"]
+    assert after_handoff["hostParticipantId"]==before_handoff["hostParticipantId"]
+    assert context.request.post(api+"/join",headers={"x-participant-id":buyer_token},data={"managerName":"Previous Manager","teamCode":buyer_code}).status==409
+    replacement.screenshot(path=str(out/"franchise-takeover.png"))
+    replacement_context.close()
     for width in [360,390,768,1024,1280,1440,1920]:
         page.set_viewport_size({"width":width,"height":900})
         page.wait_for_timeout(300)
