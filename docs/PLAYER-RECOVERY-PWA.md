@@ -1,6 +1,6 @@
 # Player recovery & PWA
 
-Base: main 01a62c07. Separate from experimental player-intelligence PR #24. No server-side identity, lifecycle, financial, ranking or database policy changes in this checkpoint.
+Base: main 01a62c07. Separate from experimental player-intelligence PR #24. Adds a pre-issued session credential protocol for explicit joins and rotation; no database migration, lifecycle, financial or ranking policy changes.
 
 The browser remains a client of the authoritative auction. Offline does not imply paused. No offline bidding, background sync of mutations, local private room snapshots or credential recovery by manager name. A local resume hint contains only a room code and is not proof of membership. Server checks remain mandatory. Known expired credentials, cleared site data, another browser profile and explicit sign-out cannot be treated as the same session. Private spectators may need to re-enter their passcode after closing the browser.
 
@@ -38,11 +38,11 @@ Source review / implemented paths below are not executed physical device tests. 
 | 26 browser denies installation | Normal browser continues | device |
 | 27 voice after reconnect | Existing explicit mic consent; no auto-unmute | existing voice tests |
 | 28 expired/cleared/different-device credential | Cannot reclaim by name alone | existing auth + manual |
-| 29 rotation or initial join ACK lost after server commit | May strand seat; requires separate secure pre-issued credential or transactional recovery protocol | OPEN release limitation |
+| 29 rotation or explicit room join ACK lost after server commit | Pre-issued credential retained before commit; read-only server membership confirmation promotes it | new integration + browser |
 | 30 storage blocked, private/incognito or separate iOS app storage | No guarantee of cross-context identity; avoid claiming account recovery | OPEN device validation |
 
 Browser offline detection is a hint, not proof of server health. HTTP 403/404/410 and actual server responses take precedence. Offline is not an authorization mechanism. The service worker never stores game documents, RSC, or private API responses, and has no background sync queue. Do not automatically reload live auctions on SW update. Installability varies by browser and must be checked on HTTPS, real Chrome/Edge, Android and iOS Safari; app launch may use separate storage.
 
 ## Outstanding gates
 
-Lost credential issuance/rotation responses need an explicit server-backed recovery design before claiming universal recovery. No cross-device recovery, account system, push notifications, offline auctions, or automatic takeover of reserved seats is introduced. Run all CI and physical-device network tests before merging. Retain existing migration and operational acceptance gates.
+Explicit join/rotation uses a signed unclaimed credential delivered and saved before the mutation. Only server-confirmed membership promotes it. Web Locks serialize supporting browsers; older browsers have tab-local locking, not a cross-tab atomic guarantee. Lost initial room-creation or automatic matchmaking ACK (before a known room code) remains a separate release limitation. No cross-device recovery, account system, push notifications, offline auctions, or automatic takeover of reserved seats is introduced. Run all CI and physical-device network tests before merging. Retain existing migration and operational acceptance gates.

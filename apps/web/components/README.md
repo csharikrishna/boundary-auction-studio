@@ -18,6 +18,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - BidTimerControl.tsx
 - FranchiseRing.tsx
 - ImageReviewPanel.tsx
+- InstallAppButton.tsx
 - PlayerEditorModal.tsx
 - PlayerPortrait.tsx
 - RoomLobby.tsx

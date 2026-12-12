@@ -152,14 +152,23 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   });
 
   // Rotate host credential via REST
-  const rotateRes = await post("/api/rooms/ROTATE1/sessions/rotate", {}, hostOld);
+  const preparedRes = await post("/api/rooms/ROTATE1/sessions/prepare", {}, hostOld);
+  assert.equal(preparedRes.status, 200);
+  const prepared = (await preparedRes.json()).participantCredential;
+  assert.equal((await post("/api/rooms/ROTATE1/chat", { message: "unclaimed" }, prepared)).status, 401);
+  const rotateRes = await post("/api/rooms/ROTATE1/sessions/rotate", { preparedCredential: prepared }, hostOld);
   assert.equal(rotateRes.status, 200);
   const rotated = await rotateRes.json();
   const hostNew: string = rotated.participantCredential;
   assert.ok(hostNew.startsWith("p2."));
+  assert.equal(hostNew, prepared, "The client must know the credential before committing rotation");
   assert.notEqual(hostNew, hostOld);
   assert.equal(rotated.state.participants.length, 2, "Rotation must not duplicate participants");
   assert.equal(rotated.state.hostParticipantId, rotated.state.viewerSeatId, "Rotation must preserve host status");
+  const recovered = await fetch(base + "/api/rooms/ROTATE1", { headers: { "x-participant-id": prepared } });
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json()).viewerSeatId, rotated.state.viewerSeatId, "Lost response recovery uses the pre-issued credential");
+  assert.equal((await post("/api/rooms/ROTATE1/sessions/rotate", { preparedCredential: rivalCred }, hostNew)).status, 409, "A claimed credential cannot become a second seat");
 
   await voiceDisconnected;
   assert.equal(wsErrPayload?.rotated, true);

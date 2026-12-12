@@ -39,6 +39,7 @@ Reports describe specific historical states. For current behavior, verify implem
 - OPERATIONS.md
 - PLAYER-IMAGE-UX.md
 - PLAYER-IMAGES.md
+- PLAYER-RECOVERY-PWA.md
 - PLAYTEST-RELEASE.md
 - PRODUCTION-HARDENING.md
 - REFERENCE_UI.md

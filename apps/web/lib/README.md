@@ -21,6 +21,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - interactionFeedback.ts
 - orbitalLayout.ts
 - roomBootstrap.ts
+- roomRecovery.ts
 - scopedPoolCache.ts
 - sound.ts
 - squadCard.ts

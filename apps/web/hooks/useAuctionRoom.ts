@@ -17,7 +17,7 @@ import { playInteractionHaptic } from "../lib/interactionFeedback";
 import { useAuctionSocket } from "./useAuctionSocket";
 import { usePlayerPool } from "./usePlayerPool";
 import { takeCreatedRoom } from "../lib/roomBootstrap";
-import { forgetResumeRoom, isBrowserOffline, parseStoredParticipant, rememberResumeRoom, roomRecoveryDelay } from "../lib/roomRecovery";
+import { forgetResumeRoom, isBrowserOffline, parseStoredParticipant, readPendingCredential, rememberResumeRoom, roomRecoveryDelay } from "../lib/roomRecovery";
 
 export function useAuctionRoom(roomId: string) {
   const normalizedRoomId = roomId.trim().toUpperCase();
@@ -36,6 +36,7 @@ export function useAuctionRoom(roomId: string) {
   const [loading, setLoading] = useState(true);
   const [online, setOnline] = useState(true);
   const initialRetry = useRef(0);
+  const rotationAttempt = useRef("");
   const [notFound, setNotFound] = useState(false);
   const [disbandedReason, setDisbandedReason] = useState("");
   const [storageUnavailable, setStorageUnavailable] = useState(false);
@@ -114,28 +115,15 @@ export function useAuctionRoom(roomId: string) {
     setParticipantId(validFormat);
     setIdentityReadyRoom(normalizedRoomId);
     prefsReadyRef.current = true;
-    const shouldRotate = validFormat.startsWith("p1.") || (() => {
-      const m = validFormat.match(/^p2\.(\d{9,12})\./);
-      return Boolean(m && Number(m[1]) - Math.floor(Date.now() / 1000) < 24 * 3600);
-    })();
-    let cancelled = false;
-    if (shouldRotate) {
-      void api.rotateSession(normalizedRoomId).then((res) => {
-        if (cancelled || !res.participantCredential) return;
-        setParticipantId(res.participantCredential);
-        if (res.state?.viewerSeatId) setViewerSeatId(res.state.viewerSeatId);
-      }).catch(() => {});
-    }
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== pidKey) return;
-      const nextPid = parseStoredPid(event.newValue);
+      if (event.key !== pidKey && event.key !== null) return;
+      const nextPid = parseStoredPid(event.key === null ? null : event.newValue);
       setParticipantId(nextPid);
-      if (!nextPid) setViewerSeatId("");
+      setViewerSeatId("");
     };
     window.addEventListener("storage", onStorage);
     const detachAudio = attachAudioUnlockListeners();
     return () => {
-      cancelled = true;
       window.removeEventListener("storage", onStorage);
       detachAudio();
     };
@@ -188,8 +176,13 @@ export function useAuctionRoom(roomId: string) {
     }
     setParticipantId("");
     setViewerSeatId("");
+    void api.recoverSession(normalizedRoomId).then(recovered => {
+      if (!recovered || getRoomState()?.roomId !== normalizedRoomId) return;
+      setParticipantId(recovered.participantCredential);
+      applyRoomState(recovered.state, true);
+    }).catch(() => {});
     showToast(message || "Your session was revoked.");
-  }, [normalizedRoomId, participantId, showToast]);
+  }, [normalizedRoomId, participantId, showToast, getRoomState, applyRoomState]);
 
   const handleRoomDisbanded = useCallback((reason: string) => {
     setDisbandedReason(reason || "This open room was disbanded.");
@@ -225,8 +218,10 @@ export function useAuctionRoom(roomId: string) {
     setLoadError("");
     setRequiresPasscode(false);
     try {
-      const state = await api.room(normalizedRoomId);
+      const recovered = await api.recoverSession(normalizedRoomId);
+      const state = recovered?.state ?? await api.room(normalizedRoomId);
       if (sequence !== loadSequence.current) return;
+      if (recovered) setParticipantId(recovered.participantCredential);
       applyRoomState(state);
       const firstOpen = state.teams.find((t) => !t.ownerParticipantId);
       if (firstOpen) setJoinTeam(firstOpen.code);
@@ -267,10 +262,35 @@ export function useAuctionRoom(roomId: string) {
   useEffect(() => {
     if (identityReadyRoom !== normalizedRoomId) return;
     try {
-      if (disbandedReason || room?.status === "complete" || !participantId) forgetResumeRoom(window.localStorage, normalizedRoomId);
+      if (disbandedReason || room?.status === "complete" || (!participantId && !readPendingCredential(window.localStorage, normalizedRoomId))) forgetResumeRoom(window.localStorage, normalizedRoomId);
       else if (room?.roomId === normalizedRoomId && viewerSeatId && room.participants?.some(p => p.id === viewerSeatId)) rememberResumeRoom(window.localStorage, normalizedRoomId);
     } catch {}
   }, [identityReadyRoom, normalizedRoomId, participantId, viewerSeatId, room?.roomId, room?.status, room?.participants, disbandedReason]);
+
+  useEffect(() => {
+    if (!online || room?.roomId !== normalizedRoomId || room.status === "complete" || !participantId || !viewerSeatId || !room.participants?.some(p => p.id === viewerSeatId)) return;
+    const expiry = participantId.match(/^p2\.(\d{9,12})\./);
+    if (!participantId.startsWith("p1.") && (!expiry || Number(expiry[1]) - Math.floor(Date.now()/1000) >= 86400)) return;
+    const key = normalizedRoomId + ":" + participantId;
+    if (rotationAttempt.current === key) return;
+    rotationAttempt.current = key;
+    void api.rotateSession(normalizedRoomId).then(res => {
+      if (getRoomState()?.roomId !== normalizedRoomId) return;
+      setParticipantId(res.participantCredential);
+      applyRoomState(res.state, true);
+    }).catch(() => { /* Prepared credential is retained for read-only recovery. */ });
+  }, [online, normalizedRoomId, participantId, viewerSeatId, room?.roomId, room?.status, room?.participants, getRoomState, applyRoomState]);
+
+  useEffect(() => {
+    if (!online || identityReadyRoom !== normalizedRoomId || !room) return;
+    let active = true;
+    void api.recoverSession(normalizedRoomId).then(recovered => {
+      if (!active || !recovered) return;
+      setParticipantId(recovered.participantCredential);
+      applyRoomState(recovered.state, true);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [online, identityReadyRoom, normalizedRoomId, Boolean(room), applyRoomState]);
 
   useEffect(() => {
     // A successful create already returned the authorized snapshot. Render it

@@ -16,7 +16,8 @@ import type {
 } from "./types";
 
 import { resolveApiUrl } from "./apiUrls";
-import { request, edgeRequest, requestDeadline } from "./apiTransport";
+import { request, edgeRequest, requestDeadline, ApiError } from "./apiTransport";
+import { clearPendingCredential, confirmPendingCredential, forgetResumeRoom, readPendingCredential, stagePendingCredential, withSeatEnrollment } from "./roomRecovery";
 
 // Keep the existing public import surface stable for application callers.
 export { resolveApiUrl, resolveSocketUrl, resolveCdnUrl, API_URL, SOCKET_URL, STOCK_PLAYER_IMAGE_PATH, resolvePlayerImageSrc, resolveStockPlayerImageSrc } from "./apiUrls";
@@ -40,7 +41,62 @@ export async function fetchArchiveFile(id:string,format:"pdf"|"xlsx"):Promise<Bl
   }finally{deadline.dispose();}
 }
 let pendingCreate: {body:string;key:string;expiresAt:number}|undefined;
+type RecoveredSession = { participantCredential: string; state: RoomState };
+function confirmedMember(state: RoomState, code: string): boolean {
+  const seat = state.viewerSeatId;
+  return state.roomId === code && Boolean(seat && (state.status === "complete" ||
+    (state.participants?.some(p => p.id === seat) && state.teams.some(t => t.ownerParticipantId === seat))));
+}
+async function recoverPreparedSession(code: string): Promise<RecoveredSession | null> {
+  if (typeof window === "undefined") return null;
+  const storage = window.localStorage;
+  const pending = readPendingCredential(storage, code);
+  if (!pending) return null;
+  try {
+    const state = await request<RoomState>(`/api/rooms/${encodeURIComponent(code)}`, {
+      method: "GET", cache: "no-store", headers: { "x-participant-id": pending.credential },
+    });
+    if (!confirmedMember(state, code)) return null;
+    return confirmPendingCredential(storage, code, pending.credential, true)
+      ? { participantCredential: pending.credential, state } : null;
+  } catch (error) {
+    // An unclaimed candidate does not unlock a private room. Do not infer ownership.
+    if (error instanceof ApiError && [401, 403, 404, 410].includes(error.status)) return null;
+    throw error;
+  }
+}
+async function prepareSeatCredential(code: string): Promise<string | undefined> {
+  if (typeof window === "undefined") return undefined;
+  const storage = window.localStorage;
+  const previous = storage.getItem("boundary-pid-" + code) || "";
+  const pending = readPendingCredential(storage, code);
+  if (pending) {
+    if (pending.previous !== previous && previous) throw new Error("Previous seat recovery is unresolved. Reopen the room.");
+    return pending.credential;
+  }
+  const prepared = await request<{participantCredential:string}>(`/api/rooms/${encodeURIComponent(code)}/sessions/prepare`, { method: "POST" });
+  // Must succeed before the mutation. If storage is blocked, no seat is changed.
+  return stagePendingCredential(storage, code, prepared.participantCredential, previous).credential;
+}
+function saveConfirmedCredential(code: string, prepared: string | undefined, actual: string | undefined) {
+  if (!actual || typeof window === "undefined") return;
+  const storage = window.localStorage;
+  if (prepared === actual) {
+    if (!confirmPendingCredential(storage, code, actual, true)) throw new Error("Session changed in another tab. Reopen the room.");
+  } else {
+    // The server may reuse an existing still-valid credential. Never replace a newer tab identity.
+    const pending = prepared ? readPendingCredential(storage, code) : null;
+    const current = storage.getItem("boundary-pid-" + code) || "";
+    if (current && current !== actual && pending && current !== pending.previous) throw new Error("Session changed in another tab.");
+    storage.setItem("boundary-pid-" + code, actual);
+    if (prepared) clearPendingCredential(storage, code, prepared);
+  }
+}
 export const api = {
+  recoverSession: (roomId: string) => {
+    const code = roomId.trim().toUpperCase();
+    return withSeatEnrollment(code, () => recoverPreparedSession(code));
+  },
   openRooms: () => request<{ rooms: OpenRoomSummary[] }>("/api/open-rooms"),
   autoJoinOpenRoom: async (managerName: string, roomId?: string) => {
     const existingPid =
@@ -183,22 +239,31 @@ export const api = {
   addExpansionTeam: (roomId: string, payload: CustomTeamConfig) =>
     request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/teams`, { method: "POST", body: JSON.stringify(payload) }),
   joinRoom: async (roomId: string, payload: { participantId: string; managerName: string; teamCode: string }) => {
-    const state = await request<RoomState>(`/api/rooms/${encodeURIComponent(roomId)}/join`, { method: "POST", body: JSON.stringify({ managerName: payload.managerName, teamCode: payload.teamCode }) });
-    if (state.participantCredential && typeof window !== "undefined") window.localStorage.setItem(`boundary-pid-${roomId.toUpperCase()}`, state.participantCredential);
-    return state;
+    const code = roomId.trim().toUpperCase();
+    return withSeatEnrollment(code, async () => {
+      const recovered = await recoverPreparedSession(code);
+      if (recovered) return { ...recovered.state, participantCredential: recovered.participantCredential };
+      const prepared = await prepareSeatCredential(code);
+      const state = await request<RoomState>(`/api/rooms/${encodeURIComponent(code)}/join`, { method: "POST", body: JSON.stringify({ managerName: payload.managerName, teamCode: payload.teamCode, preparedCredential: prepared }) });
+      saveConfirmedCredential(code, prepared, state.participantCredential);
+      return state;
+    });
   },
   rotateSession: async (roomId: string) => {
     const code = roomId.trim().toUpperCase();
-    const res = await request<{ ok: boolean; participantCredential: string; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/rotate`, { method: "POST" });
-    if (res.participantCredential && typeof window !== "undefined") {
-      window.localStorage.setItem(`boundary-pid-${code}`, res.participantCredential);
-    }
-    return res;
+    return withSeatEnrollment(code, async () => {
+      const recovered = await recoverPreparedSession(code);
+      if (recovered) return { ok: true, ...recovered };
+      const prepared = await prepareSeatCredential(code);
+      const res = await request<{ ok: boolean; participantCredential: string; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/rotate`, { method: "POST", body: JSON.stringify({ preparedCredential: prepared }) });
+      saveConfirmedCredential(code, prepared, res.participantCredential);
+      return res;
+    });
   },
   logoutSession: async (roomId: string) => {
     const code = roomId.trim().toUpperCase();
     const res = await request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/logout`, { method: "POST" });
-    if (typeof window !== "undefined") window.localStorage.removeItem(`boundary-pid-${code}`);
+    if (typeof window !== "undefined") { window.localStorage.removeItem(`boundary-pid-${code}`); clearPendingCredential(window.localStorage, code); forgetResumeRoom(window.localStorage, code); }
     return res;
   },
   revokeParticipantSession: (roomId: string, seatId: string) =>

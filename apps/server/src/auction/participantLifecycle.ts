@@ -285,10 +285,12 @@ export function rotateRoomParticipant(
 ): { teamCode: string; isHost: boolean } {
   const oldPid = oldRawParticipantId.trim();
   const newPid = newRawParticipantId.trim();
+  if (state.status === "complete") throw new Error("Completed auction is read-only.");
   if (!oldPid || !newPid || oldPid === newPid) {
     throw new Error("Invalid credential rotation request.");
   }
   const participants = state.participants || (state.participants = []);
+  if (participants.some(p => p.id === newPid) || state.teams.some(t => t.ownerParticipantId === newPid)) throw new Error("Prepared credential already owns a seat.");
   const participant = participants.find((p) => p.id === oldPid);
   if (!participant) {
     throw new Error("Participant session not found in this room.");
