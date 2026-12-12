@@ -269,8 +269,8 @@ export const api = {
       return res;
     });
   },
-  revokeParticipantSession: (roomId: string, seatId: string) =>
-    request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(seatId)}/revoke`, { method: "POST" }),
+  revokeParticipantSession: (roomId: string, seatId: string, onlyAway = false) =>
+    request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(seatId)}/revoke`, { method: "POST", body: JSON.stringify({ onlyAway }) }),
   voteKickParticipant: (roomId: string, seatId: string) =>
     request<{ ok: boolean; kicked: boolean; voteCount: number; requiredVotes: number; state: RoomState }>(
       `/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(seatId)}/vote-kick`,

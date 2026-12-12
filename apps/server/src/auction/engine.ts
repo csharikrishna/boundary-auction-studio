@@ -536,7 +536,7 @@ export class AuctionEngine extends EventEmitter {
   /** Revokes a participant's session (either self sign-out or host kick) and transfers host if needed. */
   revokeParticipant(
     roomId: string,
-    opts: { targetSeatId?: string; actorParticipantId: AuctionActor; selfSignOut?: boolean },
+    opts: { targetSeatId?: string; actorParticipantId: AuctionActor; selfSignOut?: boolean; onlyAway?: boolean },
   ): { revokedRawParticipantId: string; revokedSeatId: string; state: RoomState } {
     const state = this.requireRoom(roomId, "general");
     const id = state.roomId;
@@ -553,7 +553,7 @@ export class AuctionEngine extends EventEmitter {
     this.aiScheduler.reschedule(state, 250, false);
     this.publication.publish(id);
     const actorSeat = typeof opts.actorParticipantId === "string" ? this.getSeatId(opts.actorParticipantId) : "system";
-    this.publication.emitAudit(id, "PARTICIPANT_REVOKED", actorSeat, { revokedSeatId, selfSignOut: Boolean(opts.selfSignOut) }, true);
+    this.publication.emitAudit(id, "PARTICIPANT_REVOKED", actorSeat, { revokedSeatId, selfSignOut: Boolean(opts.selfSignOut), onlyAway: Boolean(opts.onlyAway) }, true);
     return {
       revokedRawParticipantId,
       revokedSeatId,

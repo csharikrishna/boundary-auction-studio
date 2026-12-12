@@ -397,7 +397,8 @@ export function registerRoomRoutes(
       return res.status(403).json({ error: "This room is private. Enter the room passcode to continue.", requiresPasscode: true });
     }
     try {
-      const state = engine.getState(roomId, engine.hasParticipant(roomId, validPid) ? validPid : undefined);
+      const projected = engine.getState(roomId, engine.hasParticipant(roomId, validPid) ? validPid : undefined);
+      const state = { ...projected, viewerSeatId: projected.viewerSeatId ?? null };
       // Hash the authorized representation, not only its version: restored state
       // and viewer-specific fields can differ even at the same version.
       const { serverNow, ...stableState } = state;
@@ -783,9 +784,11 @@ export function registerRoomRoutes(
     const roomId = String(req.params.roomId || "");
     const seatId = String(req.params.seatId || "");
     const pid = await readValidParticipantId(req);
+    const parsed = z.object({ onlyAway: z.boolean().optional() }).safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: "Invalid release request." });
     try {
       const { state } = await runMutate(roomId, () =>
-        engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false }),
+        engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false, onlyAway: parsed.data.onlyAway }),
         { revokeReason: "Revoked by room host" },
       );
       res.setHeader("Cache-Control", "no-store");

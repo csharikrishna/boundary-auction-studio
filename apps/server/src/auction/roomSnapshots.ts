@@ -94,7 +94,10 @@ export class RoomSnapshots {
       } else if (state.status === "ready" && !state.paused && state.readyAdvanceAt != null) {
         state.readyAdvanceAt = Math.max(now + 1000, state.readyAdvanceAt);
       }
-      for (const participant of state.participants ?? []) participant.connected = false;
+      for (const participant of state.participants ?? []) {
+        if (participant.connected || participant.awaySince == null) participant.awaySince = now;
+        participant.connected = false;
+      }
       reconcileOpenLobby(state, now);
       if (!isDeepStrictEqual(before, state)) state.version = (state.version ?? 0) + 1;
     }
