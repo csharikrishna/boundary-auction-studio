@@ -226,7 +226,10 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   });
   assert.equal((await newVoice.timeout(2000).emitWithAck("voice:rpc", { action: "init" })).ok, true);
 
-  // Test already-connected WS & Voice credential expiry revalidation with a short-lived 1s p2 credential
+  // Hold only Date steady while real sockets connect: a 1s credential uses
+  // whole-second expiry, so it could otherwise expire during admission near
+  // a second boundary. Advance the clock explicitly after both connections.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const shortHost = issueParticipantCredential("ROTATE1", 1);
   engine.rotateParticipantCredential("ROTATE1", hostNew, shortHost);
 
@@ -251,7 +254,7 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   });
   assert.equal((await expVoice.timeout(2000).emitWithAck("voice:rpc", { action: "init" })).ok, true);
 
-  await new Promise((r) => setTimeout(r, 1200));
+  t.mock.timers.tick(1200);
 
   const expiredWsAck = await new Promise<{ ok: boolean; error?: string }>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`WS expiry timeout: connected=${expWs.connected}`)), 3000);
