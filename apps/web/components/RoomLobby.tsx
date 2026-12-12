@@ -26,6 +26,7 @@ import {
 import { api } from "../lib/api";
 import { rememberCreatedRoom } from "../lib/roomBootstrap";
 import { getResumeRoom, RESUME_ROOM_KEY } from "../lib/roomRecovery";
+import { InstallAppButton } from "./InstallAppButton";
 import { EXPANSION_TEAM_PRESETS, IPL_TEAMS } from "../lib/teams";
 import type { CustomTeamConfig } from "../lib/types";
 import { AppleScrollWheel, InteractiveStepper } from "./ScrollWheelPicker";
@@ -710,6 +711,7 @@ export default function RoomLobby() {
                    <ArrowRight size={16} className="join-open-arrow" />
                  </Link>}
                  <div className="join-card-links">
+                   <InstallAppButton />
                   <Link href="/archive" className="join-link-btn">My auctions</Link>
                   <button type="button" className="join-link-btn" onClick={handlePasteRoomLink}>
                     <Link2 size={12} />

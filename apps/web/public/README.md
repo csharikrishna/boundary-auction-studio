@@ -9,3 +9,5 @@ sw.js caches only bounded same-origin hashed raster portraits; cross-origin CDN 
 
 See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instructions](../../../AGENTS.md).
 <!-- boundary-docs:end -->
+
+The PWA manifest and two PNG app icons support installation. `sw.js` caches only public portraits and generates a generic network-failure page for app navigations; it never caches private room HTML or queues gameplay mutations.

@@ -1,0 +1,48 @@
+# Player recovery & PWA
+
+Base: main 01a62c07. Separate from experimental player-intelligence PR #24. No server-side identity, lifecycle, financial, ranking or database policy changes in this checkpoint.
+
+The browser remains a client of the authoritative auction. Offline does not imply paused. No offline bidding, background sync of mutations, local private room snapshots or credential recovery by manager name. A local resume hint contains only a room code and is not proof of membership. Server checks remain mandatory. Known expired credentials, cleared site data, another browser profile and explicit sign-out cannot be treated as the same session. Private spectators may need to re-enter their passcode after closing the browser.
+
+## Acceptance matrix
+
+Source review / implemented paths below are not executed physical device tests. Exact-head CI and device acceptance required.
+
+| Case | Required behavior | Verification target |
+| --- | --- | --- |
+| 1 refresh while waiting | Same seat, latest state | existing + browser |
+| 2 refresh mid-lot | Same seat, current lot/price/deadline | existing + browser |
+| 3 close and reopen browser | Resume shortcut, server verifies credential | new unit + browser |
+| 4 close one of two tabs | Other tab retains presence | existing distributed lease tests |
+| 5 all tabs close | Existing room lifecycle rules apply | existing lifecycle tests |
+| 6 Android app background | Revalidate after long suspension | new wake helper + device |
+| 7 iOS app lock/unlock | Revalidate on visibility return | new wake helper + device |
+| 8 back-forward cache | Persisted pageshow triggers recovery | new helper + browser |
+| 9 Wi-Fi lost before action | No mutation sent | new transport test |
+| 10 network lost mid-bid | Ambiguous result, no automatic replay | existing + browser |
+| 11 network lost mid-trade | Reconcile ownership before retry | existing transaction tests |
+| 12 network lost mid-chat | No automatic replay; confirmation warning | new client path + browser |
+| 13 Wi-Fi to cellular | Reconnect and resync | device |
+| 14 airplane mode | Offline state, no reconnect storm | new listeners + device |
+| 15 reconnect after missed lots | Latest snapshot not old events | existing + browser |
+| 16 socket down but HTTP up | Read fallback; no false live status | existing integration |
+| 17 HTTP and socket down | Backoff and recover on network restoration | existing + browser |
+| 18 offline cold open / reload | Generic offline page, no private cache | new SW test |
+| 19 403/404/410 navigation | Do not replace server errors with offline shell | new SW test |
+| 20 private access expires | Clear displayed room, request passcode | new client path + browser |
+| 21 host revokes while away | No authority from cached seat | existing auth tests |
+| 22 explicit sign-out | Release seat per existing policy; remove resume hint | new unit + existing auth |
+| 23 completed while away | Existing archive route; remove active hint | existing + browser |
+| 24 room disbanded while away | Terminal notice, remove hint | existing + browser |
+| 25 installed app launched | Manifest, icons, explicit resume navigation | device |
+| 26 browser denies installation | Normal browser continues | device |
+| 27 voice after reconnect | Existing explicit mic consent; no auto-unmute | existing voice tests |
+| 28 expired/cleared/different-device credential | Cannot reclaim by name alone | existing auth + manual |
+| 29 rotation or initial join ACK lost after server commit | May strand seat; requires separate secure pre-issued credential or transactional recovery protocol | OPEN release limitation |
+| 30 storage blocked, private/incognito or separate iOS app storage | No guarantee of cross-context identity; avoid claiming account recovery | OPEN device validation |
+
+Browser offline detection is a hint, not proof of server health. HTTP 403/404/410 and actual server responses take precedence. Offline is not an authorization mechanism. The service worker never stores game documents, RSC, or private API responses, and has no background sync queue. Do not automatically reload live auctions on SW update. Installability varies by browser and must be checked on HTTPS, real Chrome/Edge, Android and iOS Safari; app launch may use separate storage.
+
+## Outstanding gates
+
+Lost credential issuance/rotation responses need an explicit server-backed recovery design before claiming universal recovery. No cross-device recovery, account system, push notifications, offline auctions, or automatic takeover of reserved seats is introduced. Run all CI and physical-device network tests before merging. Retain existing migration and operational acceptance gates.
