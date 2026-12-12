@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -26,8 +28,20 @@ jobs:
       - run: npm run verify:evidence
       - run: npm run typecheck
       - run: npm test
+      - name: Paired baseline performance
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
+        run: |
+          BASE_DIR="$RUNNER_TEMP/boundary-perf-base"
+          git worktree add --detach "$BASE_DIR" "$BASE_REF"
+          trap 'git worktree remove --force "$BASE_DIR"' EXIT
+          npm ci --prefix "$BASE_DIR"
+          npm run benchmark:compare-load -- "$BASE_DIR" 3
       - run: npm run test:load
+        if: github.event_name != 'pull_request'
       - run: npm run test:load:100
+        if: github.event_name != 'pull_request'
       - run: npm run test:soak
       - run: npm run benchmark:runtime
       - run: npm run build

@@ -14,6 +14,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 
 <!-- module-inventory:begin -->
 - architecture.test.mjs
+- compare-load.test.mjs
 - archive-retention.sql
 - dependency-graph.test.mjs
 - edge-worker.test.mjs
