@@ -36,12 +36,13 @@ export function checkConfiguration(env) {
     row("Browser socket", socket ? "pass" : "fail", "Explicit HTTPS origin"),
     row("Supabase configuration", supabase && env.SUPABASE_SERVICE_ROLE_KEY ? "pass" : "fail", "HTTPS origin and service credential required"),
     row("Redis configuration", redisUrl(env.REDIS_URL) ? "pass" : "fail", "Explicit Redis endpoint required"),
-    row("Session secret", strongSecret(env.PARTICIPANT_SESSION_SECRET) ? "pass" : "fail", "Dedicated secret of at least 32 characters"),
-    row("Admin secret", strongSecret(env.IMPORT_ADMIN_KEY) && env.IMPORT_ADMIN_KEY !== env.PARTICIPANT_SESSION_SECRET ? "pass" : "fail", "Separate admin secret of at least 32 characters"),
+    row("Session secret", strongSecret(env.PARTICIPANT_SESSION_SECRET) && env.PARTICIPANT_SESSION_SECRET !== env.SUPABASE_SERVICE_ROLE_KEY ? "pass" : "fail", "Dedicated secret of at least 32 characters"),
+    row("Admin secret", strongSecret(env.IMPORT_ADMIN_KEY) && env.IMPORT_ADMIN_KEY !== env.PARTICIPANT_SESSION_SECRET && env.IMPORT_ADMIN_KEY !== env.SUPABASE_SERVICE_ROLE_KEY ? "pass" : "fail", "Separate admin secret of at least 32 characters"),
     row("Local admin bypass", env.ALLOW_LOCAL_ADMIN_BYPASS === "true" ? "fail" : "pass", "Must not be enabled in production"),
     row("Optional CDN origins", cdn && serverCdn ? "pass" : "fail", "HTTPS origins when configured"),
     row("CDN alignment", Boolean(env.NEXT_PUBLIC_CDN_URL) === Boolean(env.CDN_BASE_URL) && (!env.CDN_BASE_URL || httpsOrigin(env.CDN_BASE_URL) === httpsOrigin(env.NEXT_PUBLIC_CDN_URL)) ? "pass" : "warn", "Verify server and browser CDN settings intentionally match"),
     row("Preview CORS", env.CORS_ALLOW_VERCEL_PREVIEWS === "true" ? "warn" : "pass", "Review preview-origin access"),
+    row("Compression qualification", !env.WS_COMPRESSION_CONCURRENCY || env.WS_COMPRESSION_CONCURRENCY.trim()==="4" ? "pass" : "fail", "Only concurrency 4 is qualified for production; experimental settings failed populated REST acceptance"),
   ];
 }
 async function fetchJson(fetcher, url, headers = {}, maxBytes = 2 * 1024 * 1024) {
@@ -79,9 +80,21 @@ export async function checkLive(env, { fetcher = fetch, checkRedis, expectedArti
   try {
     const response = await fetcher(origin, {method:"GET", redirect:"error",signal:AbortSignal.timeout(8000)});
     const ok = response.ok && (response.headers.get("content-type") || "").includes("text/html");
+    const csp=response.headers.get("content-security-policy")||"";
+    const secure=response.ok && /script-src[^;]*\x27nonce-[^\x27]+\x27/.test(csp) && /frame-ancestors\s+\x27none\x27/.test(csp) && response.headers.get("x-content-type-options")==="nosniff";
+    results.push(row("Frontend security headers",secure?"pass":"fail","Nonce CSP, frame restriction and nosniff required"));
     await response.body?.cancel();
     results.push(row("Frontend availability", ok ? "pass" : "fail", "HTML response at configured origin"));
   } catch { results.push(row("Frontend availability", "fail", "Frontend probe unsuccessful")); }
+  // These GETs have no operator credentials and cannot mutate an auction.
+  for(const [name,url,headers,validate] of [
+    ["Rejected cross-origin access",api+"/health",{Origin:"https://boundary-untrusted.invalid"},r=>r.status===403&&!r.headers.has("access-control-allow-origin")],
+    ["Anonymous admin denial",api+"/api/admin/metrics",{},r=>r.status===401||r.status===403],
+    ["Release version cache policy",origin+"/boundary-release.json",{},r=>r.ok&&/no-store/i.test(r.headers.get("cache-control")||"")],
+  ]){
+    try {const r=await fetcher(url,{method:"GET",headers,redirect:"error",signal:AbortSignal.timeout(8000)});const ok=validate(r);await r.body?.cancel();results.push(row(name,ok?"pass":"fail","Read-only boundary verification"));}
+    catch {results.push(row(name,"fail","Probe unsuccessful"));}
+  }
   // An HTTP liveness request does not allocate an Engine.IO session.
   try {
     const response = await fetcher(socket + "/health/live", {method:"GET",redirect:"error",signal:AbortSignal.timeout(8000)});
@@ -120,6 +133,14 @@ export async function checkLive(env, { fetcher = fetch, checkRedis, expectedArti
       const {data} = await fetchJson(fetcher, httpsOrigin(env.NEXT_PUBLIC_CDN_URL) + "/edge-api/teams");
       results.push(row("Public CDN route", data && typeof data === "object" ? "pass" : "fail", "Public JSON route reachable; cache HIT not guaranteed"));
     } catch { results.push(row("Public CDN route", "fail", "Public edge probe unsuccessful")); }
+    const cdn=httpsOrigin(env.NEXT_PUBLIC_CDN_URL);
+    for(const [name,path,headers,expected] of [
+      ["Edge private-route denial","/edge-api/rooms/BOUNDARY-PREFLIGHT",{},404],
+      ["Edge credential denial","/edge-api/teams",{"x-participant-id":"invalid-preflight-token"},403],
+    ]){
+      try {const r=await fetcher(cdn+path,{method:"GET",headers,redirect:"error",signal:AbortSignal.timeout(8000)});const ok=r.status===expected&&/no-store/i.test(r.headers.get("cache-control")||"");await r.body?.cancel();results.push(row(name,ok?"pass":"fail","Private or credential-bearing edge request must fail closed"));}
+      catch {results.push(row(name,"fail","Edge denial probe unsuccessful"));}
+    }
   }
   results.push(row("Deployed commit identities", "manual", "Check the frontend and backend release commit in provider deployment records"));
   results.push(row("Migration and backup verification", "manual", "Check applied SQL, restore evidence and rollout authorization separately"));

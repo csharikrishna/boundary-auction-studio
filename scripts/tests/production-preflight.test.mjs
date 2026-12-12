@@ -18,11 +18,14 @@ test("read-only probes check hosted storage, CORS and discovered RPCs, not migra
   const calls=[];
   const fetcher=async(url,init)=>{
     calls.push({url,init});
+    if(init.headers?.Origin==="https://boundary-untrusted.invalid")return new Response(null,{status:403});
+    if(url.endsWith("/boundary-release.json"))return Response.json({version:"test"},{headers:{"cache-control":"no-store"}});
+    if(url.endsWith("/api/admin/metrics")&&!init.headers?.["x-admin-key"])return new Response(null,{status:401});
     if(url.endsWith("/health")) return Response.json({ok:true,service:"boundary-auction-api",storage:{cacheMode:"redis",cacheConnected:true,supabaseEnabled:true}},{headers:{"access-control-allow-origin":env.FRONTEND_ORIGIN}});
     if(url.endsWith("/health/live"))return new Response(null,{status:204});
     if(url.endsWith("/api/admin/metrics"))return Response.json({playerEvidence:{status:"active",catalogSha256Match:true,verifiedRecords:83,totalRecords:466,invalidRecordsSkipped:0,sourceVersion:"evidence-v2-"+"a".repeat(64),artifactSha256:"b".repeat(64)},persistenceQueue:{failed:0,failedEvents:0}});
     if(url.endsWith("/rest/v1/"))return Response.json({paths:Object.fromEntries(REQUIRED_RPCS.map(x=>["/rpc/"+x,{post:{}}]))});
-    return new Response("<html></html>",{headers:{"content-type":"text/html"}});
+    return new Response("<html></html>",{headers:{"content-type":"text/html","content-security-policy":"script-src 'nonce-fixture'; frame-ancestors 'none'","x-content-type-options":"nosniff"}});
   };
   const results=await checkLive(env,{fetcher,expectedArtifactSha256:"b".repeat(64),checkRedis:async()=>[{name:"Redis ping",status:"pass",detail:"fixture"}]});
   assert.equal(results.find(x=>x.name==="Hosted evidence artifact match").status,"pass");
@@ -46,4 +49,10 @@ test("stale hosted artifact and absent enabled-feature RPCs are failures",async(
   assert.equal(rpc.status,"fail");
   assert.match(rpc.detail,/save_auction_bid_checkpoint/);
   assert.match(rpc.detail,/cleanup_auction_archives/);
+});
+
+test("preflight rejects unqualified compression and reused database secret",()=>{
+ const bad=checkConfiguration({...env,WS_COMPRESSION_CONCURRENCY:"32",SUPABASE_SERVICE_ROLE_KEY:env.PARTICIPANT_SESSION_SECRET});
+ assert.equal(bad.find(x=>x.name==="Compression qualification").status,"fail");
+ assert.equal(bad.find(x=>x.name==="Session secret").status,"fail");
 });

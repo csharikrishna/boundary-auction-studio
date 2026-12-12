@@ -14,7 +14,7 @@ Boundary Auction Studio is structured for clean separation across **Vercel**, **
    - Set environment variables:
      - `NODE_ENV=production`
      - `FRONTEND_ORIGIN=https://your-app.vercel.app`
-     - `CORS_ALLOW_VERCEL_PREVIEWS=true`
+     - `CORS_ALLOW_VERCEL_PREVIEWS=false` (explicitly allowlist trusted preview origins if needed)
      - `IMPORT_ADMIN_KEY=<strong-random-secret>`
 
 3. **Cloudflare Image Cache (`wrangler.jsonc`)**
@@ -23,7 +23,7 @@ Boundary Auction Studio is structured for clean separation across **Vercel**, **
 
 4. **Redis Hot Cache (`REDIS_URL`)**
    - Set `REDIS_URL` (Upstash / Render Key-Value / Docker Redis) on `@boundary/server`.
-   - Caches serialized live room snapshots (`boundary:room:<ROOM_ID>`, 6h TTL) and compact image manifest (`boundary:images:compact`). Automatically degrades to in-memory TTL caching when unset.
+   - Caches serialized live room snapshots (`boundary:room:<ROOM_ID>`, 6h TTL) and compact image manifest (`boundary:images:compact`). Memory-only mode is for development; production requires an explicit Redis endpoint and does not silently start without configured storage.
 
 5. **Supabase Persistent Storage (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`)**
    - Apply migrations `001`–`011` in order in the Supabase SQL Editor (or CLI):
@@ -77,3 +77,5 @@ Use a separate authorized staging exercise for durable transactions and restart
 recovery. No production smoke is run automatically by CI.
 
 PR #21 changes the evidence default and AI policy implementation. Before rolling out, stop admitting new rooms and drain existing active auctions; do not run mixed backend revisions while admitting rooms. The previous evidence artifact is retained for compatible snapshot recovery, not a guarantee that old policy implementations or old catalogue versions remain executable. Verify `npm run verify:evidence` and hosted artifact digest after deployment.
+
+PR #26 production startup requires distinct dedicated session/admin secrets (at least 32 characters), explicit HTTPS frontend and Supabase origins, and Redis coordination. Run configuration preflight before rollout; do not rotate existing secrets without draining rooms and a recovery plan. Compression concurrency 32 failed populated REST acceptance; production admits only default 4. The read-only live preflight now probes denied foreign origins, anonymous admin access, frontend CSP/frame headers, release-stamp no-store, and denied private/authenticated Worker requests. Real provider credentials and backup/device checks remain operator-only.

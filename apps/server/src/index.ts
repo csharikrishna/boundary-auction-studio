@@ -14,7 +14,7 @@ import { DataRepository } from "./data/repository.js";
 import { registerImageRoutes } from "./http/imageRoutes.js";
 import { registerRoomRoutes } from "./http/roomRoutes.js";
 import { getErrorMessage, safeBodyParserError } from "./http/utils.js";
-import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
+import { assertProductionConfiguration, buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
 import { RoomAuditQueue } from "./infra/auditQueue.js";
 import { ResourceMonitor } from "./infra/resourceMonitor.js";
@@ -29,7 +29,7 @@ import { registerVoiceGateway } from "./voice/gateway.js";
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
 const env = loadServerEnv();
-if (env.nodeEnv === "production" && !env.importAdminKey) throw new Error("IMPORT_ADMIN_KEY is required in production.");
+assertProductionConfiguration(env);
 const repository = new DataRepository();
 const playerImageManifestPath = fileURLToPath(new URL("../../../data/player-images/index.json", import.meta.url));
 const webPublicRoot = fileURLToPath(new URL("../../../apps/web/public", import.meta.url));
