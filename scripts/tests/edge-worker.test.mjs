@@ -235,3 +235,27 @@ test("image fallback enforces MAX_IMAGE_BYTES on chunked streams without Content
   await Promise.all(pending);
   assert.equal(stored.size, 0);
 });
+
+
+test("HEAD rejects nonpublic origin policy and invalidates stale entries", async t=>{
+  const previous=globalThis.caches;let deletes=0;
+  globalThis.caches={default:{async match(){return undefined},async delete(){deletes++;return true}}};
+  t.after(()=>{if(previous===undefined)delete globalThis.caches;else globalThis.caches=previous});
+  t.mock.method(globalThis,"fetch",async()=>new Response(null,{headers:{"Content-Type":"application/json","Cache-Control":"private","Set-Cookie":"session=private"}}));
+  const r=await worker.fetch(new Request("https://edge.invalid/edge-api/teams",{method:"HEAD"}),{API_ORIGIN:"https://origin.invalid"},{waitUntil(){}});
+  assert.equal(r.status,502);assert.equal(r.headers.get("Cache-Control"),"no-store");assert.equal(deletes,1);
+});
+test("single image ranges remain bounded, never cached, and reject multipart or malformed responses",async t=>{
+  let calls=0, mode="ok";
+  t.mock.method(globalThis,"fetch",async()=>{
+    calls++;
+    const body=mode==="large"?new Uint8Array(2*1024*1024+1):new Uint8Array(4);
+    return new Response(body,{status:206,headers:{"Content-Type":"image/webp","Cache-Control":"public, max-age=60","Content-Range":mode==="bad"?"invalid":"bytes 0-3/20"}});
+  });
+  const url="https://edge.invalid/player-images/player/custom-abcdef1234.webp",env={API_ORIGIN:"https://origin.invalid"},ctx={waitUntil(){}};
+  const get=range=>worker.fetch(new Request(url,{headers:{Range:range}}),env,ctx);
+  assert.equal((await get("bytes=0-3,5-7")).status,416);assert.equal(calls,0);
+  const valid=await get("bytes=0-3");assert.equal(valid.status,206);assert.equal(valid.headers.get("Cache-Control"),"no-store");assert.equal((await valid.arrayBuffer()).byteLength,4);
+  mode="bad";assert.equal((await get("bytes=0-3")).status,502);
+  mode="large";assert.equal((await get("bytes=0-")).status,502);
+});

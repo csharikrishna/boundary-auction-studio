@@ -99,7 +99,7 @@ export function createSupabaseStore(supabaseUrl: string, serviceKey: string): Su
       try {
         // Logical outgoing request body bytes, including retries (not exact wire billing).
         if (typeof init.body === "string") outboundBodyBytes += Buffer.byteLength(init.body);
-        const response = await fetch(url, { ...init, signal: AbortSignal.timeout(3500) });
+        const response = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(3500) });
         if (response.ok) { lastSuccessAt = new Date().toISOString(); return response; }
         await response.body?.cancel();
         error = new Error("Supabase HTTP " + response.status);

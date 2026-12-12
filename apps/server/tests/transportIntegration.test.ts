@@ -12,6 +12,7 @@ import { registerSocketGateway } from "../src/ws/socketGateway.js";
 import { createCacheClient } from "../src/infra/redisCache.js";
 import { createSupabaseStore } from "../src/infra/supabaseStore.js";
 import type { ServerEnv } from "../src/infra/env.js";
+import { issueRoomAccessToken } from "../src/infra/participantSession.js";
 
 test("REST-issued credentials authenticate socket commands, reject cross-room actions and keep multiple tabs connected", {timeout:15000}, async t => {
   const repository = new DataRepository();
@@ -89,4 +90,16 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   assert.equal(engine.getState("ROOM-A").participants?.[0].connected,false);
   assert.equal(engine.getState("ROOM-B").status,"waiting");
   assert.equal((await second.timeout(2000).emitWithAck("room:start",{roomId:"ROOM-B"})).ok,false);
+  t.mock.timers.enable({apis:["Date"],now:Date.now()});
+  const spectator=connect(base,{transports:["websocket"],forceNew:true,reconnection:false});clients.push(spectator);
+  await new Promise<void>((resolve,reject)=>{spectator.once("connect",resolve);spectator.once("connect_error",reject);});
+  const access=issueRoomAccessToken("ROOM-PRIVATE",60);
+  const join=await spectator.timeout(2000).emitWithAck("room:join",{roomId:"ROOM-PRIVATE",roomAccessToken:access});
+  assert.equal(join.ok,true);
+  assert.equal((await spectator.timeout(2000).emitWithAck("room:resync",{})).ok,true);
+  t.mock.timers.tick(61_000);
+  const lost=new Promise<void>(resolve=>spectator.once("disconnect",()=>resolve()));
+  spectator.emit("room:resync",{});
+  await lost;
+  assert.equal(spectator.connected,false);
 });

@@ -5,7 +5,7 @@ import type { AuctionEngine } from "../auction/engine.js";
 import { getErrorMessage } from "../http/utils.js";
 import {listSchema,updatePriceSchema,cancelSchema,buySchema,offerSchema,respondSchema,swapProposeSchema,swapRespondSchema} from "../auction/trading/schemas.js";
 
-type SocketAck = (res: { ok: boolean; error?: string; roomId?: string; version?: number; viewerSeatId?: string | null; disbanded?: boolean }) => void;
+type SocketAck = (res: { ok: boolean; error?: string; requiresPasscode?: boolean; roomId?: string; version?: number; viewerSeatId?: string | null; disbanded?: boolean }) => void;
 
 export function registerSocketGateway(
   io: Server,
@@ -116,6 +116,27 @@ export function registerSocketGateway(
     let boundRoomId = "";
     let boundParticipantId = "";
     let boundTokenId = "";
+    let boundRoomAccessToken = "";
+    let accessExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopAccessExpiry = () => { if (accessExpiryTimer) clearTimeout(accessExpiryTimer); accessExpiryTimer = null; };
+    const expireSpectator = () => {
+      socket.emit("room:error", { message: "Room access expired. Enter the passcode again.", requiresPasscode: true });
+      socket.disconnect(true);
+    };
+    const armAccessExpiry = () => {
+      stopAccessExpiry();
+      const room = boundRoomId, token = boundRoomAccessToken;
+      if (!token || boundParticipantId) return;
+      const expiry = /^r2\.(\d{9,12})\./.exec(token);
+      if (!expiry) return; // Legacy r1 retains its existing non-expiring semantics.
+      const remaining = Number(expiry[1]) * 1000 - Date.now();
+      if (remaining <= 0) { expireSpectator(); return; }
+      accessExpiryTimer = setTimeout(() => {
+        if (boundRoomId !== room || boundRoomAccessToken !== token || boundParticipantId) return;
+        if (!verifyRoomAccessToken(room, token)) expireSpectator(); else armAccessExpiry();
+      }, Math.min(remaining, 2_147_483_647));
+      accessExpiryTimer.unref?.();
+    };
     let joinGeneration = 0;
     let presenceHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
     const stopPresenceHeartbeat = () => {
@@ -172,6 +193,8 @@ export function registerSocketGateway(
     };
     const detach = () => {
       stopPresenceHeartbeat();
+      stopAccessExpiry();
+      boundRoomAccessToken = "";
       untrackToken();
       if (!boundRoomId) return;
       if (boundParticipantId) {
@@ -227,8 +250,8 @@ export function registerSocketGateway(
         }
         if (engine.hasRoom(roomId) && engine.isPrivateRoom(roomId) && !participantId && !verifyRoomAccessToken(roomId, payload?.roomAccessToken)) {
           const msg = "This room is private. Enter the room passcode first.";
-          socket.emit("room:error", { message: msg });
-          ack?.({ ok: false, error: msg });
+          socket.emit("room:error", { message: msg, requiresPasscode: true });
+          ack?.({ ok: false, error: msg, requiresPasscode: true });
           return;
         }
         if (generation !== joinGeneration || !socket.connected) return;
@@ -237,6 +260,8 @@ export function registerSocketGateway(
         if (boundRoomId !== roomId || boundParticipantId !== participantId) detach();
         boundRoomId = roomId;
         boundParticipantId = participantId;
+        stopAccessExpiry();
+        boundRoomAccessToken = !participantId && engine.isPrivateRoom(roomId) && typeof payload?.roomAccessToken === "string" ? payload.roomAccessToken : "";
         if (participantId) {
           boundTokenId = getParticipantTokenId(participantId);
           const set = socketsByTokenId.get(boundTokenId) || new Set<Socket>();
@@ -275,7 +300,10 @@ export function registerSocketGateway(
           }, 20_000);
           presenceHeartbeatTimer.unref?.();
         } else {
+          if (engine.isPrivateRoom(roomId) && !verifyRoomAccessToken(roomId, boundRoomAccessToken)) { expireSpectator(); return; }
           trackSpectator(roomId, socket.id);
+          armAccessExpiry();
+          if (!socket.connected) return;
         }
         const fullState = { ...engine.getState(roomId, participantId || undefined), spectatorCount: spectators.get(roomId)?.size || 0 };
         socket.emit("room:state", fullState);
@@ -306,15 +334,20 @@ export function registerSocketGateway(
             throw new Error("Session expired.");
           }
           if (pid && (!engine.hasParticipant(room,pid) || (coordinator && await coordinator.isTokenRevoked(pid)))) throw new Error("Session revoked.");
+          if (!pid && engine.isPrivateRoom(room) && !verifyRoomAccessToken(room, boundRoomAccessToken)) throw new Error("Room access expired.");
           if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) throw new Error("Socket binding changed.");
         };
         const read = () => ({ ...engine.getState(room, pid || undefined), spectatorCount: spectators.get(room)?.size || 0 });
         const state = coordinator ? await coordinator.withRoomRead(room, read, authorize) : (await authorize(), read());
         if (!socket.connected || generation !== joinGeneration || boundRoomId !== room || boundParticipantId !== pid) return;
+        if (!pid && engine.isPrivateRoom(room) && !verifyRoomAccessToken(room, boundRoomAccessToken)) { expireSpectator(); return; }
         socket.emit("room:state", state);
         ack?.({ ok: true, roomId: state.roomId, version: state.version, viewerSeatId: state.viewerSeatId ?? null });
       } catch (error) {
-        ack?.({ ok: false, error: getErrorMessage(error) });
+        if (socket.connected && generation === joinGeneration && boundRoomId === room && !pid && engine.hasRoom(room) && engine.isPrivateRoom(room) && !verifyRoomAccessToken(room, boundRoomAccessToken)) {
+          ack?.({ ok: false, error: "Room access expired.", requiresPasscode: true });
+          expireSpectator();
+        } else ack?.({ ok: false, error: getErrorMessage(error) });
       } finally {
         resyncInFlight = false;
       }

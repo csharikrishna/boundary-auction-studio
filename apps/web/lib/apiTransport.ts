@@ -136,6 +136,8 @@ async function executeRequest<T>(
         ...init,
         headers,
         cache: "no-store",
+        // Custom credential headers must never follow an origin redirect.
+        redirect: "error",
         signal: deadline.signal,
       });
       if (response.status === 304 && cached) {
@@ -203,7 +205,7 @@ export async function edgeRequest<T>(path: string, signal?: AbortSignal): Promis
     const deadline = requestDeadline(1800, signal);
     try {
       const response = await fetch(`${cdnUrl}${path.replace(/^\/api/, "/edge-api")}`, {
-        headers: { Accept: "application/json" }, credentials: "omit",
+        headers: { Accept: "application/json" }, credentials: "omit", redirect: "error",
         signal: deadline.signal,
       });
       if (response.ok && /^application\/json(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return await response.json() as T;
