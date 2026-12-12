@@ -121,17 +121,17 @@ async function fetchPublic(url, origin, rule, cache, key, head = false) {
       "Content-Type": r.headers.get("Content-Type") || "application/json",
       "X-Robots-Tag": "noindex, nofollow",
     });
+    if (!cacheable(r)) {
+      void r.body?.cancel().catch(() => {});
+      try { await cache?.delete(key); } catch {}
+      return fail("Origin response is not explicitly public", 502);
+    }
     if (head) {
       void r.body?.cancel().catch(() => {});
       return new Response(null, {
         status: r.status,
         headers: { ...Object.fromEntries(headers), "Cache-Control": "no-store" },
       });
-    }
-    if (!cacheable(r)) {
-      await r.body?.cancel();
-      try { await cache?.delete(key); } catch {}
-      return fail("Origin response is not explicitly public", 502);
     }
     const declaredLength = Number(r.headers.get("Content-Length") || 0);
     if (declaredLength > MAX_JSON_BYTES) {
@@ -206,7 +206,7 @@ async function publicRead(request, url, env, ctx, rule, cache) {
     return exposed(stored, "STALE", head, true);
   }
   const result = head
-    ? await fetchPublic(url, origin, rule, null, key, true)
+    ? await fetchPublic(url, origin, rule, cache, key, true)
     : await fetchPublic(url, origin, rule, cache, key);
   return exposed(result, result.headers.has("X-Boundary-Fresh-Until") ? "MISS" : "BYPASS", head);
 }
@@ -218,6 +218,8 @@ async function imageRead(request, url, env, ctx, cache) {
   const key = keyFor(url, origin);
   const head = request.method === "HEAD";
   const range = request.headers.get("Range");
+  // Only single byte ranges are supported; do not amplify multipart requests.
+  if (range !== null && !/^bytes=(?:\d{1,15}-\d{0,15}|-\d{1,15})$/.test(range)) return fail("Invalid image range", 416);
   if (!range) {
     try {
       const hit = await cache?.match(key);
@@ -286,7 +288,11 @@ async function imageRead(request, url, env, ctx, cache) {
     h.set("X-Boundary-Fresh-Until", String(Date.now() + sharedTtl * 1000));
     h.set("X-Boundary-Browser-Fresh-Until", String(Date.now() + browserTtl * 1000));
     let body = head ? null : r.body;
-    if (!head && !range && r.status === 200) {
+    if (r.status !== 200 && !(range && r.status === 206)) {
+      void r.body?.cancel().catch(() => {});
+      return fail("Invalid image status", 502);
+    }
+    if (!head) {
       const bytes = await readBounded(r, MAX_IMAGE_BYTES);
       if (!bytes) {
         try { await cache?.delete(key); } catch {}
@@ -294,6 +300,18 @@ async function imageRead(request, url, env, ctx, cache) {
       }
       body = bytes;
       h.set("Content-Length", String(bytes.byteLength));
+      h.delete("Content-Encoding");
+      if (r.status === 206) {
+        const part = /^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(r.headers.get("Content-Range") || "");
+        if (!part || !Number.isSafeInteger(Number(part[1])) || !Number.isSafeInteger(Number(part[2])) || Number(part[2]) - Number(part[1]) + 1 !== bytes.byteLength) return fail("Invalid partial image", 502);
+      }
+    }
+    // Never allow an intermediate shared cache to store a partial response.
+    if (range) {
+      h.set("Cache-Control", "no-store");
+      h.set("CDN-Cache-Control", "no-store");
+      h.delete("X-Boundary-Fresh-Until");
+      h.delete("X-Boundary-Browser-Fresh-Until");
     }
     const out = new Response(body, { status: r.status, headers: h });
     if (cache && !head && !range && r.status === 200 && sharedTtl > 0) {

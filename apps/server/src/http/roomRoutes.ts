@@ -247,7 +247,12 @@ export function registerRoomRoutes(
         const joined = await tryJoinRoom(candidate.roomId);
         res.setHeader("Cache-Control", "no-store");
         return res.json(joined);
-      } catch { /* A seat may fill or disband between discovery and join. Try the next room. */ }
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        // Only definite pre-commit rejections permit another admission attempt.
+        if (code === "ROOM_FULL" || code === "ROOM_DISBANDED" || code === "ROOM_UNAVAILABLE") continue;
+        return res.status(503).json({ error: "Room admission could not be confirmed. Check your existing seat before retrying.", code: "ADMISSION_UNCERTAIN" });
+      }
     }
 
     // No suitable open room found: create a new open matchmaking room with quick-play defaults.
@@ -571,7 +576,7 @@ export function registerRoomRoutes(
       }
     }
 
-    let roomId = parsed.data.roomId || generateRoomCode();
+    let roomId = parsed.data.roomId?.toUpperCase() || generateRoomCode();
     for (let attempt = 0; attempt < 5 && !parsed.data.roomId; attempt += 1) {
       if (!engine.hasRoom(roomId)) break;
       roomId = generateRoomCode();
@@ -609,14 +614,15 @@ export function registerRoomRoutes(
       const isOpenMatchmaking = Boolean(parsed.data.isOpenMatchmaking ?? parsed.data.openRoom) && !parsed.data.isPrivate && !isTestRoom;
       if (engine.hasRoom(roomId)) return res.status(409).json({ error: "That room ID is already in use." });
       if (engine.getRoomCount() >= MAX_ACTIVE_ROOMS) return res.status(503).json({ error: "Server room capacity reached. Please try again shortly." });
-      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? await hashRoomPasscodeAsync(roomId, parsed.data.roomPasscode) : undefined;
-      const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       if (supabase.enabled && !isTestRoom) {
         if (!supabase.reserveRoomCode) throw new Error("Room reservation unavailable.");
         let reserved=false;
         for(let i=0;i<5;i++){if(await supabase.reserveRoomCode(roomId.trim().toUpperCase())){reserved=true;break;} if(parsed.data.roomId)break; roomId=generateRoomCode();}
         if(!reserved) return res.status(409).json({error:"Room code already reserved. Choose another."});
       }
+      // Reservation can replace a generated code; bind all credentials to the final ID.
+      const passcodeHash = parsed.data.isPrivate && parsed.data.roomPasscode ? await hashRoomPasscodeAsync(roomId, parsed.data.roomPasscode) : undefined;
+      const roomAccessToken = parsed.data.isPrivate ? issueRoomAccessToken(roomId) : undefined;
       const out = await runMutate(
         roomId,
         () => {

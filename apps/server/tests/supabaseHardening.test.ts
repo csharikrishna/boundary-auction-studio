@@ -195,3 +195,16 @@ test("Supabase migrations enforce RLS, deny_client_access, SECURITY INVOKER, sea
   }
   assert.match(m010, /select\s+expired_at\s+into\s+tombstone\s+from\s+public\.auction_room_codes\s+where\s+room_id=new\.room_id\s+for\s+share/i);
 });
+
+
+test("Supabase refuses redirects without forwarding service-role headers", async t => {
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    calls++;
+    assert.equal(init?.redirect,"manual");
+    return new Response(null,{status:307,headers:{Location:"https://other.invalid/"}});
+  });
+  const store=createSupabaseStore("https://test.invalid","service-key");
+  await assert.rejects(()=>store.reserveRoomCode!("ROOM01"),/Supabase HTTP 307/);
+  assert.equal(calls,1);
+});

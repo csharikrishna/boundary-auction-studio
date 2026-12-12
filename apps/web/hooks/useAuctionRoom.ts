@@ -192,10 +192,11 @@ export function useAuctionRoom(roomId: string) {
   }, [normalizedRoomId]);
 
   const handleRoomAccessLost = useCallback(() => {
+    try { window.sessionStorage.removeItem(`boundary-access-${normalizedRoomId}`); } catch {}
     setRoom(null);
     setViewerSeatId("");
     setRequiresPasscode(true);
-  }, [setRoom]);
+  }, [normalizedRoomId, setRoom]);
 
   const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,

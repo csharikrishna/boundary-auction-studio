@@ -61,6 +61,7 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$f"
           done
           psql -v ON_ERROR_STOP=1 -f scripts/tests/archive-retention.sql
+          psql -v ON_ERROR_STOP=1 -f scripts/tests/production-db-privileges.sql
   exports:
     runs-on: ubuntu-latest
     steps:

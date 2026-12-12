@@ -27,3 +27,10 @@ Deploy only from verified main with the existing Free account. Review the Worker
 
 Official references: [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/), [static asset billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
 <!-- boundary-docs:end -->
+
+### Transport security follow-up
+Credential-bearing browser API requests refuse redirects, as do server-side Supabase requests (manual response handling rejects 3xx before any second request). Edge JSON HEAD misses must satisfy the same public-response policy as GET; single image ranges retain the 2 MiB actual streamed-byte bound, reject malformed partial responses and are always no-store. Asset-first static routing remains unchanged. Private spectator WebSocket bindings revalidate room access on resync and disconnect at signed r2 expiry; the frontend clears expired access and returns to passcode entry. Legacy non-expiring r1 compatibility remains; deployment secret rotation is a separate owner-controlled operation.
+
+The API error handler classifies malformed or oversized JSON without logging submitted request bodies or upstream exception payloads. PostgreSQL release integration now checks effective RLS flags, client table privileges, deny policies and server-only RPC privileges in the database catalog after all supported migration histories, without changing any migration or production database.
+
+Follow-up: legacy non-expiring r1 spectator access is now rejected. Existing managers retain their separately scoped participant credentials. Re-entering the passcode is the migration path for old spectator grants.
