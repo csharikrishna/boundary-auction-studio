@@ -33,7 +33,7 @@ export async function fetchArchiveFile(id:string,format:"pdf"|"xlsx"):Promise<Bl
   if(pid)headers["x-participant-id"]=pid;if(access)headers["x-room-access"]=access;
   const deadline=requestDeadline(20000);
   try{
-    const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",signal:deadline.signal});
+    const response=await fetch(resolveApiUrl()+`/api/rooms/${encodeURIComponent(key)}/archive/exports/${format}`,{headers,cache:"no-store",redirect:"error",signal:deadline.signal});
     if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||"Export failed.");}
     const blob=await response.blob();
     if(blob.size>10*1024*1024)throw new Error("Export exceeds size limit.");

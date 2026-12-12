@@ -128,7 +128,7 @@ export function registerSocketGateway(
       const room = boundRoomId, token = boundRoomAccessToken;
       if (!token || boundParticipantId) return;
       const expiry = /^r2\.(\d{9,12})\./.exec(token);
-      if (!expiry) return; // Legacy r1 retains its existing non-expiring semantics.
+      if (!expiry) { expireSpectator(); return; }
       const remaining = Number(expiry[1]) * 1000 - Date.now();
       if (remaining <= 0) { expireSpectator(); return; }
       accessExpiryTimer = setTimeout(() => {

@@ -79,9 +79,8 @@ export function verifyRoomAccessToken(roomId: string, raw: unknown): boolean {
     if (!Number.isSafeInteger(expSec) || expSec <= Math.floor(Date.now() / 1000)) return false;
     return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(signature("access2", roomId, `${expRaw}:${nonce}`), "hex"));
   }
-  if (!/^r1\.[a-f0-9]{32}\.[a-f0-9]{32}$/.test(raw)) return false;
-  const [, nonce, sig] = raw.split(".");
-  return timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(signature("access", roomId, nonce), "hex"));
+  // Old spectator grants have no expiry. Re-enter the passcode to obtain r2.
+  return false;
 }
 
 /** Bound libuv admission globally; avoid blocking the auction event loop or growing an unbounded queue. */

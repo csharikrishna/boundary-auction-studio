@@ -385,3 +385,23 @@ test("A failed durable disband keeps the room available for retry", async (t) =>
   assert.equal(engine.hasRoom("DBFAIL1"), true);
   assert.equal(await cache.isRoomDisbanded?.("DBFAIL1"), false);
 });
+
+
+test("automatic matchmaking stops after uncertain admission instead of claiming another seat", {timeout:15000}, async t=>{
+  const {post,engine,coordinator}=await createTestHarness(t);
+  for(const roomId of ["UNCERT1","UNCERT2"]) {
+    assert.equal((await post("/api/rooms",{roomId,isOpenMatchmaking:true,creator:{managerName:"Host",teamCode:"CSK"}})).status,201);
+  }
+  const original=coordinator.withRoomMutation.bind(coordinator);
+  let attempts=0;
+  t.mock.method(coordinator,"withRoomMutation",async (...args: Parameters<typeof original>)=>{
+    attempts++;
+    await original(...args);
+    throw new Error("Simulated lost storage acknowledgement");
+  });
+  const result=await post("/api/open-rooms/autojoin",{managerName:"Uncertain"});
+  assert.equal(result.status,503);
+  assert.equal((await result.json()).code,"ADMISSION_UNCERTAIN");
+  assert.equal(attempts,1);
+  assert.equal(["UNCERT1","UNCERT2"].reduce((n,id)=>n+(engine.getState(id).participants?.length||0),0),3);
+});
