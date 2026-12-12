@@ -120,6 +120,8 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
   const disbandInSec = room.disbandAt ? Math.max(0, Math.ceil((room.disbandAt - serverNow) / 1000)) : null;
 
   const lifecycleNotices: Array<{ kind: "warning" | "paused" | "info"; text: string }> = [];
+  if (!ctrl.online) lifecycleNotices.push({ kind: "warning", text: "Offline — last known room state. Live bids and trades need a connection. Reconnect to refresh." });
+  else if (!connected) lifecycleNotices.push({ kind: "info", text: "Connecting or refreshing room — the server remains authoritative." });
   if (room.status !== "complete" && room.status !== "waiting") {
     if (room.paused) {
       if (room.pausedReason === "inactivity") {

@@ -17,6 +17,7 @@ import { playInteractionHaptic } from "../lib/interactionFeedback";
 import { useAuctionSocket } from "./useAuctionSocket";
 import { usePlayerPool } from "./usePlayerPool";
 import { takeCreatedRoom } from "../lib/roomBootstrap";
+import { forgetResumeRoom, isBrowserOffline, parseStoredParticipant, rememberResumeRoom, roomRecoveryDelay } from "../lib/roomRecovery";
 
 export function useAuctionRoom(roomId: string) {
   const normalizedRoomId = roomId.trim().toUpperCase();
@@ -33,6 +34,8 @@ export function useAuctionRoom(roomId: string) {
     setRenderedRoom(next);
   }, []);
   const [loading, setLoading] = useState(true);
+  const [online, setOnline] = useState(true);
+  const initialRetry = useRef(0);
   const [notFound, setNotFound] = useState(false);
   const [disbandedReason, setDisbandedReason] = useState("");
   const [storageUnavailable, setStorageUnavailable] = useState(false);
@@ -104,12 +107,7 @@ export function useAuctionRoom(roomId: string) {
     if (savedName) setJoinName(savedName);
 
     const pidKey = `boundary-pid-${normalizedRoomId}`;
-    const parseStoredPid = (raw: string | null) => {
-      if (!raw || !/^p[12]\./.test(raw)) return "";
-      const m = raw.match(/^p2\.(\d{9,12})\./);
-      if (m && Number(m[1]) <= Math.floor(Date.now() / 1000)) return "";
-      return raw;
-    };
+    const parseStoredPid = parseStoredParticipant;
     const rawPid = window.localStorage.getItem(pidKey);
     const validFormat = parseStoredPid(rawPid);
     if (rawPid && !validFormat) window.localStorage.removeItem(pidKey);
@@ -164,7 +162,11 @@ export function useAuctionRoom(roomId: string) {
     setDisbandedReason("");
     setStorageUnavailable(false);
     setLoadError("");
-    if (state.viewerSeatId) setViewerSeatId(state.viewerSeatId);
+    setViewerSeatId(previous => {
+      const candidate = state.viewerSeatId || previous;
+      return candidate && state.participants?.some(p => p.id === candidate) ? candidate : "";
+    });
+    initialRetry.current = 0;
     setRoom(state);
     if (state.serverNow) setClockOffsetMs(state.serverNow - Date.now());
     if (state.status === "complete") {
@@ -191,7 +193,14 @@ export function useAuctionRoom(roomId: string) {
 
   const handleRoomDisbanded = useCallback((reason: string) => {
     setDisbandedReason(reason || "This open room was disbanded.");
-  }, []);
+    try { forgetResumeRoom(window.localStorage, normalizedRoomId); } catch {}
+  }, [normalizedRoomId]);
+
+  const handleRoomAccessLost = useCallback(() => {
+    setRoom(null);
+    setViewerSeatId("");
+    setRequiresPasscode(true);
+  }, [setRoom]);
 
   const { connected, busy, setBusy, emitWsOrRest, sendChatWsOrRest, emitRoomJoin } = useAuctionSocket({
     normalizedRoomId,
@@ -201,6 +210,7 @@ export function useAuctionRoom(roomId: string) {
     onViewerSeatId: setViewerSeatId,
     onSessionRevoked: handleSessionRevoked,
     onRoomDisbanded: handleRoomDisbanded,
+    onRoomAccessLost: handleRoomAccessLost,
     setRoom,
     getRoomState,
     showToast,
@@ -223,11 +233,12 @@ export function useAuctionRoom(roomId: string) {
     } catch (err) {
       if (sequence !== loadSequence.current) return;
       if (err instanceof ApiError && err.requiresPasscode) {
-        setRequiresPasscode(true);
+        handleRoomAccessLost();
       } else if (err instanceof ApiError && (err.status === 410 || err.disbanded)) {
-        setDisbandedReason(err.message || "This open room was disbanded.");
+        handleRoomDisbanded(err.message);
       } else if (err instanceof ApiError && err.status === 404) {
         setNotFound(true);
+        try { forgetResumeRoom(window.localStorage, normalizedRoomId); } catch {}
       } else if (err instanceof ApiError && err.status === 503) {
         setStorageUnavailable(true);
         setLoadError(err.message || "Room storage is temporarily unavailable. Your seat is safe — please retry in a moment.");
@@ -237,7 +248,29 @@ export function useAuctionRoom(roomId: string) {
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [normalizedRoomId, applyRoomState]);
+  }, [normalizedRoomId, applyRoomState, handleRoomAccessLost, handleRoomDisbanded]);
+
+  useEffect(() => {
+    const update = () => setOnline(!isBrowserOffline());
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
+
+  useEffect(() => {
+    if (!online || loading || room || !loadError || notFound || requiresPasscode || disbandedReason) return;
+    const timer = window.setTimeout(() => { if (!isBrowserOffline()) void fetchRoomSnapshot(); }, roomRecoveryDelay(initialRetry.current++));
+    return () => window.clearTimeout(timer);
+  }, [online, loading, room, loadError, notFound, requiresPasscode, disbandedReason, fetchRoomSnapshot]);
+
+  useEffect(() => {
+    if (identityReadyRoom !== normalizedRoomId) return;
+    try {
+      if (disbandedReason || room?.status === "complete" || !participantId) forgetResumeRoom(window.localStorage, normalizedRoomId);
+      else if (room?.roomId === normalizedRoomId && viewerSeatId && room.participants?.some(p => p.id === viewerSeatId)) rememberResumeRoom(window.localStorage, normalizedRoomId);
+    } catch {}
+  }, [identityReadyRoom, normalizedRoomId, participantId, viewerSeatId, room?.roomId, room?.status, room?.participants, disbandedReason]);
 
   useEffect(() => {
     // A successful create already returned the authorized snapshot. Render it
@@ -254,7 +287,7 @@ export function useAuctionRoom(roomId: string) {
   }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot]);
 
   useEffect(() => {
-    if (connected || !room || room.status === "complete" || disbandedReason) return;
+    if (!online || connected || !room || room.status === "complete" || disbandedReason || requiresPasscode) return;
     let stopped = false;
     let running = false;
     let failures = 0;
@@ -268,7 +301,7 @@ export function useAuctionRoom(roomId: string) {
       timer = window.setTimeout(poll, delay);
     };
     const poll = async () => {
-      if (stopped || running) return;
+      if (stopped || running || isBrowserOffline()) return;
       running = true;
       try {
         const state = await api.room(normalizedRoomId);
@@ -276,10 +309,12 @@ export function useAuctionRoom(roomId: string) {
         failures = 0;
       } catch (err) {
         if (!stopped && err instanceof ApiError && (err.status === 410 || err.disbanded)) {
-          setDisbandedReason(err.message || "This open room was disbanded.");
+          handleRoomDisbanded(err.message);
           stopped = true;
           return;
         }
+        if (!stopped && err instanceof ApiError && err.requiresPasscode) { handleRoomAccessLost(); stopped = true; return; }
+        if (!stopped && err instanceof ApiError && err.revoked) { handleSessionRevoked(err.message); stopped = true; return; }
         failures++;
       } finally {
         running = false;
@@ -294,7 +329,7 @@ export function useAuctionRoom(roomId: string) {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [connected, normalizedRoomId, Boolean(room), room?.status, disbandedReason, applyRoomState, getRoomState]);
+  }, [online, connected, normalizedRoomId, Boolean(room), room?.status, disbandedReason, requiresPasscode, applyRoomState, getRoomState, handleRoomAccessLost, handleRoomDisbanded, handleSessionRevoked]);
 
   const setDesktopSection = useCallback(
     (section: DesktopSection) => {
@@ -661,7 +696,7 @@ export function useAuctionRoom(roomId: string) {
   );
 
   return {
-    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, disbandedReason, storageUnavailable, loadError, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected,
+    normalizedRoomId, theme, setTheme, muted, setMuted, room, loading, notFound, disbandedReason, storageUnavailable, loadError, requiresPasscode, passcodeInput, setPasscodeInput, unlockBusy, unlockError, handleUnlockRoom, connected, online,
     clockOffsetMs, participantId, joinName, setJoinName, joinTeam, setJoinTeam, joinBusy,
     newTeamCode, setNewTeamCode, newTeamName, setNewTeamName, newTeamColor, setNewTeamColor,
     busy, setBusy, applyRoomState, activeTab, setActiveTab, desktopSection, setDesktopSection,

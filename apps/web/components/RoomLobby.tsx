@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { rememberCreatedRoom } from "../lib/roomBootstrap";
+import { getResumeRoom, RESUME_ROOM_KEY } from "../lib/roomRecovery";
 import { EXPANSION_TEAM_PRESETS, IPL_TEAMS } from "../lib/teams";
 import type { CustomTeamConfig } from "../lib/types";
 import { AppleScrollWheel, InteractiveStepper } from "./ScrollWheelPicker";
@@ -69,6 +70,7 @@ export default function RoomLobby() {
   const [customRoomId, setCustomRoomId] = useState("");
   const [webhookUrl, setWebhookUrl] = useState("");
   const [joinCode, setJoinCode] = useState("");
+  const [resumeRoom, setResumeRoom] = useState("");
   const [busy, setBusy] = useState(false);
   const creatingRef = useRef(false);
   const [error, setError] = useState("");
@@ -81,6 +83,15 @@ export default function RoomLobby() {
     const savedName = window.localStorage.getItem("boundary-manager-name");
     if (savedName) setManagerName(savedName);
     themeReadyRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => { try { setResumeRoom(getResumeRoom(window.localStorage)); } catch { setResumeRoom(""); } };
+    const changed = (event: StorageEvent) => { if (event.key === null || event.key === RESUME_ROOM_KEY || event.key?.startsWith("boundary-pid-")) refresh(); };
+    refresh();
+    window.addEventListener("storage", changed);
+    window.addEventListener("pageshow", refresh);
+    return () => { window.removeEventListener("storage", changed); window.removeEventListener("pageshow", refresh); };
   }, []);
 
   useEffect(() => {
@@ -694,7 +705,11 @@ export default function RoomLobby() {
                     <ArrowRight size={14} />
                   </button>
                 </div>
-                <div className="join-card-links">
+                {resumeRoom && <Link href={`/room/${resumeRoom}`} className="join-open-rooms-cta" prefetch={false}>
+                   <span className="join-open-copy"><strong>Resume your auction</strong><small>Room {resumeRoom} · verify your seat online</small></span>
+                   <ArrowRight size={16} className="join-open-arrow" />
+                 </Link>}
+                 <div className="join-card-links">
                   <Link href="/archive" className="join-link-btn">My auctions</Link>
                   <button type="button" className="join-link-btn" onClick={handlePasteRoomLink}>
                     <Link2 size={12} />

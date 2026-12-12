@@ -1,4 +1,5 @@
 import { resolveApiUrl, resolveCdnUrl } from "./apiUrls";
+import { isBrowserOffline } from "./roomRecovery";
 
 export class ApiError extends Error {
   status: number;
@@ -94,6 +95,7 @@ function captureRequestHeaders(path: string, init?: RequestInit): Headers {
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (isBrowserOffline()) throw new ApiError("You are offline. Reconnect before continuing.", 0);
   const method = (init?.method || "GET").toUpperCase();
   const origin = resolveApiUrl();
   const headers = captureRequestHeaders(path, init);
@@ -190,6 +192,7 @@ export function isPublicEdgePath(path: string): boolean {
 }
 
 export async function edgeRequest<T>(path: string, signal?: AbortSignal): Promise<T> {
+  if (isBrowserOffline()) throw new ApiError("You are offline. Reconnect before continuing.", 0);
   const cdnUrl = resolveCdnUrl();
   const family = edgeFamily(path);
   if (!cdnUrl || !isPublicEdgePath(path) || Date.now() < edgeCooldownUntil || Date.now() < (routeCooldowns.get(family) ?? 0)) {
