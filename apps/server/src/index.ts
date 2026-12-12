@@ -23,6 +23,7 @@ import { createSupabaseStore } from "./infra/supabaseStore.js";
 import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifestIfChanged, type CompactPlayerImage } from "./media/imageManifest.js";
 
 import { registerSocketGateway } from "./ws/socketGateway.js";
+import { socketCompressionOptions } from "./ws/socketCompression.js";
 import { registerVoiceGateway } from "./voice/gateway.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
@@ -350,7 +351,7 @@ io = new Server(httpServer, {
     if (typeof corsOrigin === "function") corsOrigin(origin, (error, allowed) => callback(error?.message ?? null, Boolean(allowed)));
     else callback(null, true);
   },
-  perMessageDeflate: { threshold: 2048, serverNoContextTakeover: true, clientNoContextTakeover: true, concurrencyLimit: 4 },
+  perMessageDeflate: socketCompressionOptions(process.env.WS_COMPRESSION_CONCURRENCY),
   httpCompression: { threshold: 2048 },
   pingInterval: 25000,
   pingTimeout: 20000,

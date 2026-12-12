@@ -16,6 +16,7 @@ import { createCacheClient } from "../apps/server/src/infra/redisCache.ts";
 import { RoomCoordinator } from "../apps/server/src/infra/roomCoordinator.ts";
 import { createSupabaseStore } from "../apps/server/src/infra/supabaseStore.ts";
 import { registerSocketGateway } from "../apps/server/src/ws/socketGateway.ts";
+import { socketCompressionOptions } from "../apps/server/src/ws/socketCompression.ts";
 
 const { values } = parseArgs({options:{rooms:{type:"string",default:"5"},participants:{type:"string",default:"6"},bids:{type:"string",default:"12"},seed:{type:"string",default:"0"},server:{type:"boolean",default:false}}});
 function bounded(value,min,max,label) {
@@ -72,6 +73,7 @@ const profile=process.env.LAB_COMPRESSION||"default";
 const profiles={default:{threshold:2048,serverNoContextTakeover:true,clientNoContextTakeover:true,concurrencyLimit:4},fast:{threshold:2048,serverNoContextTakeover:true,clientNoContextTakeover:true,concurrencyLimit:4,zlibDeflateOptions:{level:1}},threshold:{threshold:8192,serverNoContextTakeover:true,clientNoContextTakeover:true,concurrencyLimit:4},off:false};
 for(const threshold of [3072,4096,5120,6144,7168]) profiles["t"+threshold]={...profiles.default,threshold};
 for(const concurrencyLimit of [8,16,32]) profiles["q"+concurrencyLimit]={...profiles.default,concurrencyLimit};
+profiles.selected=socketCompressionOptions(process.env.LAB_SELECTED_CONCURRENCY);
 assert.ok(Object.hasOwn(profiles,profile));
 const io = new Server(server, { transports: ["websocket"], perMessageDeflate:profiles[profile],httpCompression:{threshold:2048} });
 // Fixture-only TCP egress accounting, includes WS upgrade and framing, excludes TLS.

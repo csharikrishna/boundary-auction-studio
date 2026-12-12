@@ -22,7 +22,8 @@ const c=["apps/server/src/infra/redisCache.ts","apps/server/src/infra/roomCoordi
 const files=[...ab,...c];
 const variants={baseline:{files:[],compression:"default"},AB:{files:ab,compression:"default"},C:{files:c,compression:"default"},D:{files:[],compression:"fast"},CD:{files:c,compression:"fast"},ABD:{files:ab,compression:"fast"},T:{files:[],compression:"threshold"},off:{files:[],compression:"off"}};
 const sweep={baseline:variants.baseline,t3072:{files:[],compression:"t3072"},t4096:{files:[],compression:"t4096"},t5120:{files:[],compression:"t5120"},t6144:{files:[],compression:"t6144"},t7168:{files:[],compression:"t7168"},q8:{files:[],compression:"q8"},q16:{files:[],compression:"q16"},q32:{files:[],compression:"q32"}};
-const activeVariants=process.env.LAB_SWEEP==="1"?sweep:variants;
+const selected={baseline:variants.baseline,selected:{files:[],compression:"selected"}};
+const activeVariants=process.env.LAB_SELECTED==="1"?selected:process.env.LAB_SWEEP==="1"?sweep:variants;
 const names=Object.keys(activeVariants),median=a=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
 const work={cache:storage,seed,rooms:seed?10:5,participants:seed?10:6};
 let redis,added=false;
@@ -31,15 +32,16 @@ try{
  assert.deepEqual(readFileSync(join(lab,"package-lock.json")),readFileSync(join(root,"package-lock.json")));
  cmd(npm,["ci","--no-audit","--no-fund"],lab,240000);
  copyFileSync(join(root,"scripts/transport-process-load.mjs"),join(lab,"scripts/transport-process-load.mjs"));
+ copyFileSync(join(root,"apps/server/src/ws/socketCompression.ts"),join(lab,"apps/server/src/ws/socketCompression.ts"));
  const original=new Map(files.map(p=>[p,readFileSync(resolve(lab,p))]));
  const optimized=new Map(files.map(p=>[p,cmd("git",["show",experiment+":"+p])]));
  if(storage==="redis")redis=new Redis(url);
- console.log(JSON.stringify({experiment:process.env.LAB_SWEEP==="1"?"compression-sweep":"compression-factorial",base,experimentRef:experiment,head:cmd("git",["rev-parse","HEAD"]).trim(),node:process.version,cpu:cpus()[0]?.model,parallelism:availableParallelism(),rounds,work}));
+ console.log(JSON.stringify({experiment:process.env.LAB_SELECTED==="1"?"selected-compression":process.env.LAB_SWEEP==="1"?"compression-sweep":"compression-factorial",base,experimentRef:experiment,head:cmd("git",["rev-parse","HEAD"]).trim(),node:process.version,cpu:cpus()[0]?.model,parallelism:availableParallelism(),rounds,work}));
  const samples=Object.fromEntries(names.map(n=>[n,[]]));
  async function run(name){
   const v=activeVariants[name];for(const p of files)writeFileSync(resolve(lab,p),(v.files.includes(p)?optimized:original).get(p));
   if(redis)await redis.flushdb();
-  const out=cmd(process.execPath,["--import","tsx","scripts/transport-process-load.mjs","--rooms",String(work.rooms),"--participants",String(work.participants),"--seed",String(work.seed)],lab,90000,{...process.env,LAB_REDIS_URL:redis?url:"",LAB_COMPRESSION:v.compression});
+  const out=cmd(process.execPath,["--import","tsx","scripts/transport-process-load.mjs","--rooms",String(work.rooms),"--participants",String(work.participants),"--seed",String(work.seed)],lab,90000,{...process.env,LAB_REDIS_URL:redis?url:"",LAB_COMPRESSION:v.compression,LAB_SELECTED_CONCURRENCY:storage==="redis"?"32":"4"});
   const line=out.split(/\r?\n/).find(l=>l.startsWith('{"lab":true'));assert.ok(line,out);
   const s=JSON.parse(line);assert.equal(s.bids,work.rooms*12);assert.equal(s.clients,work.rooms*work.participants);return s;
  }
@@ -55,6 +57,19 @@ try{
    return [k,{before,after,changePct:before?100*(after/before-1):null,pairedWins:b.filter((v,i)=>v<a[i]).length}];
   }));
   console.log(JSON.stringify({compressionResult:true,variant:n,work,latencyFailures:samples[n].filter(s=>!s.latencyGatePassed).length,metrics}));
+ }
+ if(process.env.LAB_SELECTED==="1"){
+  // The default stays unchanged. Opt-in must not be described as universally faster.
+  // Report actual violations; correctness/ack counts remain hard failures in the fixture.
+  const base=samples.baseline,head=samples.selected;
+  const regressions=[];
+  for(const [key,relative,absolute] of [["p95",.15,2],["p99",.15,2],["restP95",.15,2],["reconnectP95",.15,10],["wall",.10,10],["serverRss",.10,5],["serverCpuMs",.10,10],["wsBytes",.05,10000]]){
+   const a=median(base.map(s=>s[key])),b=median(head.map(s=>s[key]));
+   if(b>a*(1+relative)&&b-a>absolute)regressions.push({key,before:a,after:b});
+  }
+  const passed=head.every(s=>s.latencyGatePassed)&&!regressions.length;
+  console.log(JSON.stringify({selectedAcceptance:true,work,passed,regressions,latencyFailures:head.filter(s=>!s.latencyGatePassed).length}));
+  // No production enablement on a failing diagnostic. Keep CI reporting measurements rather than masking them.
  }
  // Diagnostic workflow reports all results; a candidate must pass every latency gate
  // in a subsequent exact-head qualification before merge. No threshold is waived.

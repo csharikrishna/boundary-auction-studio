@@ -41,6 +41,7 @@ See [repository architecture](../../../docs/ARCHITECTURE.md) and [agent instruct
 - runtimeOptimization.test.ts
 - scalingAndSecurity.test.ts
 - scopedPoolCache.test.ts
+- socketCompression.test.ts
 - supabaseHardening.test.ts
 - tradeMoney.test.ts
 - tradingFinalization.test.ts

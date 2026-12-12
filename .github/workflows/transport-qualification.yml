@@ -22,7 +22,7 @@ jobs:
     env:
       TEST_REDIS_URL: redis://127.0.0.1:6379/12
       BOUNDARY_DISPOSABLE_REDIS: '1'
-      LAB_SWEEP: '1'
+      LAB_SELECTED: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,5 +32,5 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - name: Sweep intermediate thresholds and compression queue limits
-        run: node scripts/transport-qualification.mjs d8bb7ea1d7eefe1f6f024fa6f74a218372fe32ca bdb9a8fa7aded459c821a31f21e5846a08e4abcc ${{ matrix.storage }} ${{ matrix.seed }} 3
+      - name: Qualify selected opt-in compression settings
+        run: node scripts/transport-qualification.mjs d8bb7ea1d7eefe1f6f024fa6f74a218372fe32ca bdb9a8fa7aded459c821a31f21e5846a08e4abcc ${{ matrix.storage }} ${{ matrix.seed }} 5

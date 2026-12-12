@@ -13,6 +13,7 @@ See [repository architecture](../../../../docs/ARCHITECTURE.md) and [agent instr
 ## Direct module inventory
 
 <!-- module-inventory:begin -->
+- socketCompression.ts
 - socketGateway.ts
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->
