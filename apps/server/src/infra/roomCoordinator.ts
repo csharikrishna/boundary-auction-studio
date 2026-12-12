@@ -351,15 +351,20 @@ export class RoomCoordinator {
 
     try {
       if(this.blockedTradeRooms.has(id))throw new Error("Trade storage outcome is uncertain. Room requires recovery before further mutations.");
-      if (!opts?.skipPreRead && await this.deps.cache.isRoomDisbanded?.(id)) {
+      // Check tombstone, pending barrier and version in a single shared read when supported.
+      const cache = this.deps.cache;
+      const checked = !opts?.skipPreRead && cache.readRoomForMutationChecked
+        ? await cache.readRoomForMutationChecked<PendingRoomAction>(id, this.deps.engine.getRoomVersion(id))
+        : undefined;
+      if (checked?.disbanded || (!checked && !opts?.skipPreRead && await cache.isRoomDisbanded?.(id))) {
         throw new Error("This open room has been disbanded.");
       }
       // Shared recovery barrier: a different node must not overwrite a committed trade
       // if its original worker crashed before advancing the Redis snapshot.
-      const sharedRead = !opts?.skipPreRead && this.deps.cache.readRoomForMutation
-        ? await this.deps.cache.readRoomForMutation<PendingRoomAction>(id, this.deps.engine.getRoomVersion(id))
-        : undefined;
-      const pending = sharedRead ? sharedRead.pending : await this.deps.cache.getPendingTrade?.<PendingRoomAction>(id);
+      const sharedRead = checked ?? (!opts?.skipPreRead && cache.readRoomForMutation
+        ? await cache.readRoomForMutation<PendingRoomAction>(id, this.deps.engine.getRoomVersion(id))
+        : undefined);
+      const pending = sharedRead ? sharedRead.pending : await cache.getPendingTrade?.<PendingRoomAction>(id);
       if (pending) {
         if ("kind" in pending && pending.kind === "disband") {
           if (!this.deps.supabase.disbandRoom || !this.deps.cache.commitRoomDisband) throw new Error("Disband recovery unavailable.");

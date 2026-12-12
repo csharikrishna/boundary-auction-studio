@@ -392,8 +392,36 @@ test("redis-configured cache fails closed on locks, quotas, revocations, tombsto
       () => coordinator.withRoomMutation("DISC", () => {}),
       /Shared coordination unavailable/,
     );
+    await assert.rejects(
+      () => cache.readRoomForMutationChecked!("DISC", 0),
+      /Shared coordination unavailable/,
+    );
   } finally {
     await coordinator.close();
+    await cache.close();
+  }
+});
+
+test("readRoomForMutationChecked avoids parsing unchanged memory snapshots and enforces tombstones, pending barriers, and expiry", async () => {
+  const cache = await createCacheClient("");
+  try {
+    await cache.setJson("boundary:room:CHK1", { state: { version: 3, status: "active" } }, 60);
+    assert.deepEqual(await cache.readRoomForMutationChecked!("chk1", 3), { pending: null, snapshot: null });
+    assert.deepEqual(await cache.readRoomForMutationChecked!("chk1", 2), { pending: null, snapshot: { state: { version: 3, status: "active" } } });
+
+    // Missing/malformed version metadata falls back safely to parsing.
+    await cache.setJson("boundary:room:CHK2", { state: { status: "active" } }, 60);
+    assert.deepEqual(await cache.readRoomForMutationChecked!("CHK2", 99), { pending: null, snapshot: { state: { status: "active" } } });
+
+    // Pending trade barrier takes precedence over snapshot.
+    assert.equal(await cache.acquireLock("boundary:lock:CHK1", "own-1", 5000), true);
+    assert.equal(await cache.markPendingTrade!("CHK1", "boundary:lock:CHK1", "own-1", { kind: "trade", version: 4 }), true);
+    assert.deepEqual(await cache.readRoomForMutationChecked!("CHK1", 0), { pending: { kind: "trade", version: 4 }, snapshot: null });
+
+    // Disbanded tombstone takes precedence over everything.
+    await cache.markRoomDisbanded!("CHK1", 60);
+    assert.deepEqual(await cache.readRoomForMutationChecked!("CHK1", 0), { pending: null, snapshot: null, disbanded: true });
+  } finally {
     await cache.close();
   }
 });
