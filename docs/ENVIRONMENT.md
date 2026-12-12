@@ -8,7 +8,7 @@ The checked-in [root example](../.env.example) and [web example](../apps/web/.en
 - Browser: NEXT_PUBLIC values are public build-time configuration. Set API/socket/CDN endpoints for the actual deployment.
 - Voice: server ENABLE_BOUNDARY_VOICE, VOICE_SINGLE_INSTANCE and VOICE_MODE; frontend NEXT_PUBLIC_ENABLE_BOUNDARY_VOICE. Default off; p2p uses no SFU or TURN secrets. Optional sfu requires separate provider configuration. See [voice guide](VOICE-ENGINE.md).
 - Resource budgets and archive/checkpoint flags: use documented safe defaults and check [operations](OPERATIONS.md) before enabling cleanup or checkpoint storage.
-- WebSocket compression: `WS_COMPRESSION_CONCURRENCY` defaults to 4; supported overrides are 8, 16 and 32 (invalid values use 4). Compression threshold, negotiation and security controls are unchanged. In synthetic Redis burst tests 32 reduced tail latency without increasing observed socket egress, but fresh memory and REST results were mixed. Enable only after deployment-specific CPU, RAM, REST, bid and bandwidth qualification; rollback to 4. No automatic tuning or production rollout.
+- WebSocket compression: production permits only `WS_COMPRESSION_CONCURRENCY=4` (or unset). Values 8, 16 and 32 are development/benchmark-only; 32 failed populated REST acceptance despite reducing Redis bid tail latency. The startup guard and production preflight reject unqualified overrides. Compression threshold and security controls are unchanged.
 - Image-enrichment credentials are optional offline maintenance configuration, not dependencies of the AI rival engine.
 
 ## Example key inventories

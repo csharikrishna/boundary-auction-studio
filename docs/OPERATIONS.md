@@ -74,3 +74,7 @@ see [cloud deployment](CLOUD-DEPLOYMENT.md). All production operations remain
 owner-authorized and outside automatic CI.
 
 Startup image-override reconciliation writes the manifest only if player records or calculated totals change. An unchanged startup should not rewrite the tracked manifest timestamp. Custom operator changes still persist normally.
+
+### Owner-controlled release evidence (PR #26)
+
+Record the exact frontend/backend/Worker deployment identities, configuration preflight and live-probe results, the read-only database privilege check, provider Redis `noeviction`/capacity and isolated backup restore result. Test two physical Android/iOS devices (install, background/foreground, Wi-Fi/cellular, lock/unlock, reconnect, authorized bid and trade); test desktop Chrome/Edge install and safe update. Run the isolated smoke only with explicit authorization. A manual or failed check must remain marked as such. No migration, secret rotation, Redis flush, production mutation or rollout is part of CI. Keep production compression concurrency at 4. Retired r1 spectator grants require passcode re-entry; existing p1 manager credentials remain valid for rotation.
