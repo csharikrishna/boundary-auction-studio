@@ -789,7 +789,10 @@ export function registerRoomRoutes(
     try {
       const { state } = await runMutate(roomId, () =>
         engine.revokeParticipant(roomId, { targetSeatId: seatId, actorParticipantId: pid, selfSignOut: false, onlyAway: parsed.data.onlyAway }),
-        { revokeReason: "Revoked by room host" },
+        { revokeReason: "Revoked by room host", authorize: parsed.data.onlyAway && coordinator ? async () => {
+          const target = engine.getParticipantIdForSeat(roomId, seatId);
+          if (target && await coordinator.countActivePresence(roomId, target) > 0) throw new Error("Manager has an active connection; release cancelled.");
+        } : undefined },
       );
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, state });

@@ -36,6 +36,7 @@ export function useAuctionRoom(roomId: string) {
   const [loading, setLoading] = useState(true);
   const [online, setOnline] = useState(true);
   const initialRetry = useRef(0);
+  const [retryEpoch, setRetryEpoch] = useState(0);
   const rotationAttempt = useRef("");
   const [notFound, setNotFound] = useState(false);
   const [disbandedReason, setDisbandedReason] = useState("");
@@ -215,8 +216,7 @@ export function useAuctionRoom(roomId: string) {
     if (!background && !roomRef.current) setLoading(true);
     setNotFound(false);
     setDisbandedReason("");
-    setStorageUnavailable(false);
-    if (!background) setLoadError("");
+    if (!background) { setStorageUnavailable(false); setLoadError(""); }
     setRequiresPasscode(false);
     try {
       const recovered = await api.recoverSession(normalizedRoomId);
@@ -242,7 +242,12 @@ export function useAuctionRoom(roomId: string) {
         setLoadError(err instanceof Error ? err.message : "Unable to reach the auction server.");
       }
     } finally {
-      if (sequence === loadSequence.current) setLoading(false);
+      if (sequence === loadSequence.current) {
+        setLoading(false);
+        // A repeated identical network error may not change React state. Rearm
+        // the bounded retry explicitly rather than flashing the opening screen.
+        if (background) setRetryEpoch(value => value + 1);
+      }
     }
   }, [normalizedRoomId, applyRoomState, handleRoomAccessLost, handleRoomDisbanded]);
 
@@ -258,7 +263,7 @@ export function useAuctionRoom(roomId: string) {
     if (!online || loading || room || !loadError || notFound || requiresPasscode || disbandedReason) return;
     const timer = window.setTimeout(() => { if (!isBrowserOffline()) void fetchRoomSnapshot(true); }, roomRecoveryDelay(initialRetry.current++));
     return () => window.clearTimeout(timer);
-  }, [online, loading, room, loadError, notFound, requiresPasscode, disbandedReason, fetchRoomSnapshot]);
+  }, [online, loading, room, loadError, notFound, requiresPasscode, disbandedReason, fetchRoomSnapshot, retryEpoch]);
 
   useEffect(() => {
     if (identityReadyRoom !== normalizedRoomId) return;
@@ -519,6 +524,18 @@ export function useAuctionRoom(roomId: string) {
       applyRoomState(updated);
       setInspectedTeamCodeState(joinTeam);
     } catch (err) {
+      // Enrollment might have committed before a lost response. Confirm by
+      // read, never replay the seat mutation blindly.
+      try {
+        if (!isBrowserOffline()) {
+          const recovered = await api.recoverSession(normalizedRoomId);
+          if (recovered) {
+            setParticipantId(recovered.participantCredential);
+            applyRoomState(recovered.state, true);
+            return;
+          }
+        }
+      } catch {}
       showToast(err instanceof Error ? err.message : "Could not join room.");
     } finally {
       setJoinBusy(false);

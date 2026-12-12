@@ -78,6 +78,11 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   const joinRes = await post("/api/rooms/ROTATE1/join", { managerName: "RivalMgr", teamCode: "MI" });
   assert.equal(joinRes.status, 200);
   const rivalCred: string = (await joinRes.json()).participantCredential;
+  // A newly claimed seat is reserved even before its first socket connects.
+  const rivalSeat = engine.getSeatId(rivalCred)!;
+  assert.equal((await post(`/api/rooms/ROTATE1/participants/${rivalSeat}/revoke`, { onlyAway: true }, hostOld)).status, 409);
+  const unclaimed = await fetch(base + "/api/rooms/ROTATE1");
+  assert.equal((await unclaimed.json()).viewerSeatId, null);
 
   // Start auction and buy one player for CSK, then create a swap proposal to verify seatFingerprint survives rotation
   assert.equal((await post("/api/rooms/ROTATE1/start", {}, hostOld)).status, 200);

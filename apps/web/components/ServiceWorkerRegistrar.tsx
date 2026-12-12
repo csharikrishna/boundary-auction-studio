@@ -13,6 +13,7 @@ export function ServiceWorkerRegistrar() {
   const [available, setAvailable] = useState("");
   const interacted = useRef(false);
   const attempted = useRef("");
+  const dismissed = useRef("");
   const registration = useRef<ServiceWorkerRegistration | null>(null);
   const pathRef = useRef(pathname);
   pathRef.current = pathname;
@@ -34,7 +35,7 @@ export function ServiceWorkerRegistrar() {
         const response = await fetch("/boundary-release.json", { cache: "no-store", signal: abort.signal });
         if (response.ok && response.headers.get("content-type")?.includes("json")) {
           const version = newRelease(CURRENT, await response.json());
-          if (!disposed) setAvailable(version);
+          if (!disposed) setAvailable(version && version !== dismissed.current ? version : "");
         }
       } catch { /* An unavailable update check must never block an auction. */ }
       finally { window.clearTimeout(timeout); if (controller === abort) controller = null; running = false; }
@@ -97,6 +98,6 @@ export function ServiceWorkerRegistrar() {
       if (!window.confirm(inRoom ? "Reload now? Unsaved messages or trade drafts may be lost. Finish any pending action first." : "Update Boundary now? Unsaved changes may be lost.")) return;
       reload(available, false);
     }}>Update</button>
-    <button type="button" aria-label="Dismiss update notice" onClick={() => setAvailable("")} style={{background:"transparent",border:0,color:"inherit",fontSize:20}}>×</button>
+    <button type="button" aria-label="Dismiss update notice" onClick={() => { dismissed.current = available; setAvailable(""); }} style={{background:"transparent",border:0,color:"inherit",fontSize:20}}>×</button>
   </aside>;
 }

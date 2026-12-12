@@ -313,6 +313,12 @@ export class AuctionEngine extends EventEmitter {
     return Boolean(rawId && state?.participants?.some(p => p.id === rawId && state.teams.some(t => t.code === p.teamCode && t.ownerParticipantId === rawId)));
   }
 
+  /** Internal coordination only. Never expose raw credentials in a response. */
+  getParticipantIdForSeat(roomId: string, seatId: string): string | undefined {
+    const state = this.rooms.get(roomId.trim().toUpperCase());
+    return state?.participants?.find(p => this.getSeatId(p.id) === seatId)?.id;
+  }
+
   getConnectedParticipantIds(roomId: string): string[] {
     const state = this.rooms.get(roomId.trim().toUpperCase());
     return !state || state.status === "complete" ? [] : (state.participants ?? []).filter((p) => p.connected).map((p) => p.id);
