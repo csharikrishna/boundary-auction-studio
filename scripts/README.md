@@ -57,6 +57,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - benchmark-runtime.ts
 - cloudflare-cdn-worker.mjs
 - compare-load.mjs
+- confirm-transport.mjs
 - deploy-all.ps1
 - enrich-player-profiles.mjs
 - factorial-load.mjs
@@ -72,6 +73,7 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - release-browser-check.py
 - scrape-player-images.mjs
 - stamp-web-release.mjs
+- transport-process-load.mjs
 - tests/
 - verify-architecture.mjs
 - verify-docs.mjs
@@ -84,3 +86,5 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - voice-p2p-browser-check.py
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->
+
+Transport confirmation uses the CI-only disposable Redis service, five matched rounds for baseline/AB/C across memory and Redis, fresh and populated rooms, separate server/client processes, production-equivalent WebSocket compression, REST and reconnect timings, and server CPU/heap/RSS/event-loop metrics. The benchmark fixture is not production runtime. Do not use a shared Redis database.

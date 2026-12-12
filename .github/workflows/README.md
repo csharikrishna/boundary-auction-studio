@@ -15,6 +15,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 <!-- module-inventory:begin -->
 - ci.yml
 - release-integration.yml
+- transport-confirm.yml
 - transport-factorial.yml
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->
