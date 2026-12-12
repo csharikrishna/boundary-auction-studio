@@ -21,7 +21,9 @@ const ab=["apps/server/src/http/roomRoutes.ts","apps/server/src/auction/engine.t
 const c=["apps/server/src/infra/redisCache.ts","apps/server/src/infra/roomCoordinator.ts"];
 const files=[...ab,...c];
 const variants={baseline:{files:[],compression:"default"},AB:{files:ab,compression:"default"},C:{files:c,compression:"default"},D:{files:[],compression:"fast"},CD:{files:c,compression:"fast"},ABD:{files:ab,compression:"fast"},T:{files:[],compression:"threshold"},off:{files:[],compression:"off"}};
-const names=Object.keys(variants),median=a=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
+const sweep={baseline:variants.baseline,t3072:{files:[],compression:"t3072"},t4096:{files:[],compression:"t4096"},t5120:{files:[],compression:"t5120"},t6144:{files:[],compression:"t6144"},t7168:{files:[],compression:"t7168"},q8:{files:[],compression:"q8"},q16:{files:[],compression:"q16"},q32:{files:[],compression:"q32"}};
+const activeVariants=process.env.LAB_SWEEP==="1"?sweep:variants;
+const names=Object.keys(activeVariants),median=a=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
 const work={cache:storage,seed,rooms:seed?10:5,participants:seed?10:6};
 let redis,added=false;
 try{
@@ -32,10 +34,10 @@ try{
  const original=new Map(files.map(p=>[p,readFileSync(resolve(lab,p))]));
  const optimized=new Map(files.map(p=>[p,cmd("git",["show",experiment+":"+p])]));
  if(storage==="redis")redis=new Redis(url);
- console.log(JSON.stringify({experiment:"compression-factorial",base,experimentRef:experiment,head:cmd("git",["rev-parse","HEAD"]).trim(),node:process.version,cpu:cpus()[0]?.model,parallelism:availableParallelism(),rounds,work}));
+ console.log(JSON.stringify({experiment:process.env.LAB_SWEEP==="1"?"compression-sweep":"compression-factorial",base,experimentRef:experiment,head:cmd("git",["rev-parse","HEAD"]).trim(),node:process.version,cpu:cpus()[0]?.model,parallelism:availableParallelism(),rounds,work}));
  const samples=Object.fromEntries(names.map(n=>[n,[]]));
  async function run(name){
-  const v=variants[name];for(const p of files)writeFileSync(resolve(lab,p),(v.files.includes(p)?optimized:original).get(p));
+  const v=activeVariants[name];for(const p of files)writeFileSync(resolve(lab,p),(v.files.includes(p)?optimized:original).get(p));
   if(redis)await redis.flushdb();
   const out=cmd(process.execPath,["--import","tsx","scripts/transport-process-load.mjs","--rooms",String(work.rooms),"--participants",String(work.participants),"--seed",String(work.seed)],lab,90000,{...process.env,LAB_REDIS_URL:redis?url:"",LAB_COMPRESSION:v.compression});
   const line=out.split(/\r?\n/).find(l=>l.startsWith('{"lab":true'));assert.ok(line,out);

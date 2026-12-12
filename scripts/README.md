@@ -85,3 +85,5 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 <!-- boundary-docs:end -->
 
 Transport diagnostic (PR only): compare production-equivalent compression, level 1, higher threshold and uncompressed reference, with selected transport combinations, using disposable worktrees and CI Redis. Captures server CPU, memory, event loop, reconnect, REST, and WebSocket TCP bytes. Reports 500 ms latency failures without aborting the other variants; no candidate is authorized for merge until exact-head performance and correctness qualification. This is not a production benchmark.
+
+The follow-up compression sweep preserves the 2 KiB baseline and varies thresholds 3–7 KiB and concurrency limits 8/16/32 separately, using the same four workload configurations and byte accounting. No new runtime defaults until evidence establishes a useful latency/bandwidth trade-off.
