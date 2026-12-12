@@ -3,7 +3,7 @@ export const RESUME_ROOM_KEY = "boundary-resume-room-v1";
 const ROOM = /^[A-Z0-9-]{4,16}$/;
 type StoragePort = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export function parseStoredParticipant(raw: string | null, now = Date.now()): string {
-  if (!raw) return "";
+  if (typeof raw !== "string" || !raw) return "";
   if (/^p1\.[a-f0-9]{32}\.[a-f0-9]{32}$/.test(raw)) return raw;
   const match = /^p2\.(\d{9,12})\.[a-f0-9]{32}\.[a-f0-9]{32}$/.exec(raw);
   return match && Number(match[1]) > Math.floor(now / 1000) ? raw : "";

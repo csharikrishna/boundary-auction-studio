@@ -278,7 +278,15 @@ export function useAuctionRoom(roomId: string) {
       if (getRoomState()?.roomId !== normalizedRoomId) return;
       setParticipantId(res.participantCredential);
       applyRoomState(res.state, true);
-    }).catch(() => { /* Prepared credential is retained for read-only recovery. */ });
+    }).catch(() => {
+      // A committed rotation may have lost its response without delivering
+      // the socket notification. Recover by read, never replay the mutation.
+      void api.recoverSession(normalizedRoomId).then(recovered => {
+        if (!recovered || getRoomState()?.roomId !== normalizedRoomId) return;
+        setParticipantId(recovered.participantCredential);
+        applyRoomState(recovered.state, true);
+      }).catch(() => {});
+    });
   }, [online, normalizedRoomId, participantId, viewerSeatId, room?.roomId, room?.status, room?.participants, getRoomState, applyRoomState]);
 
   useEffect(() => {
@@ -295,6 +303,11 @@ export function useAuctionRoom(roomId: string) {
   useEffect(() => {
     // A successful create already returned the authorized snapshot. Render it
     // immediately; the socket join and disconnected polling reconcile fresh state.
+    if (roomRef.current?.roomId !== normalizedRoomId) {
+      setRoom(null);
+      setViewerSeatId("");
+      initialRetry.current = 0;
+    }
     const created = takeCreatedRoom(normalizedRoomId);
     if (created) {
       applyRoomState(created);
@@ -304,7 +317,7 @@ export function useAuctionRoom(roomId: string) {
       void fetchRoomSnapshot();
     }
     return () => { loadSequence.current++; };
-  }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot]);
+  }, [normalizedRoomId, applyRoomState, fetchRoomSnapshot, setRoom]);
 
   useEffect(() => {
     if (!online || connected || !room || room.status === "complete" || disbandedReason || requiresPasscode) return;

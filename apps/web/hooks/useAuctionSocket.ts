@@ -138,7 +138,11 @@ export function useAuctionSocket({
           else showToastRef.current(ack?.error || "Could not join live room.");
         });
     };
-    joinRef.current = joinActiveRoom;
+    joinRef.current = () => {
+      if (disposed || isBrowserOffline()) return;
+      if (!socket.connected && !socket.active) socket.connect();
+      else joinActiveRoom();
+    };
     const resync = () => {
       if (disposed || isBrowserOffline() || resyncing || !socket.connected || !joinedIdentity || pendingIdentity) return;
       resyncing = true;
@@ -348,7 +352,11 @@ export function useAuctionSocket({
     });
     socket.on("room:error", (err: { message?: string; revoked?: boolean; rotated?: boolean }) => {
       if (err?.rotated) {
-        joinRef.current?.();
+        // Rotation explicitly disconnects the old socket. Resolve the saved or
+        // prepared identity before binding again; never rejoin with the old key.
+        staleRef.current = true;
+        setConnected(false);
+        onSessionRevokedRef.current?.("Session refreshed. Reconnecting your seat.");
         return;
       }
       if (err?.revoked) {

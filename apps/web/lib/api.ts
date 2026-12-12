@@ -262,9 +262,12 @@ export const api = {
   },
   logoutSession: async (roomId: string) => {
     const code = roomId.trim().toUpperCase();
-    const res = await request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/logout`, { method: "POST" });
-    if (typeof window !== "undefined") { window.localStorage.removeItem(`boundary-pid-${code}`); clearPendingCredential(window.localStorage, code); forgetResumeRoom(window.localStorage, code); }
-    return res;
+    return withSeatEnrollment(code, async () => {
+      await recoverPreparedSession(code);
+      const res = await request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(code)}/sessions/logout`, { method: "POST" });
+      if (typeof window !== "undefined") { window.localStorage.removeItem(`boundary-pid-${code}`); clearPendingCredential(window.localStorage, code); forgetResumeRoom(window.localStorage, code); }
+      return res;
+    });
   },
   revokeParticipantSession: (roomId: string, seatId: string) =>
     request<{ ok: boolean; state: RoomState }>(`/api/rooms/${encodeURIComponent(roomId)}/participants/${encodeURIComponent(seatId)}/revoke`, { method: "POST" }),

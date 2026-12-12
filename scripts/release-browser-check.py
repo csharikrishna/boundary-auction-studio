@@ -118,7 +118,11 @@ with sync_playwright() as p:
     assert missed.ok,missed.text()
     outage["active"]=False
     expect(page.locator(".live-dot.on").first).to_be_attached(timeout=30000)
+    # The dock deliberately freezes historical scroll. Select Chat explicitly
+    # to inspect the recovered event without forcing a scroll reset in the UI.
+    page.locator(".feed-filter-bar").get_by_role("button",name="Chat",exact=True).click()
     expect(page.locator(".feed-scroll").get_by_text("Recovery QA missed event",exact=True)).to_be_visible(timeout=20000)
+    page.locator(".feed-filter-bar").get_by_role("button",name="All",exact=True).click()
     authoritative=context.request.get(api,headers=headers).json()
     assert sum(msg["message"]=="Recovery QA missed event" for msg in authoritative["chat"])==1
     page.unroute(api,route_room_read)
