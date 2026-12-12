@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canAutoUpdate,newRelease,RELEASE_CHECK_MS } from "../../web/lib/pwaUpdate.js";
+import { canAutoUpdate,newRelease,RELEASE_CHECK_MS,recentAutoReload,RELOAD_COOLDOWN_MS } from "../../web/lib/pwaUpdate.js";
 const a="12345678-1234-1234-1234-123456789012",b="87654321-1234-1234-1234-123456789012";
 test("release checks reject malformed payloads and unchanged builds",()=>{
   assert.equal(newRelease(a,{version:b}),b);
@@ -15,4 +15,12 @@ test("only a pristine visible connected homepage can automatically refresh",()=>
   assert.equal(canAutoUpdate("/",true,false,false,false),false);
   assert.equal(canAutoUpdate("/",true,true,true,false),false);
   assert.equal(canAutoUpdate("/",true,true,false,true),false);
+});
+test("cooldown also guards alternating deployment IDs and clock rollback",()=>{
+  const now=1_000_000;
+  assert.equal(recentAutoReload(null,now),false);
+  assert.equal(recentAutoReload("garbage",now),false);
+  assert.equal(recentAutoReload(String(now-100),now),true);
+  assert.equal(recentAutoReload(String(now+100),now),true);
+  assert.equal(recentAutoReload(String(now-RELOAD_COOLDOWN_MS),now),false);
 });

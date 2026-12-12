@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { RELEASE_CHECK_MS, RELEASE_MIN_GAP_MS, canAutoUpdate, newRelease } from "../lib/pwaUpdate";
+import { RELEASE_CHECK_MS, RELEASE_MIN_GAP_MS, canAutoUpdate, newRelease, recentAutoReload } from "../lib/pwaUpdate";
 
 const CURRENT = process.env.NEXT_PUBLIC_BOUNDARY_RELEASE || "development";
 const RELOAD_KEY = "boundary-update-attempt-v1";
+const RELOAD_TIME_KEY = "boundary-update-time-v1";
 
 /** The worker is not an app-version oracle. */
 export function ServiceWorkerRegistrar() {
@@ -74,11 +75,12 @@ export function ServiceWorkerRegistrar() {
     if (navigator.onLine === false) return;
     if (auto) {
       try {
-        if (sessionStorage.getItem(RELOAD_KEY) === version || attempted.current === version) return;
+        if (sessionStorage.getItem(RELOAD_KEY) === version || attempted.current === version || recentAutoReload(sessionStorage.getItem(RELOAD_TIME_KEY), Date.now())) return;
+        sessionStorage.setItem(RELOAD_TIME_KEY, String(Date.now()));
         sessionStorage.setItem(RELOAD_KEY, version);
       } catch { return; } // Storage unavailable: never risk an automatic refresh loop.
     } else {
-      try { sessionStorage.setItem(RELOAD_KEY, version); } catch {}
+      try { sessionStorage.setItem(RELOAD_TIME_KEY, String(Date.now())); sessionStorage.setItem(RELOAD_KEY, version); } catch {}
     }
     attempted.current = version;
     window.location.reload();

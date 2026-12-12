@@ -47,7 +47,7 @@ import {
   storeNewRoomInMaps,
   type RoomMapSet,
 } from "./roomStoreBags.js";
-import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, revokeRoomParticipant, reconcileOpenLobby, rotateRoomParticipant } from "./participantLifecycle.js";
+import { applyParticipantConnectionState, castVoteKick, joinRoomParticipant, pauseDisconnectedRoom, revokeRoomParticipant, reconcileOpenLobby, rotateRoomParticipant } from "./participantLifecycle.js";
 import {
   emitCommittedBidOutputs,
   emitCommittedGeneralOutputs,
@@ -298,12 +298,7 @@ export class AuctionEngine extends EventEmitter {
     this.mutation.assertCommand(roomId, "general");
     const id = roomId.trim().toUpperCase();
     const state = this.rooms.get(id);
-    if (!state || state.status !== "active" || state.paused || !state.currentAuction) return;
-    const participants = state.participants || [];
-    if (participants.some((p) => p.connected)) return;
-    state.paused = true;
-    state.pausedReason = "disconnect";
-    state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
+    if (!state || !pauseDisconnectedRoom(state, now)) return;
     this.publication.addEvent(id, "AUCTION_PAUSED", "Auto-paused — all managers disconnected.");
     this.publication.publishLotDelta(id);
   }

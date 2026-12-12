@@ -5,6 +5,16 @@ import { OPEN_ROOM_AUTO_START_MS, OPEN_ROOM_WAIT_DISBAND_MS, OPEN_ROOM_DISCONNEC
 
 export const SEAT_RELEASE_GRACE_MS = 60_000;
 
+/** Preserve the existing idle-room pause policy; publication belongs to the engine. */
+export function pauseDisconnectedRoom(state: RoomState, now: number): boolean {
+  if (state.status !== "active" || state.paused || !state.currentAuction) return false;
+  if ((state.participants || []).some(p => p.connected)) return false;
+  state.paused = true;
+  state.pausedReason = "disconnect";
+  state.pausedRemainingMs = Math.max(2000, state.currentAuction.deadlineAt - now);
+  return true;
+}
+
 export function reconcileOpenLobby(state: RoomState, now = Date.now()): void {
   if (!state.settings.isOpenMatchmaking || state.status === "complete") return;
   const connected = (state.participants ?? []).filter(p => p.connected).length;
