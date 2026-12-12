@@ -75,10 +75,11 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => subscribeAudioState(setAudioReady), []);
   useEffect(() => {
-    if (!room || (!room.inactivityWarningAt && !room.disbandAt)) return;
+    if (!room || (!room.inactivityWarningAt && !room.disbandAt && !rosterOpen)) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [room?.inactivityWarningAt, room?.disbandAt]);
+  }, [room?.roomId, room?.inactivityWarningAt, room?.disbandAt, rosterOpen]);
   const handleSoundToggle = () => {
     if (!muted && !audioReady) {
       unlockAuctionAudio();
@@ -98,6 +99,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
         teamCode: p.teamCode,
         color: teamByCode.get(p.teamCode)?.color || "#38bdf8",
         connected: p.connected,
+        awaySince: p.awaySince,
         isHost: room.hostParticipantId === p.id,
         isYou: myParticipant?.id === p.id,
       }))
@@ -109,6 +111,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
           teamCode: t.code,
           color: t.color,
           connected: true,
+          awaySince: null,
           isHost: room.hostParticipantId === t.ownerParticipantId,
           isYou: myParticipant?.teamCode === t.code,
         }));
@@ -120,8 +123,8 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
   const disbandInSec = room.disbandAt ? Math.max(0, Math.ceil((room.disbandAt - serverNow) / 1000)) : null;
 
   const lifecycleNotices: Array<{ kind: "warning" | "paused" | "info"; text: string }> = [];
-  if (!ctrl.online) lifecycleNotices.push({ kind: "warning", text: "Offline — last known room state. Live bids and trades need a connection. Reconnect to refresh." });
-  else if (!connected) lifecycleNotices.push({ kind: "info", text: "Connecting or refreshing room — the server remains authoritative." });
+  if (!ctrl.online) lifecycleNotices.push({ kind: "warning", text: "You’re offline. Reconnecting when internet returns…" });
+  else if (!connected) lifecycleNotices.push({ kind: "info", text: "Reconnecting… Checking your franchise and auction state." });
   if (room.status !== "complete" && room.status !== "waiting") {
     if (room.paused) {
       if (room.pausedReason === "inactivity") {
@@ -249,11 +252,11 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
                       <button
                         type="button"
                         className="roster-free-btn"
-                        disabled={busy}
-                        onClick={() => void handleRevokeParticipant(p.id, p.name)}
-                        title={`Release ${p.teamCode} so another player can take over`}
+                        disabled={busy || !ctrl.online || p.awaySince == null || serverNow - p.awaySince < 60_000}
+                        onClick={() => void handleRevokeParticipant(p.id, p.name, true)}
+                        title={`Release ${p.teamCode} after the reconnect grace period`}
                       >
-                        Free Seat
+                        {p.awaySince == null ? "Reserved" : serverNow - p.awaySince < 60_000 ? `Reserved ${Math.max(1, Math.ceil((60_000 - (serverNow - p.awaySince))/1000))}s` : "Release seat"}
                       </button>
                     )}
                   </div>
@@ -282,7 +285,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
             <div className="roster-open-chips">
               {openTeams.map((t) => (
                 <span key={t.code} className="roster-open-chip">
-                  {t.code}
+                  {t.code}{t.hasManagedBefore || t.squad.length > 0 ? ` · ${t.squad.length} players` : ""}
                 </span>
               ))}
             </div>

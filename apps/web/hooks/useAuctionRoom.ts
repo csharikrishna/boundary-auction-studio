@@ -151,7 +151,8 @@ export function useAuctionRoom(roomId: string) {
     setStorageUnavailable(false);
     setLoadError("");
     setViewerSeatId(previous => {
-      const candidate = state.viewerSeatId || previous;
+      // A direct authorized read explicitly clears identity; broadcast snapshots omit it.
+      const candidate = "viewerSeatId" in state ? state.viewerSeatId : previous;
       return candidate && state.participants?.some(p => p.id === candidate) ? candidate : "";
     });
     initialRetry.current = 0;
@@ -209,13 +210,13 @@ export function useAuctionRoom(roomId: string) {
     showToast,
   });
 
-  const fetchRoomSnapshot = useCallback(async () => {
+  const fetchRoomSnapshot = useCallback(async (background = false) => {
     const sequence = ++loadSequence.current;
-    setLoading(true);
+    if (!background && !roomRef.current) setLoading(true);
     setNotFound(false);
     setDisbandedReason("");
     setStorageUnavailable(false);
-    setLoadError("");
+    if (!background) setLoadError("");
     setRequiresPasscode(false);
     try {
       const recovered = await api.recoverSession(normalizedRoomId);
@@ -255,7 +256,7 @@ export function useAuctionRoom(roomId: string) {
 
   useEffect(() => {
     if (!online || loading || room || !loadError || notFound || requiresPasscode || disbandedReason) return;
-    const timer = window.setTimeout(() => { if (!isBrowserOffline()) void fetchRoomSnapshot(); }, roomRecoveryDelay(initialRetry.current++));
+    const timer = window.setTimeout(() => { if (!isBrowserOffline()) void fetchRoomSnapshot(true); }, roomRecoveryDelay(initialRetry.current++));
     return () => window.clearTimeout(timer);
   }, [online, loading, room, loadError, notFound, requiresPasscode, disbandedReason, fetchRoomSnapshot]);
 
@@ -546,6 +547,8 @@ export function useAuctionRoom(roomId: string) {
   };
 
   const handleSignOutSession = async () => {
+    if (!online || busy) return;
+    if (!window.confirm("Permanently release your franchise? Your squad, purse and current commitments stay with the team. Another manager can claim it, and your old session cannot reclaim it.")) return;
     setBusy(true);
     try {
       const res = await api.logoutSession(normalizedRoomId);
@@ -553,7 +556,7 @@ export function useAuctionRoom(roomId: string) {
       setViewerSeatId("");
       setControlsOpen(false);
       applyRoomState(res.state, true);
-      showToast("Signed out of your franchise session.");
+      showToast("Franchise released. You may spectate or return to the lobby.");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not sign out.");
     } finally {
@@ -561,12 +564,14 @@ export function useAuctionRoom(roomId: string) {
     }
   };
 
-  const handleRevokeParticipant = async (seatId: string, name: string) => {
+  const handleRevokeParticipant = async (seatId: string, name: string, onlyAway = false) => {
+    if (!online || busy) return;
+    if (!window.confirm(`Release ${name} from their franchise? The team keeps its squad and purse. Their old session will no longer control the team.`)) return;
     setBusy(true);
     try {
-      const res = await api.revokeParticipantSession(normalizedRoomId, seatId);
+      const res = await api.revokeParticipantSession(normalizedRoomId, seatId, onlyAway);
       applyRoomState(res.state, true);
-      showToast(`Revoked ${name}'s session.`);
+      showToast(`Released ${name}’s franchise. It is available for a new manager.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not revoke session.");
     } finally {
@@ -669,7 +674,7 @@ export function useAuctionRoom(roomId: string) {
     room && (room.status === "active" || room.status === "ready") && auction?.status === "active" && myParticipant,
   );
   const isLeadingBid = Boolean(myTeam && auction?.highestTeamCode === myTeam.code);
-  const bidBlockReason = !myTeam
+  const bidBlockReason = !online ? "Offline — reconnect to bid" : !myTeam
     ? "Claim a team first"
     : room?.paused
       ? room.pausedReason === "inactivity"

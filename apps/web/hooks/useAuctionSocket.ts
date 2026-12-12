@@ -129,7 +129,7 @@ export function useAuctionSocket({
             joinedIdentity = identity;
             staleRef.current = false;
             setConnected(true);
-            if (ack.viewerSeatId) onViewerSeatIdRef.current?.(ack.viewerSeatId);
+            onViewerSeatIdRef.current?.(ack.viewerSeatId ?? "");
             return;
           }
           // Retry lost acknowledgements only, not authorization failures.
