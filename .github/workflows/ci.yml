@@ -42,6 +42,11 @@ jobs:
         if: github.event_name != 'pull_request'
       - run: npm run test:load:100
         if: github.event_name != 'pull_request'
+      - name: Attribute bid latency (fixture only)
+        if: github.event_name == 'pull_request'
+        run: |
+          npm run benchmark:profile-load
+          npm run benchmark:profile-load -- --rooms 10 --participants 10 --bids 12
       - run: npm run test:soak
       - run: npm run benchmark:runtime
       - run: npm run build
