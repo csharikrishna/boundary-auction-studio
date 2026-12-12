@@ -70,6 +70,8 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - scrape-player-images.mjs
 - stamp-web-release.mjs
 - tests/
+- transport-process-load.mjs
+- transport-qualification.mjs
 - verify-architecture.mjs
 - verify-docs.mjs
 - verify-export-files.mjs
@@ -81,3 +83,5 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - voice-p2p-browser-check.py
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->
+
+Transport diagnostic (PR only): compare production-equivalent compression, level 1, higher threshold and uncompressed reference, with selected transport combinations, using disposable worktrees and CI Redis. Captures server CPU, memory, event loop, reconnect, REST, and WebSocket TCP bytes. Reports 500 ms latency failures without aborting the other variants; no candidate is authorized for merge until exact-head performance and correctness qualification. This is not a production benchmark.
