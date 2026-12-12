@@ -41,7 +41,9 @@ try{
  async function run(name){
   const v=activeVariants[name];for(const p of files)writeFileSync(resolve(lab,p),(v.files.includes(p)?optimized:original).get(p));
   if(redis)await redis.flushdb();
-  const out=cmd(process.execPath,["--import","tsx","scripts/transport-process-load.mjs","--rooms",String(work.rooms),"--participants",String(work.participants),"--seed",String(work.seed)],lab,90000,{...process.env,LAB_REDIS_URL:redis?url:"",LAB_COMPRESSION:v.compression,LAB_SELECTED_CONCURRENCY:storage==="redis"?"32":"4"});
+  // Selected variant must run the exact PR source, not the baseline plus a helper.
+  const runDir=process.env.LAB_SELECTED==="1"&&name==="selected"?root:lab;
+  const out=cmd(process.execPath,["--import","tsx","scripts/transport-process-load.mjs","--rooms",String(work.rooms),"--participants",String(work.participants),"--seed",String(work.seed)],runDir,90000,{...process.env,LAB_REDIS_URL:redis?url:"",LAB_COMPRESSION:v.compression,LAB_SELECTED_CONCURRENCY:storage==="redis"?"32":"4"});
   const line=out.split(/\r?\n/).find(l=>l.startsWith('{"lab":true'));assert.ok(line,out);
   const s=JSON.parse(line);assert.equal(s.bids,work.rooms*12);assert.equal(s.clients,work.rooms*work.participants);return s;
  }
@@ -63,7 +65,7 @@ try{
   // Report actual violations; correctness/ack counts remain hard failures in the fixture.
   const base=samples.baseline,head=samples.selected;
   const regressions=[];
-  for(const [key,relative,absolute] of [["p95",.15,2],["p99",.15,2],["restP95",.15,2],["reconnectP95",.15,10],["wall",.10,10],["serverRss",.10,5],["serverCpuMs",.10,10],["wsBytes",.05,10000]]){
+  for(const [key,relative,absolute] of [["p95",.15,2],["p99",.15,2],["restP95",.15,2],["reconnectP95",.15,10],["wall",.10,10],["serverRss",.10,5],["serverCpuMs",.10,10],["serverEventLoopP99",.20,5],["wsBytes",.05,10000]]){
    const a=median(base.map(s=>s[key])),b=median(head.map(s=>s[key]));
    if(b>a*(1+relative)&&b-a>absolute)regressions.push({key,before:a,after:b});
   }

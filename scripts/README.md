@@ -89,3 +89,5 @@ Transport diagnostic (PR only): compare production-equivalent compression, level
 The follow-up compression sweep preserves the 2 KiB baseline and varies thresholds 3–7 KiB and concurrency limits 8/16/32 separately, using the same four workload configurations and byte accounting. No new runtime defaults until evidence establishes a useful latency/bandwidth trade-off.
 
 Selected runtime candidate: `WS_COMPRESSION_CONCURRENCY` defaults to 4, supports 8/16/32 and preserves the 2048-byte threshold and no-context-takeover settings. Exact-head fixture imports the production helper; compares default memory mode (4) and explicitly selected Redis mode (32), with five matched rounds. Diagnostic acceptance checks tail latency, REST, reconnection, wall time, CPU, RSS and egress; failed acceptance blocks production enablement, not measurement collection. This is not a claim of deployment readiness.
+
+Selected transport qualification runs the full exact PR checkout against the disposable baseline checkout. It also checks server event-loop tail delay; opt-in compression remains disabled by default if diagnostic acceptance fails.

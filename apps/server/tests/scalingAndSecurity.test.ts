@@ -360,3 +360,12 @@ test("durable revocation survives cache acknowledgement failure",async t=>{
  assert.equal(await cache.getPendingTrade!("STARTER"),null);
  assert.equal(commits,2);
 });
+
+
+test("JSON parser errors never expose raw credential-bearing bodies", async () => {
+  const {safeBodyParserError}=await import("../src/http/utils.js");
+  const error=Object.assign(new SyntaxError("secret-body"),{type:"entity.parse.failed",body:'{"passcode":"secret"}'});
+  assert.deepEqual(safeBodyParserError(error),{status:400,message:"Malformed JSON request."});
+  assert.deepEqual(safeBodyParserError({type:"entity.too.large",body:"private"}),{status:413,message:"Request body too large."});
+  assert.equal(safeBodyParserError(new Error("unexpected")),null);
+});

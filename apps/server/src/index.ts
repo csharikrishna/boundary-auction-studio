@@ -13,7 +13,7 @@ import { OPEN_ROOM_TOMBSTONE_TTL_SECONDS } from "./auction/engineTypes.js";
 import { DataRepository } from "./data/repository.js";
 import { registerImageRoutes } from "./http/imageRoutes.js";
 import { registerRoomRoutes } from "./http/roomRoutes.js";
-import { getErrorMessage } from "./http/utils.js";
+import { getErrorMessage, safeBodyParserError } from "./http/utils.js";
 import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
 import { RoomAuditQueue } from "./infra/auditQueue.js";
@@ -365,8 +365,11 @@ resourceMonitor.start(60_000);
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const msg = getErrorMessage(error);
   if (msg.includes("CORS policy")) return res.status(403).json({ error: msg });
-  console.error(error);
+  const bodyError = safeBodyParserError(error);
+  if (bodyError) return res.status(bodyError.status).json({ error: bodyError.message });
   if (error instanceof multer.MulterError) return res.status(400).json({ error: error.message });
+  // Never log raw request bodies, headers, credential-bearing errors or upstream payloads.
+  console.error("Unexpected request error:", error instanceof Error ? error.name : "UnknownError");
   res.status(500).json({ error: "Unexpected server error." });
 });
 
