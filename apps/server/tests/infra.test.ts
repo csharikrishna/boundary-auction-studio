@@ -425,3 +425,18 @@ test("readRoomForMutationChecked avoids parsing unchanged memory snapshots and e
     await cache.close();
   }
 });
+
+test("local fanout optimization never suppresses another subscriber or an unknown handler", async () => {
+  const cache=await createCacheClient("");
+  const own=()=>{}, peer=()=>{};
+  try {
+    assert.equal(cache.hasOtherLocalSubscribers!("channel",own),true);
+    const off=await cache.subscribe("channel",own);
+    assert.equal(cache.hasOtherLocalSubscribers!("channel",own),false);
+    assert.equal(cache.hasOtherLocalSubscribers!("channel",peer),true);
+    const offPeer=await cache.subscribe("channel",peer);
+    assert.equal(cache.hasOtherLocalSubscribers!("channel",own),true);
+    await offPeer(); assert.equal(cache.hasOtherLocalSubscribers!("channel",own),false);
+    await off(); assert.equal(cache.hasOtherLocalSubscribers!("channel",own),true);
+  } finally {await cache.close();}
+});

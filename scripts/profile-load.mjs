@@ -62,6 +62,7 @@ function instrumentCache(cache) {
     ["acquireLock","lockIo"],
     ["isRoomDisbanded","sharedRead"],
     ["readRoomForMutation","sharedRead"],
+    ["readRoomForMutationChecked","sharedRead"],
     ["getPendingTrade","sharedRead"],
     ["getRoomSnapshotIfNewer","sharedRead"],
     ["getSharedJson","sharedRead"],

@@ -314,6 +314,7 @@ export class AuctionEngine extends EventEmitter {
     return state?.participants?.find(p => this.getSeatId(p.id) === seatId)?.id;
   }
 
+  isParticipantAway(roomId: string, rawId: string): boolean { return this.rooms.get(roomId.trim().toUpperCase())?.participants?.find(p=>p.id===rawId)?.connected===false; }
   getConnectedParticipantIds(roomId: string): string[] {
     const state = this.rooms.get(roomId.trim().toUpperCase());
     return !state || state.status === "complete" ? [] : (state.participants ?? []).filter((p) => p.connected).map((p) => p.id);

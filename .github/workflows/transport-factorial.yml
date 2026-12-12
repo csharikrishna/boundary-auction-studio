@@ -1,0 +1,45 @@
+name: Transport factorial experiment
+on:
+  push:
+    branches: ['experiment/transport-factorial']
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_REDIS_URL: redis://127.0.0.1:6379/12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify:docs
+      - run: npm run verify:architecture
+      - run: npm run verify:routes
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx tsx scripts/redis-release-check.ts
+      - run: npm run benchmark:profile-load
+  factorial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Test all combinations and historical reference
+        run: node scripts/factorial-load.mjs d8bb7ea1d7eefe1f6f024fa6f74a218372fe32ca 7c9d66ee60d9efafb74e209009c56361a27015ad 3

@@ -82,7 +82,18 @@ test("AUD-08 & AUD-24: join/resync ACK correlation, live socket expiry revalidat
   const rivalSeat = engine.getSeatId(rivalCred)!;
   assert.equal((await post(`/api/rooms/ROTATE1/participants/${rivalSeat}/revoke`, { onlyAway: true }, hostOld)).status, 409);
   const unclaimed = await fetch(base + "/api/rooms/ROTATE1");
-  assert.equal((await unclaimed.json()).viewerSeatId, null);
+  const spectatorTag=unclaimed.headers.get("etag");
+  assert.ok(spectatorTag);
+  assert.match(unclaimed.headers.get("content-type") || "", /application\/json/);
+  const spectatorState=await unclaimed.json();
+  assert.equal(spectatorState.viewerSeatId, null);
+  assert.equal(typeof spectatorState.serverNow,"number");
+  const unchanged=await fetch(base+"/api/rooms/ROTATE1",{headers:{"if-none-match":spectatorTag}});
+  assert.equal(unchanged.status,304);
+  const personalized=await fetch(base+"/api/rooms/ROTATE1",{headers:{"if-none-match":spectatorTag,"x-participant-id":hostOld}});
+  assert.equal(personalized.status,200);
+  assert.notEqual(personalized.headers.get("etag"),spectatorTag);
+  assert.ok((await personalized.json()).viewerSeatId);
 
   // Start auction and buy one player for CSK, then create a swap proposal to verify seatFingerprint survives rotation
   assert.equal((await post("/api/rooms/ROTATE1/start", {}, hostOld)).status, 200);

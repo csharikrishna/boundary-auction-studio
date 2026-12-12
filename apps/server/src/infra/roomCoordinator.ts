@@ -45,6 +45,7 @@ export class RoomCoordinator {
   private lastPresenceSweepAt = new Map<string, number>();
   private presenceBusyRooms = new Set<string>();
   private unsubscribeFanout: (() => Promise<void>) | null = null;
+  private fanoutListener: ((raw: string) => void) | null = null;
   private onLocalRevokeCallbacks = new Set<(tokenId: string, reason: string) => void>();
 
   constructor(
@@ -171,7 +172,7 @@ export class RoomCoordinator {
       }
     }
 
-    this.unsubscribeFanout = await cache.subscribe(FANOUT_CHANNEL, (raw) => {
+    this.fanoutListener = (raw: string) => {
       try {
         const msg = JSON.parse(raw) as CoordinatorFanoutMessage;
         if (!msg || msg.originInstanceId === this.instanceId) return;
@@ -195,7 +196,8 @@ export class RoomCoordinator {
       } catch {
         /* ignore malformed pubsub message */
       }
-    });
+    };
+    this.unsubscribeFanout = await cache.subscribe(FANOUT_CHANNEL, this.fanoutListener);
 
     if (this.deps.onAuditEvent) {
       engine.on("auditEvent", this.deps.onAuditEvent);
@@ -212,6 +214,9 @@ export class RoomCoordinator {
   }
 
   async publishFanout(type: CoordinatorFanoutMessage["type"], roomId: string, payload: unknown): Promise<void> {
+    // A sole local subscriber discards our own envelope. Avoid encoding it.
+    // Redis, unknown cache implementations, revocations and peers keep the original path.
+    if (type !== "revoke" && this.deps.cache.mode === "memory" && this.unsubscribeFanout && this.fanoutListener && this.deps.cache.hasOtherLocalSubscribers?.(FANOUT_CHANNEL,this.fanoutListener) === false) return;
     const msg: CoordinatorFanoutMessage = {
       originInstanceId: this.instanceId,
       type,
@@ -594,6 +599,7 @@ export class RoomCoordinator {
     if (this.unsubscribeFanout) {
       await this.unsubscribeFanout();
       this.unsubscribeFanout = null;
+      this.fanoutListener = null;
     }
     this.localChains.clear();
     this.onLocalRevokeCallbacks.clear();

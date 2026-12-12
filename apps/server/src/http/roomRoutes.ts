@@ -402,11 +402,15 @@ export function registerRoomRoutes(
       // Hash the authorized representation, not only its version: restored state
       // and viewer-specific fields can differ even at the same version.
       const { serverNow, ...stableState } = state;
-      const etag = `W/"room-${createHash("sha256").update(JSON.stringify(stableState)).digest("hex")}"`;
+      const stableJson = JSON.stringify(stableState);
+      const etag = `W/"room-${createHash("sha256").update(stableJson).digest("hex")}"`;
       res.setHeader("ETag", etag);
       res.setHeader("X-Room-Server-Now", String(serverNow ?? Date.now()));
       if (req.headers["if-none-match"] === etag) return res.status(304).end();
-      res.json(state);
+      // Reuse the hashed bytes for the default Express JSON configuration.
+      // Custom serialization settings retain the original response behavior.
+      if (res.app.get("json replacer") || res.app.get("json spaces") || res.app.get("json escape") || serverNow === undefined) return res.json(state);
+      res.type("json").send(stableJson.slice(0, -1) + ',"serverNow":' + JSON.stringify(serverNow) + "}");
     }
     catch (error) { res.status(404).json({ error: getErrorMessage(error) }); }
   }));

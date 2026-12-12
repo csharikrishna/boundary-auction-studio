@@ -25,6 +25,8 @@ export interface CacheClient {
   acquireOrRenewLease(key: string, ownerToken: string, ttlMs: number): Promise<boolean>;
   publish(channel: string, payload: string): Promise<void>;
   subscribe(channel: string, handler: (payload: string) => void): Promise<() => Promise<void>>;
+  /** Only implemented by an isolated memory bus; unknown handlers fail safe. */
+  hasOtherLocalSubscribers?(channel: string, own: (payload: string) => void): boolean;
   markRevoked(tokenId: string, ttlSeconds: number): Promise<void>;
   isRevoked(tokenId: string): Promise<boolean>;
   readRevocationStatus?(tokenId: string): Promise<"revoked" | "ready" | "uninitialized">;
@@ -255,6 +257,7 @@ export async function createCacheClient(redisUrl: string): Promise<CacheClient> 
       async acquireLock(key, ownerToken, ttlMs) { return localAcquire(key, ownerToken, ttlMs, false); },
       async releaseLock(key, ownerToken) { localRelease(key, ownerToken); },
       async acquireOrRenewLease(key, ownerToken, ttlMs) { return localAcquire(key, ownerToken, ttlMs, true); },
+      hasOtherLocalSubscribers(channel, own) { const listeners = localBus.listeners(channel); return listeners.length !== 1 || listeners[0] !== own; },
       async publish(channel, payload) { queueMicrotask(() => localBus.emit(channel, payload)); },
       async subscribe(channel, handler) {
         localBus.on(channel, handler);

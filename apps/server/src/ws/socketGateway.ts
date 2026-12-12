@@ -143,9 +143,7 @@ export function registerSocketGateway(
           if (coordinator) {
             if (connected) {
               await coordinator.renewPresenceLease(room, pid, socket.id, 45_000);
-              const seatId = engine.getSeatId(pid);
-              const cur = (engine.getState(room).participants ?? []).find((p) => p.id === seatId);
-              if (cur && !cur.connected) await coordinator.withRoomMutation(room, apply);
+              if (engine.isParticipantAway(room,pid)) await coordinator.withRoomMutation(room, apply);
             } else {
               const remaining = releasedSocketId
                 ? await coordinator.releasePresenceLease(room, pid, releasedSocketId)
