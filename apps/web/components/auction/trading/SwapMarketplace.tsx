@@ -450,7 +450,7 @@ export function SwapMarketplace({
                   <div className="trade-buyer-actions">
                     <button
                       type="button"
-                      className="primary-cta"
+                      className="btn-go"
                       disabled={busy || Boolean(acceptDisabledReason)}
                       onClick={() => setSwapConfirmModal(swap)}
                     >
@@ -466,7 +466,7 @@ export function SwapMarketplace({
                     </button>
                     <button
                       type="button"
-                      className="host-btn danger"
+                      className="btn-stop"
                       disabled={busy || !isTradeWindow}
                       onClick={() =>
                         void emitWsOrRest(
@@ -503,7 +503,7 @@ export function SwapMarketplace({
                   <div className="trade-buyer-actions">
                     <button
                       type="button"
-                      className="host-btn danger"
+                      className="btn-stop"
                       disabled={busy}
                       onClick={() =>
                         void emitWsOrRest(

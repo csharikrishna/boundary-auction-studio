@@ -57,5 +57,24 @@
 .results-spend-chart span{text-align:right}
 @media(prefers-reduced-motion:no-preference){.championship-leader{animation:result-reveal .35s ease-out both}@keyframes result-reveal{from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}}
 
+.results-download-menu { position: relative; display: inline-block; }
+.results-download-menu summary { list-style: none; cursor: pointer; }
+.results-download-menu summary::-webkit-details-marker { display: none; }
+.results-download-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 240px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 14px 32px rgba(11, 30, 75, .16);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.results-download-popover button { width: 100%; justify-content: flex-start; }
 .results-compare-selects input{min-width:0;width:100%;min-height:44px;padding:8px;border:1px solid var(--border-strong);border-radius:8px;color:var(--text);background:var(--surface-2)}
 .results-spend-chart>div{grid-template-columns:65px minmax(0,1fr) minmax(65px,100px)}

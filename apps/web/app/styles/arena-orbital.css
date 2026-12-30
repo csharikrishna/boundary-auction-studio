@@ -271,8 +271,8 @@
   background: #eab308;
   color: #141108;
 }
-.orbital-pod-badge.paddle { background: #10b981; color: #032217; }
-[data-theme="light"] .orbital-pod-badge.paddle { background: #1d3d8d; color: #ffffff; }
+.orbital-pod-badge.paddle { background: var(--btn-focus); color: var(--btn-focus-ink); }
+[data-theme="light"] .orbital-pod-badge.paddle { background: var(--btn-focus); color: var(--btn-focus-ink); }
 .orbital-pod-purse { display: block; font: 800 10px 'DM Mono', monospace; color: var(--accent-2); margin-top: 1px; white-space: nowrap; }
 .orbital-pod.density-compact .orbital-pod-purse,
 .orbital-pod.density-dense .orbital-pod-purse { font-size: 9.5px; letter-spacing: -0.02em; }
@@ -401,32 +401,33 @@
 .orbital-paddle-btn {
   flex: 1 1 auto;
   min-width: 0;
-  height: 38px;
+  height: 46px;
   border: 0;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #f3c85c, #d4a135);
-  color: #161105;
-  font: 800 12.5px 'Manrope', sans-serif;
+  border-radius: 12px;
+  background: var(--btn-action);
+  color: var(--btn-action-ink);
+  font: 800 13.5px 'Manrope', sans-serif;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 10px;
+  gap: 7px;
+  padding: 0 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
-  box-shadow: 0 6px 16px rgba(212, 161, 53, 0.28);
-  transition: transform 130ms ease, filter 130ms ease;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--btn-action) 34%, transparent);
+  transition: transform 130ms ease, background-color 130ms ease;
 }
-.orbital-paddle-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.04); }
+.orbital-paddle-btn:hover:not(:disabled) { background: var(--btn-action-hover); transform: translateY(-1px); }
 .orbital-paddle-btn:active:not(:disabled) { transform: scale(0.98); }
-.orbital-paddle-btn:disabled { opacity: 0.56; cursor: not-allowed; box-shadow: none; }
+.orbital-paddle-btn:disabled { background: var(--btn-disabled); color: var(--btn-disabled-ink); cursor: not-allowed; box-shadow: none; }
 .orbital-paddle-btn.leading {
-  background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
-  color: var(--accent-2);
-  border: 1px solid var(--accent);
-  opacity: 0.95;
+  background: var(--btn-go-soft);
+  color: var(--btn-go);
+  border: 1.5px solid var(--btn-go);
+  box-shadow: none;
+  opacity: 1;
 }
 
 .orbital-menu-btn {

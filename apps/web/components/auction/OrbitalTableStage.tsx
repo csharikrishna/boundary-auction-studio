@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { Camera, Gavel, MoreVertical } from "lucide-react";
+import { Gavel, MoreVertical } from "lucide-react";
 import type { AuctionRoomController } from "../../hooks/useAuctionRoom";
 import { computeOrbitalSeatCoords } from "../../lib/orbitalLayout";
 import { formatCompactMoney, formatMoney, getTeamMeta, teamManagerLabel } from "../../lib/teams";
@@ -30,7 +30,6 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
     normalizedRoomId,
     emitWsOrRest,
     setControlsOpen,
-    setMediaModalQuery,
     setDossierPlayer,
     clockOffsetMs,
     nextUpPlayer,
@@ -120,19 +119,17 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
               <div className="orbital-player-info">
                 <div className="orbital-lot-line">
                   <span className="orbital-lot-pill">
-                    LOT #{room.currentPlayerIndex + 1}/{room.queueLength}
+                    LOT {room.currentPlayerIndex + 1}/{room.queueLength}
                   </span>
                   <span className="orbital-set-text" title={activePlayer.set}>{activePlayer.set}</span>
-                  {typeof activePlayer.lastLoScore === "number" && (
-                    <button
-                      type="button"
-                      className="lo-score-pill"
-                      onClick={() => setDossierPlayer(activePlayer)}
-                      title="Open player dossier"
-                    >
-                      LO <b>{activePlayer.lastLoScore}</b>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="lo-score-pill"
+                    onClick={() => setDossierPlayer(activePlayer)}
+                    title={typeof activePlayer.lastLoScore === "number" ? `Past auction score: ${activePlayer.lastLoScore} — tap for full player stats` : "Tap for full player stats"}
+                  >
+                    Stats
+                  </button>
                 </div>
 
                 <h1 className="orbital-player-name">
@@ -199,35 +196,26 @@ export function OrbitalTableStage({ ctrl }: { ctrl: AuctionRoomController }) {
                 className={`orbital-paddle-btn ${isLeadingBid ? "leading" : ""}`}
                 disabled={Boolean(bidBlockReason) || busy}
                 onClick={handleBid}
+                title={incrementLabel ? `Bid step: ${incrementLabel}` : undefined}
               >
-                <Gavel size={15} />
+                <Gavel size={16} />
                 <span>
-                  {bidBlockReason
-                    ? bidBlockReason
-                    : `Raise Paddle · ${formatMoney(nextBidLakh)} ${incrementLabel}`}
+                  {isLeadingBid
+                    ? "You're Leading ✓"
+                    : bidBlockReason
+                      ? bidBlockReason
+                      : `Raise Paddle · ${formatMoney(nextBidLakh)}`}
                 </span>
               </button>
-
-              {isHost && (
-                <button
-                  type="button"
-                  className="orbital-menu-btn"
-                  onClick={() => setMediaModalQuery(activePlayer.name)}
-                  title="Edit / upload player portrait"
-                  aria-label="Edit player photo"
-                >
-                  <Camera size={15} />
-                </button>
-              )}
 
               <button
                 type="button"
                 className="orbital-menu-btn"
                 onClick={() => setControlsOpen(true)}
-                title="Room options & host controls"
+                title="More options & host controls (pause, photo, end)"
                 aria-label="Open controls"
               >
-                <MoreVertical size={15} />
+                <MoreVertical size={16} />
               </button>
             </div>
           </>

@@ -119,16 +119,21 @@ export function ArchivedRoomView({roomId}:{roomId:string}){
             :`Read-only finalized results. ${data?.expiresAt?`Available until ${new Date(data.expiresAt).toLocaleDateString()}`:""}`}
         </p>
         <div className="archive-actions">
-          <Link href="/" className="secondary-button">{data?"Play another auction":"Lobby"}</Link>
-          <Link href="/archive" className="secondary-button">My auctions</Link>
-          {data&&<>
-            <button type="button" className="primary-cta" onClick={()=>void shareResults()}><Share2 size={14}/> Share results</button>
-            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void saveResultsCard()}>Download Result PNG</button>
-            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void download("pdf")}>Download PDF</button>
-            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void download("xlsx")}>Download Excel</button>
-            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>
-            <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void downloadAllSquadsZip(true)}>Download Complete Results (.zip)</button>
+          <Link href="/" className={data ? "primary-cta" : "secondary-button"}>{data ? "Play another auction" : "Lobby"}</Link>
+          {data && <>
+            <button type="button" className="btn-focus" onClick={() => void shareResults()}><Share2 size={14}/> Share results</button>
+            <details className="results-download-menu">
+              <summary className="secondary-button"><Download size={14}/> Downloads ▾</summary>
+              <div className="results-download-popover">
+                <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void saveResultsCard()}>Download Result PNG</button>
+                <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void download("pdf")}>Download PDF</button>
+                <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void download("xlsx")}>Download Excel</button>
+                <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam} onClick={()=>void downloadAllSquadsZip()}>Download Squad Cards (.zip)</button>
+                <button type="button" className="secondary-button" disabled={!!busy||!!savingTeam||data.canExport===false} onClick={()=>void downloadAllSquadsZip(true)}>Download Complete Results (.zip)</button>
+              </div>
+            </details>
           </>}
+          <Link href="/archive" className="secondary-button">My auctions</Link>
         </div>
         {data?.canExport===false&&<p className="championship-context">PDF, Excel and complete package downloads require participant or authorized viewer access. Public results and result images remain available.</p>}
         {shareStatus&&<p role="status">{shareStatus}</p>}

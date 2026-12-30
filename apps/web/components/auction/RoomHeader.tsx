@@ -9,15 +9,12 @@ import {
   Check,
   Copy,
   Eye,
-  Flag,
   Layers,
   List,
   Moon,
-  Pause,
   Play,
   Settings as SettingsIcon,
   Share2,
-  SkipForward,
   SlidersHorizontal,
   Sun,
   TrendingUp,
@@ -61,7 +58,6 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
     desktopSection,
     setDesktopSection,
     isHost,
-    auction,
     busy,
     emitWsOrRest,
     normalizedRoomId,
@@ -369,58 +365,31 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
 
           <div className="desk-topbar-right">
             <VoiceControls />
-            {isHost && (room.status === "active" || room.status === "ready") && (
-              <>
-                {room.status === "active" && (
-                  <button
-                    type="button"
-                    className="host-btn"
-                    style={{ height: 28, padding: "0 7px", fontSize: 11 }}
-                    disabled={busy}
-                    onClick={() =>
-                      void emitWsOrRest(
-                        room.paused ? "room:resume" : "room:pause",
-                        { roomId: normalizedRoomId },
-                        () => (room.paused ? api.resume(normalizedRoomId) : api.pause(normalizedRoomId)),
-                      )
-                    }
-                    title={room.paused ? "Resume auction" : "Pause auction"}
-                  >
-                    {room.paused ? <><Play size={12} /> Resume</> : <><Pause size={12} /> Pause</>}
-                  </button>
-                )}
-                {room.status === "active" && auction?.bidCount === 0 && (
-                  <button
-                    type="button"
-                    className="host-btn"
-                    style={{ height: 28, padding: "0 7px", fontSize: 11 }}
-                    disabled={busy}
-                    onClick={() => void emitWsOrRest("room:skip", { roomId: normalizedRoomId }, () => api.skip(normalizedRoomId))}
-                    title="Skip unbid player"
-                  >
-                    <SkipForward size={12} /> Skip
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="host-btn danger"
-                  style={{ height: 30, padding: "0 9px" }}
-                  disabled={busy}
-                  onClick={() => ctrl.setEndConfirmOpen(true)}
-                  title="End auction and compute final rankings"
-                >
-                  <Flag size={12} /> End
-                </button>
-              </>
+            {isHost && room.status === "active" && room.paused && (
+              <button
+                type="button"
+                className="btn-go-pill"
+                disabled={busy}
+                onClick={() =>
+                  void emitWsOrRest(
+                    "room:resume",
+                    { roomId: normalizedRoomId },
+                    () => api.resume(normalizedRoomId),
+                  )
+                }
+                title="Resume paused auction"
+              >
+                <Play size={12} /> Resume
+              </button>
             )}
 
             <button
               type="button"
               className="desk-meta-chip"
-              onClick={() => void copyText(room.roomId, `Room code ${room.roomId} copied!`)}
-              title="Click to copy Room code"
+              onClick={() => void copyText(shareUrl, `Room ${room.roomId} invite link copied!`)}
+              title="Click to copy invite link"
             >
-              <span>Room:</span>
+              {copied ? <Check size={13} /> : <Copy size={13} />}
               <strong>{room.roomId}</strong>
             </button>
 
@@ -433,18 +402,8 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
               <span className={`live-dot ${connected ? "on" : "off"}`} />
               <Users size={13} />
               <strong>
-                {claimedCount} / {room.teams.length}
+                {claimedCount}/{room.teams.length}
               </strong>
-            </button>
-
-            <button
-              type="button"
-              className="desk-icon-btn"
-              onClick={() => void copyText(shareUrl, "Shareable room link copied!")}
-              title="Copy room link"
-              aria-label="Copy room link"
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
             </button>
 
             <button
@@ -453,7 +412,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
               onClick={handleSoundToggle}
               title={muted ? "Unmute sound" : audioReady ? "Mute sound" : "Tap to enable browser audio"}
               aria-label={muted ? "Unmute sound" : audioReady ? "Toggle sound" : "Enable browser audio"}
-              style={!muted && !audioReady ? { borderColor: "var(--accent)", color: "var(--accent)" } : undefined}
+              style={!muted && !audioReady ? { borderColor: "var(--btn-focus)", color: "var(--btn-focus)" } : undefined}
             >
               {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
@@ -472,7 +431,7 @@ export function RoomHeader({ ctrl, variant }: RoomHeaderProps) {
               type="button"
               className="desk-icon-btn"
               onClick={() => setControlsOpen((o) => !o)}
-              title="Room & host controls"
+              title="More options & host controls (pause, end, share)"
               aria-label="Open controls"
             >
               <SettingsIcon size={14} />

@@ -339,6 +339,7 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading",name=re.compile("Completed auction"))).to_be_visible(timeout=20000)
     expect(page.get_by_role("heading",name=outcome_title,exact=True)).to_be_visible(timeout=20000)
     expect(page.get_by_role("heading",name="Market highlights")).to_be_visible(timeout=20000)
+    page.locator(".results-download-menu > summary").click()
     with page.expect_download(timeout=20000) as d:
         page.get_by_role("button",name="Download Result PNG").click()
     d.value.save_as(str(out/"auction-results.png"))

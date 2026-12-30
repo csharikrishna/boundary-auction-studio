@@ -173,7 +173,7 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
               {isHost && room.status !== "complete" && (
                 <button
                   type="button"
-                  className="host-btn danger"
+                  className="btn-stop"
                   disabled={busy}
                   onClick={() => {
                     setControlsOpen(false);
@@ -189,7 +189,7 @@ export function ArenaModals({ ctrl }: { ctrl: AuctionRoomController }) {
               {myParticipant && (
                 <button
                   type="button"
-                  className="secondary-button"
+                  className="btn-stop"
                   disabled={busy || !ctrl.online}
                   onClick={() => void handleSignOutSession()}
                 >

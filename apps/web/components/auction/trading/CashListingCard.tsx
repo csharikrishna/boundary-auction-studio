@@ -235,7 +235,7 @@ export function CashListingCard({
                   <div className="trade-agreement-actions">
                     <button
                       type="button"
-                      className="primary-cta"
+                      className="btn-go"
                       disabled={busy || Boolean(confirmBlock)}
                       onClick={() => invoke("confirm")}
                     >
@@ -243,7 +243,7 @@ export function CashListingCard({
                     </button>
                     <button
                       type="button"
-                      className="secondary-button"
+                      className="btn-stop"
                       disabled={busy || !isTradeWindow}
                       onClick={() => invoke("cancel_agreement")}
                     >

@@ -581,43 +581,27 @@
   font-weight: 600;
 }
 
-/* Signature Navy + Gold-Stripe CTA */
+/* Unified Action Gold CTA (1 main action per screen) */
 .lobby-cta-primary {
   position: relative;
   overflow: hidden;
   width: 100%;
-  min-height: 50px;
+  min-height: 52px;
   border: 0;
-  border-radius: 12px;
-  background: linear-gradient(95deg, #0b1e4b 0%, #103276 55%, #174ea6 100%);
-  color: #ffffff;
+  border-radius: 14px;
+  background: var(--btn-action);
+  color: var(--btn-action-ink);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
-  padding: 13px 44px;
-  font: 800 13.5px 'Manrope', sans-serif;
-  letter-spacing: 0.04em;
-  box-shadow: 0 10px 24px rgba(11, 30, 75, 0.24);
-  transition: transform .14s ease, filter .14s ease;
+  padding: 13px 28px;
+  font: 800 14.5px 'Manrope', sans-serif;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--btn-action) 34%, transparent);
+  transition: transform .14s ease, background-color .14s ease, box-shadow .14s ease;
 }
-.lobby-cta-primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
-.lobby-cta-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-.cta-gavel-gold { color: #f2be54; }
-.cta-gold-stripes {
-  position: absolute;
-  right: 22px;
-  top: -10px;
-  bottom: -10px;
-  width: 28px;
-  background: linear-gradient(
-    90deg,
-    transparent 0 4px,
-    #e0ad45 4px 10px,
-    transparent 10px 16px,
-    #e0ad45 16px 21px,
-    transparent 21px
-  );
-  transform: skewX(-24deg);
-  opacity: 0.92;
-}
+.lobby-cta-primary:hover:not(:disabled) { transform: translateY(-1px); background: var(--btn-action-hover); }
+.lobby-cta-primary:disabled { background: var(--btn-disabled); color: var(--btn-disabled-ink); box-shadow: none; cursor: not-allowed; }
+.cta-gavel-gold { color: var(--btn-action-ink); }
+.cta-gold-stripes { display: none; }

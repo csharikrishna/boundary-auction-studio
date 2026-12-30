@@ -24,10 +24,12 @@
 }
 .arena-tab b { padding: 1px 6px; border-radius: 99px; background: var(--surface-3); font: 600 10px 'DM Mono', monospace; }
 .arena-tab.active {
-  border-color: var(--accent);
-  color: var(--accent-2);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-color: var(--btn-focus);
+  color: var(--btn-focus-ink);
+  background: var(--btn-focus);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--btn-focus) 24%, transparent);
 }
+.arena-tab.active b { background: rgba(255, 255, 255, .24); color: #ffffff; }
 
 /* Activity & Chat Feed */
 .feed-panel { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -92,7 +94,7 @@
 .sold-card-top > div { flex: 1 1 auto; min-width: 0; }
 .sold-card-top strong { display: block; font-size: 13px; }
 .sold-card-top small { color: var(--muted); font-size: 11px; }
-.sold-pill { padding: 3px 8px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-2); font: 700 10px 'DM Mono', monospace; }
+.sold-pill { padding: 3px 8px; border-radius: 999px; background: var(--btn-go-soft); color: var(--btn-go); font: 800 10px 'DM Mono', monospace; }
 .sold-card-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .sold-card-actions button {
   display: inline-flex;
@@ -135,15 +137,17 @@
 }
 .chat-form button {
   width: 42px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 0;
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--btn-focus);
+  color: var(--btn-focus-ink);
   display: grid;
   place-items: center;
   cursor: pointer;
+  transition: background-color .14s ease;
 }
-.chat-form button:disabled { opacity: .45; cursor: not-allowed; }
+.chat-form button:hover:not(:disabled) { background: var(--btn-focus-hover); }
+.chat-form button:disabled { background: var(--btn-disabled); color: var(--btn-disabled-ink); cursor: not-allowed; }
 
 /* Squads Accordion & Role Groups */
 .team-badge-sq {
