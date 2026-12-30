@@ -57,3 +57,14 @@ export function limitConcurrentUploads(max = 2) {
 
 export const uploadCapacity = limitConcurrentUploads();
 
+
+
+/** Express JSON parser errors can carry the entire submitted body, including credentials. */
+export function safeBodyParserError(error: unknown): { status: number; message: string } | null {
+  if (!error || typeof error !== "object") return null;
+  const type = (error as { type?: unknown }).type;
+  if (type === "entity.parse.failed") return { status: 400, message: "Malformed JSON request." };
+  if (type === "entity.too.large") return { status: 413, message: "Request body too large." };
+  if (type === "request.aborted" || type === "request.size.invalid") return { status: 400, message: "Invalid request body." };
+  return null;
+}

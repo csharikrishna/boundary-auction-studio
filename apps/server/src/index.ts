@@ -13,8 +13,8 @@ import { OPEN_ROOM_TOMBSTONE_TTL_SECONDS } from "./auction/engineTypes.js";
 import { DataRepository } from "./data/repository.js";
 import { registerImageRoutes } from "./http/imageRoutes.js";
 import { registerRoomRoutes } from "./http/roomRoutes.js";
-import { getErrorMessage } from "./http/utils.js";
-import { buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
+import { getErrorMessage, safeBodyParserError } from "./http/utils.js";
+import { assertProductionConfiguration, buildCorsOriginChecker, loadServerEnv } from "./infra/env.js";
 import { createCacheClient } from "./infra/redisCache.js";
 import { RoomAuditQueue } from "./infra/auditQueue.js";
 import { ResourceMonitor } from "./infra/resourceMonitor.js";
@@ -23,12 +23,13 @@ import { createSupabaseStore } from "./infra/supabaseStore.js";
 import { getCompactImageMap, resolveCachedPlayerImage, loadImageManifest, saveImageManifestIfChanged, type CompactPlayerImage } from "./media/imageManifest.js";
 
 import { registerSocketGateway } from "./ws/socketGateway.js";
+import { socketCompressionOptions } from "./ws/socketCompression.js";
 import { registerVoiceGateway } from "./voice/gateway.js";
 
 dotenv.config({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
 const env = loadServerEnv();
-if (env.nodeEnv === "production" && !env.importAdminKey) throw new Error("IMPORT_ADMIN_KEY is required in production.");
+assertProductionConfiguration(env);
 const repository = new DataRepository();
 const playerImageManifestPath = fileURLToPath(new URL("../../../data/player-images/index.json", import.meta.url));
 const webPublicRoot = fileURLToPath(new URL("../../../apps/web/public", import.meta.url));
@@ -350,7 +351,7 @@ io = new Server(httpServer, {
     if (typeof corsOrigin === "function") corsOrigin(origin, (error, allowed) => callback(error?.message ?? null, Boolean(allowed)));
     else callback(null, true);
   },
-  perMessageDeflate: { threshold: 2048, serverNoContextTakeover: true, clientNoContextTakeover: true, concurrencyLimit: 4 },
+  perMessageDeflate: socketCompressionOptions(process.env.WS_COMPRESSION_CONCURRENCY),
   httpCompression: { threshold: 2048 },
   pingInterval: 25000,
   pingTimeout: 20000,
@@ -364,8 +365,11 @@ resourceMonitor.start(60_000);
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   const msg = getErrorMessage(error);
   if (msg.includes("CORS policy")) return res.status(403).json({ error: msg });
-  console.error(error);
+  const bodyError = safeBodyParserError(error);
+  if (bodyError) return res.status(bodyError.status).json({ error: bodyError.message });
   if (error instanceof multer.MulterError) return res.status(400).json({ error: error.message });
+  // Never log raw request bodies, headers, credential-bearing errors or upstream payloads.
+  console.error("Unexpected request error:", error instanceof Error ? error.name : "UnknownError");
   res.status(500).json({ error: "Unexpected server error." });
 });
 

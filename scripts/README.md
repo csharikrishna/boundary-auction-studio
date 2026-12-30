@@ -70,6 +70,8 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - scrape-player-images.mjs
 - stamp-web-release.mjs
 - tests/
+- transport-process-load.mjs
+- transport-qualification.mjs
 - verify-architecture.mjs
 - verify-docs.mjs
 - verify-export-files.mjs
@@ -81,3 +83,11 @@ See [repository architecture](../docs/ARCHITECTURE.md) and [agent instructions](
 - voice-p2p-browser-check.py
 <!-- module-inventory:end -->
 <!-- boundary-docs:end -->
+
+Transport diagnostic (PR only): compare production-equivalent compression, level 1, higher threshold and uncompressed reference, with selected transport combinations, using disposable worktrees and CI Redis. Captures server CPU, memory, event loop, reconnect, REST, and WebSocket TCP bytes. Reports 500 ms latency failures without aborting the other variants; no candidate is authorized for merge until exact-head performance and correctness qualification. This is not a production benchmark.
+
+The follow-up compression sweep preserves the 2 KiB baseline and varies thresholds 3–7 KiB and concurrency limits 8/16/32 separately, using the same four workload configurations and byte accounting. No new runtime defaults until evidence establishes a useful latency/bandwidth trade-off.
+
+Selected runtime candidate: `WS_COMPRESSION_CONCURRENCY` defaults to 4, supports 8/16/32 and preserves the 2048-byte threshold and no-context-takeover settings. Exact-head fixture imports the production helper; compares default memory mode (4) and explicitly selected Redis mode (32), with five matched rounds. Diagnostic acceptance checks tail latency, REST, reconnection, wall time, CPU, RSS and egress; failed acceptance blocks production enablement, not measurement collection. This is not a claim of deployment readiness.
+
+Selected transport qualification runs the full exact PR checkout against the disposable baseline checkout. It also checks server event-loop tail delay; opt-in compression remains disabled by default if diagnostic acceptance fails.

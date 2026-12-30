@@ -13,6 +13,7 @@ type WsAck = {
   version?: number;
   viewerSeatId?: string | null;
   disbanded?: boolean;
+  requiresPasscode?: boolean;
 };
 
 interface UseAuctionSocketArgs {
@@ -134,6 +135,7 @@ export function useAuctionSocket({
           }
           // Retry lost acknowledgements only, not authorization failures.
           if (error || ack?.ok) joinTimer = window.setTimeout(joinActiveRoom, 1500 + Math.random() * 1000);
+          else if (ack?.requiresPasscode) onRoomAccessLostRef.current?.();
           else if (ack?.disbanded) onRoomDisbandedRef.current?.(ack.error || "This open room was disbanded.");
           else showToastRef.current(ack?.error || "Could not join live room.");
         });
@@ -350,7 +352,8 @@ export function useAuctionSocket({
       if (payload?.roomId !== normalizedRoomId || typeof payload.spectatorCount !== "number") return;
       setRoom((prev) => (prev && prev.roomId === normalizedRoomId ? { ...prev, spectatorCount: payload.spectatorCount } : prev));
     });
-    socket.on("room:error", (err: { message?: string; revoked?: boolean; rotated?: boolean }) => {
+    socket.on("room:error", (err: { message?: string; revoked?: boolean; rotated?: boolean; requiresPasscode?: boolean }) => {
+      if (err?.requiresPasscode) { staleRef.current = true; setConnected(false); onRoomAccessLostRef.current?.(); return; }
       if (err?.rotated) {
         // Rotation explicitly disconnects the old socket. Resolve the saved or
         // prepared identity before binding again; never rejoin with the old key.

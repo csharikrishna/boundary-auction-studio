@@ -12,6 +12,8 @@ import { registerSocketGateway } from "../src/ws/socketGateway.js";
 import { createCacheClient } from "../src/infra/redisCache.js";
 import { createSupabaseStore } from "../src/infra/supabaseStore.js";
 import type { ServerEnv } from "../src/infra/env.js";
+import { issueRoomAccessToken, verifyRoomAccessToken } from "../src/infra/participantSession.js";
+import { createHmac } from "node:crypto";
 
 test("REST-issued credentials authenticate socket commands, reject cross-room actions and keep multiple tabs connected", {timeout:15000}, async t => {
   const repository = new DataRepository();
@@ -59,6 +61,15 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   assert.ok((await viewer.json()).viewerSeatId);
   const privateRoom = await post("/api/rooms",{roomId:"ROOM-PRIVATE",isPrivate:true,roomPasscode:"secret-pass"});
   assert.equal(privateRoom.status,201);
+  // Simulate a durable reservation collision on the generated room ID.
+  supabase.enabled=true; const attempts:string[]=[];
+  supabase.reserveRoomCode=async id=>{attempts.push(id);return attempts.length>1;};
+  const collision=await post("/api/rooms",{isPrivate:true,roomPasscode:"collision-pass"});
+  supabase.enabled=false;
+  assert.equal(collision.status,201);const recovered=await collision.json();
+  assert.equal(attempts.length,2);assert.equal(recovered.roomId,attempts[1]);
+  assert.equal(verifyRoomAccessToken(recovered.roomId,recovered.roomAccessToken),true);
+  assert.equal((await post(`/api/rooms/${recovered.roomId}/unlock`,{passcode:"collision-pass"})).status,200);
   const forbidden = await fetch(base+"/api/rooms/ROOM-PRIVATE",{headers:{"If-None-Match":publicEtag}});
   assert.equal(forbidden.status,403);
   assert.equal((await post("/api/rooms/ROOM-B/start",{},token)).status,401);
@@ -89,4 +100,24 @@ test("REST-issued credentials authenticate socket commands, reject cross-room ac
   assert.equal(engine.getState("ROOM-A").participants?.[0].connected,false);
   assert.equal(engine.getState("ROOM-B").status,"waiting");
   assert.equal((await second.timeout(2000).emitWithAck("room:start",{roomId:"ROOM-B"})).ok,false);
+  t.mock.timers.enable({apis:["Date"],now:Date.now()});
+  const spectator=connect(base,{transports:["websocket"],forceNew:true,reconnection:false});clients.push(spectator);
+  await new Promise<void>((resolve,reject)=>{spectator.once("connect",resolve);spectator.once("connect_error",reject);});
+  const oldSecret=process.env.PARTICIPANT_SESSION_SECRET;
+  process.env.PARTICIPANT_SESSION_SECRET="fixture-secret";
+  try {
+    const nonce="a".repeat(32),sig=createHmac("sha256","fixture-secret").update(`access:ROOM-PRIVATE:${nonce}`).digest("hex").slice(0,32);
+    assert.equal(verifyRoomAccessToken("ROOM-PRIVATE",`r1.${nonce}.${sig}`),false);
+    const denied=await spectator.timeout(2000).emitWithAck("room:join",{roomId:"ROOM-PRIVATE",roomAccessToken:`r1.${nonce}.${sig}`});
+    assert.equal(denied.ok,false);assert.equal(denied.requiresPasscode,true);
+  } finally { if(oldSecret===undefined)delete process.env.PARTICIPANT_SESSION_SECRET;else process.env.PARTICIPANT_SESSION_SECRET=oldSecret; }
+  const access=issueRoomAccessToken("ROOM-PRIVATE",60);
+  const join=await spectator.timeout(2000).emitWithAck("room:join",{roomId:"ROOM-PRIVATE",roomAccessToken:access});
+  assert.equal(join.ok,true);
+  assert.equal((await spectator.timeout(2000).emitWithAck("room:resync",{})).ok,true);
+  t.mock.timers.tick(61_000);
+  const lost=new Promise<void>(resolve=>spectator.once("disconnect",()=>resolve()));
+  spectator.emit("room:resync",{});
+  await lost;
+  assert.equal(spectator.connected,false);
 });

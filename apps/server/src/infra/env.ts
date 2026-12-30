@@ -51,3 +51,18 @@ export function buildCorsOriginChecker(env: ServerEnv) {
     callback(new Error("Origin not permitted by CORS policy."));
   };
 }
+
+
+/** Hosted authority must never accidentally start in demo mode or reuse provider credentials. */
+export function assertProductionConfiguration(env: ServerEnv, source: NodeJS.ProcessEnv = process.env): void {
+  if (env.nodeEnv !== "production") return;
+  const httpsOrigin=(raw:string)=>{try{const u=new URL(raw);return u.protocol==="https:"&&!u.username&&!u.password&&u.pathname==="/"&&!u.search&&!u.hash;}catch{return false;}};
+  const strong=(raw:string)=>raw.length>=32&&!/^(change.me|example|placeholder|your[-_])/i.test(raw);
+  const session=source.PARTICIPANT_SESSION_SECRET||"";
+  if(!strong(session)||!strong(env.importAdminKey)||session===env.importAdminKey||session===env.supabaseServiceKey||env.importAdminKey===env.supabaseServiceKey) throw new Error("Production requires separate dedicated session and admin secrets.");
+  if(!env.frontendOrigins.length||!env.frontendOrigins.every(httpsOrigin))throw new Error("Production requires explicit HTTPS frontend origins.");
+  if(!env.supabaseServiceKey||!httpsOrigin(env.supabaseUrl))throw new Error("Production requires configured HTTPS Supabase storage.");
+  try{const u=new URL(env.redisUrl);if(!["redis:","rediss:"].includes(u.protocol)||!u.hostname||u.search||u.hash)throw new Error();}catch{throw new Error("Production requires configured Redis coordination.");}
+  if(source.ALLOW_LOCAL_ADMIN_BYPASS==="true")throw new Error("Local admin bypass is not permitted in production.");
+  if(source.WS_COMPRESSION_CONCURRENCY && source.WS_COMPRESSION_CONCURRENCY.trim()!=="4")throw new Error("Experimental compression settings are not qualified for production.");
+}

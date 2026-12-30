@@ -208,3 +208,13 @@ test("known offline browser never sends or queues a mutation",async t=>{
   await assert.rejects(request("/api/rooms/TEST"),/offline/i);
   assert.equal(calls,0);
 });
+
+
+test("origin requests disallow redirects even if caller requests follow", async t => {
+  t.mock.method(globalThis,"fetch",async (_url,init)=>{
+    assert.equal(init?.redirect,"error");
+    assert.equal(new Headers(init?.headers).get("x-admin-key"),"test-key");
+    return new Response("{}",{status:200});
+  });
+  await request("/api/admin/player-images",{headers:{"x-admin-key":"test-key"},redirect:"follow"});
+});

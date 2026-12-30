@@ -360,3 +360,24 @@ test("durable revocation survives cache acknowledgement failure",async t=>{
  assert.equal(await cache.getPendingTrade!("STARTER"),null);
  assert.equal(commits,2);
 });
+
+
+test("JSON parser errors never expose raw credential-bearing bodies", async () => {
+  const {safeBodyParserError}=await import("../src/http/utils.js");
+  const error=Object.assign(new SyntaxError("secret-body"),{type:"entity.parse.failed",body:'{"passcode":"secret"}'});
+  assert.deepEqual(safeBodyParserError(error),{status:400,message:"Malformed JSON request."});
+  assert.deepEqual(safeBodyParserError({type:"entity.too.large",body:"private"}),{status:413,message:"Request body too large."});
+  assert.equal(safeBodyParserError(new Error("unexpected")),null);
+});
+
+
+test("production startup rejects missing storage, reused secrets, unsafe origins and experimental compression",async()=>{
+ const {assertProductionConfiguration}=await import("../src/infra/env.js");
+ const good={port:4000,nodeEnv:"production",frontendOrigins:["https://app.invalid"],corsAllowVercelPreviews:false,importAdminKey:"a".repeat(32),redisUrl:"redis://internal.invalid:6379",supabaseUrl:"https://db.invalid",supabaseServiceKey:"db-key",cdnBaseUrl:""};
+ const vars={PARTICIPANT_SESSION_SECRET:"b".repeat(32)};
+ assert.doesNotThrow(()=>assertProductionConfiguration(good,vars));
+ for(const bad of [{redisUrl:""},{supabaseServiceKey:""},{frontendOrigins:["*"]},{frontendOrigins:["http://app.invalid"]},{importAdminKey:vars.PARTICIPANT_SESSION_SECRET}]) assert.throws(()=>assertProductionConfiguration({...good,...bad},vars));
+ assert.throws(()=>assertProductionConfiguration(good,{...vars,WS_COMPRESSION_CONCURRENCY:"32"}));
+ assert.throws(()=>assertProductionConfiguration(good,{...vars,ALLOW_LOCAL_ADMIN_BYPASS:"true"}));
+ assert.doesNotThrow(()=>assertProductionConfiguration({...good,nodeEnv:"development",redisUrl:""},{}));
+});

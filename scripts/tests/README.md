@@ -21,6 +21,7 @@ See [repository architecture](../../docs/ARCHITECTURE.md) and [agent instruction
 - image-ranking.test.mjs
 - orbital-layout.test.mjs
 - player-evidence.test.mjs
+- production-db-privileges.sql
 - production-preflight.test.mjs
 - production-smoke.test.mjs
 - service-worker.test.mjs
