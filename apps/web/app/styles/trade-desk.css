@@ -577,9 +577,10 @@
 .trade-history-list {max-height:420px;overflow:auto;}
 
 .trade-mode-tabs {display:inline-flex;flex-wrap:wrap;gap:4px;padding:4px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);}
-.trade-mode-tab {display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);font:700 13px 'Manrope',sans-serif;cursor:pointer;min-height:36px;}
-.trade-mode-tab.active {background:var(--accent);color:#fff;}
-.trade-mode-alert {padding:2px 7px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:800;}
+.trade-mode-tab {display:inline-flex;align-items:center;gap:7px;padding:7px 14px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);font:700 13px 'Manrope',sans-serif;cursor:pointer;min-height:38px;transition:background-color .14s ease,color .14s ease;}
+.trade-mode-tab:hover:not(.active) {background:var(--surface-3);color:var(--text);}
+.trade-mode-tab.active {background:var(--btn-focus);color:var(--btn-focus-ink);box-shadow:0 2px 8px color-mix(in srgb, var(--btn-focus) 24%, transparent);}
+.trade-mode-alert {padding:2px 7px;border-radius:999px;background:var(--btn-action);color:var(--btn-action-ink);font-size:11px;font-weight:800;}
 .trade-mode-tab.active .trade-mode-alert {background:rgba(255,255,255,0.24);color:#fff;}
 
 .trade-section-bar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:4px 2px 8px;}
@@ -628,7 +629,7 @@
 .trade-window-closed-banner span { font-size: 12px; color: var(--muted); }
 
 .trade-card-needs-action { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-.trade-decision-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: var(--accent); color: #fff; font: 700 10px 'DM Sans', sans-serif; letter-spacing: 0.02em; }
+.trade-decision-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: var(--btn-action); color: var(--btn-action-ink); font: 800 10.5px 'DM Sans', sans-serif; letter-spacing: 0.02em; }
 .trade-offer-pending { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 
 .trade-disabled-reason { display: block; font: 600 11.5px/1.4 'DM Sans', sans-serif; color: var(--text); padding: 6px 9px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--warm) 50%, var(--border)); background: color-mix(in srgb, var(--warm) 12%, var(--surface-2)); }

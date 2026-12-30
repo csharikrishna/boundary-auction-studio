@@ -64,18 +64,19 @@
 .join-gold-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 0 18px;
   height: 44px;
   border: 0;
   border-radius: 10px;
-  background: linear-gradient(135deg, #efc15f, #dfa738);
-  color: #0b1e4b;
+  background: var(--btn-focus);
+  color: var(--btn-focus-ink);
   font: 800 13.5px 'Manrope', sans-serif;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(224, 173, 69, 0.28);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--btn-focus) 30%, transparent);
+  transition: background-color .14s ease, transform .14s ease;
 }
-.join-gold-btn:hover { filter: brightness(1.06); }
+.join-gold-btn:hover { background: var(--btn-focus-hover); transform: translateY(-1px); }
 
 .join-card-links {
   display: flex;

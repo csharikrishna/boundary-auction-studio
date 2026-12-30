@@ -94,7 +94,7 @@ export function TeamInspectorPanel({ ctrl }: { ctrl: AuctionRoomController }) {
                 <strong className="green">{formatMoney(inspectedTeam.purseLakh)}</strong>
               </div>
               <div className="desk-purse-box">
-                <small>Safe Max</small>
+                <small>Max Safe Bid</small>
                 <strong>{formatMoney(safeMaxLakh)}</strong>
               </div>
               <div className="desk-purse-box">
@@ -108,10 +108,10 @@ export function TeamInspectorPanel({ ctrl }: { ctrl: AuctionRoomController }) {
             </div>
 
             {needs.length > 0 && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }} aria-label="Squad gaps">
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }} aria-label="Squad needs">
                 {needs.slice(0, 3).map((need) => (
-                  <span key={need} className="pool-lo-tag" style={{ fontSize: 10 }}>
-                    {need}
+                  <span key={need} className="pool-lo-tag" style={{ fontSize: 10.5 }}>
+                    Need {need}
                   </span>
                 ))}
               </div>

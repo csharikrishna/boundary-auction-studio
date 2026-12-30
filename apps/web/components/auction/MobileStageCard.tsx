@@ -55,16 +55,14 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
             <span>{activePlayer.set}</span>
           </div>
           <div className="broadcast-strip-right">
-            {typeof activePlayer.lastLoScore === "number" && (
-              <button
-                type="button"
-                className="lo-score-pill"
-                onClick={() => setDossierPlayer(activePlayer)}
-                title="Tap for full player dossier & Excel auction record"
-              >
-                LO <b>{activePlayer.lastLoScore}</b>
-              </button>
-            )}
+            <button
+              type="button"
+              className="lo-score-pill"
+              onClick={() => setDossierPlayer(activePlayer)}
+              title={typeof activePlayer.lastLoScore === "number" ? `Past auction score: ${activePlayer.lastLoScore} — tap for full player stats` : "Tap for full player stats"}
+            >
+              Stats
+            </button>
             <span className="lot-bids-badge">
               {auction.bidCount} {auction.bidCount === 1 ? "bid" : "bids"}
             </span>
@@ -152,7 +150,7 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
               </span>
               {myTeam && (
                 <span>
-                  {myTeam.code} Safe Max {formatMoney(maxSafeBidLakh)}
+                  {myTeam.code} Max Safe Bid {formatMoney(maxSafeBidLakh)}
                 </span>
               )}
             </div>
@@ -165,7 +163,9 @@ export function MobileStageCard({ ctrl }: { ctrl: AuctionRoomController }) {
                 onClick={handleBid}
               >
                 <Gavel size={16} />
-                {bidBlockReason ? (
+                {isLeadingBid ? (
+                  <span>You&apos;re Leading ✓</span>
+                ) : bidBlockReason ? (
                   <span>{bidBlockReason}</span>
                 ) : (
                   <span>

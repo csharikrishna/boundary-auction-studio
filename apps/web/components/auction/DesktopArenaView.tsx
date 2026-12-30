@@ -56,7 +56,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
           <div className="desk-ticker-price"><small>{auction.highestTeamCode ? "Current bid" : "Opening price"}</small><strong>{formatMoney(auction.currentBidLakh)}</strong></div>
           <span className="desk-ticker-leader">{auction.highestTeamCode ? `${teamManagerLabel(auction.highestTeamCode,ctrl.teamLookup.get(auction.highestTeamCode))} ${auction.status === "sold" ? "won" : "leading"}` : "Open floor"}</span>
           {auction.status === "active" && <AuctionTimerPill deadlineAt={auction.deadlineAt} totalSeconds={room.settings.bidTimerSeconds} paused={room.paused} pausedRemainingMs={room.pausedRemainingMs} active clockOffsetMs={ctrl.clockOffsetMs} />}
-          <button className="secondary-button" type="button" onClick={() => setDesktopSection("live")}>Return to arena <ChevronRight size={14} /></button>
+          <button className="btn-go-pill" type="button" onClick={() => setDesktopSection("live")}>● Live · Return to arena <ChevronRight size={14} /></button>
         </section>
       )}
 
@@ -79,7 +79,7 @@ export function DesktopArenaView({ ctrl }: { ctrl: AuctionRoomController }) {
               <div className="complete-actions">
                 <button
                   type="button"
-                  className="secondary-button"
+                  className="btn-focus"
                   onClick={() => void copyText(shareUrl, "Shareable results link copied!")}
                 >
                   <Share2 size={14} /> Share Results

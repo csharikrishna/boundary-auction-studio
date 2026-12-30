@@ -31,43 +31,45 @@ export function CashMarket({
   return (
     <>
       <ListingComposer ctrl={ctrl} openListings={openListings} />
-      <div className="trade-section-bar">
-        <div className="trade-section-title">
-          <h3>Market listings</h3>
-          <small>
-            {visible.length} of {openListings.length}
-            {actionCount > 0 ? ` · ${actionCount} need your decision` : ""}
-          </small>
+      {openListings.length > 0 && (
+        <div className="trade-section-bar">
+          <div className="trade-section-title">
+            <h3>Market listings</h3>
+            <small>
+              {visible.length} of {openListings.length}
+              {actionCount > 0 ? ` · ${actionCount} need your decision` : ""}
+            </small>
+          </div>
+          <div className="trade-section-filters">
+            <input
+              type="search"
+              aria-label="Search market listings"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setLimit(24);
+              }}
+              placeholder="Search player or team"
+            />
+            <select
+              aria-label="Filter market listings"
+              value={filter}
+              onChange={(e) => {
+                setFilter(e.target.value as typeof filter);
+                setLimit(24);
+              }}
+            >
+              <option value="all">All listings</option>
+              <option value="action" disabled={!code}>
+                Needs your decision ({actionCount})
+              </option>
+              <option value="mine" disabled={!code}>
+                My listings
+              </option>
+            </select>
+          </div>
         </div>
-        <div className="trade-section-filters">
-          <input
-            type="search"
-            aria-label="Search market listings"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setLimit(24);
-            }}
-            placeholder="Search player or team"
-          />
-          <select
-            aria-label="Filter market listings"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value as typeof filter);
-              setLimit(24);
-            }}
-          >
-            <option value="all">All listings</option>
-            <option value="action" disabled={!code}>
-              Needs your decision ({actionCount})
-            </option>
-            <option value="mine" disabled={!code}>
-              My listings
-            </option>
-          </select>
-        </div>
-      </div>
+      )}
       <div className="trade-listings-grid">
         {visible.length ? (
           visible.slice(0, limit).map((l) => <CashListingCard key={l.id} listing={l} ctrl={ctrl} openListings={openListings} />)

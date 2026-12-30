@@ -79,8 +79,8 @@
 .import-copy h3 { margin: 5px 0 4px; font: 700 13px 'Manrope', sans-serif; }
 .import-copy p { color: var(--muted); font-size: 9px; line-height: 1.6; margin: 0; }
 .import-result { margin-top: 8px; color: var(--warm); font-size: 9px; line-height: 1.5; }
-.secondary-button { height: 38px; flex: 0 0 auto; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 9px; color: var(--text); background: var(--surface-2); display: inline-flex; align-items: center; gap: 7px; font: 700 11px 'DM Sans', sans-serif; letter-spacing: .02em; transition: border-color .15s, color .15s, background .15s; }
-.secondary-button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.secondary-button { height: 40px; flex: 0 0 auto; padding: 0 15px; border: 1px solid var(--btn-neutral-border); border-radius: 10px; color: var(--btn-neutral-ink); background: var(--btn-neutral); display: inline-flex; align-items: center; justify-content: center; gap: 7px; font: 700 12.5px 'DM Sans', sans-serif; letter-spacing: .01em; transition: border-color .15s, color .15s, background-color .15s; }
+.secondary-button:hover:not(:disabled) { background: var(--btn-neutral-hover); border-color: var(--btn-focus); color: var(--btn-focus); }
 .secondary-button:disabled { opacity: .55; cursor: progress; }
 .spin-icon { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
